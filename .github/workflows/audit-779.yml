@@ -70,6 +70,24 @@ jobs:
                   hits = [] if needle == '-' else [str(i) for i,s in enumerate(pathlib.Path(path).read_text(encoding='utf-8-sig').splitlines(),1) if needle in s]
                   tsv.writerow([key,level,title,path,needle,','.join(hits),'待复核'])
           print('registry',len(items),'P0',sum(r[1]=='P0' for r in items),'unlocated',[r[0] for r in items if r[-1]=='-'])
+          def locate(label,pattern,*paths):
+              raw=git('grep','-nI','-i','-E',pattern,os.environ['BASE'],'--',*paths)
+              matches={}
+              for line in raw.decode('utf-8','replace').splitlines():
+                  _,name,number,_=line.split(':',3)
+                  matches.setdefault(name,[]).append(int(number))
+              (root/(label+'.txt')).write_text('\n'.join(f'{p} {numbers}' for p,numbers in matches.items()))
+              for name,numbers in matches.items():
+                  print(f"::notice title={label}::{name} {numbers[:20]}")
+          locate('downloads','openDownload|showDownload|download[s.-]?(list|complete|progress|folder|finish|item|prompt|changed)|下载完成|下载列表','src','tests/launch','frontend/ui')
+          locate('receipts',r'verifyDraft|ReadSendEditor|forceSetText\(','src/Core','frontend/core')
+          print('::notice title=counts::',len(items),sum(r[1]=='P0' for r in items),[r[0] for r in items if r[-1]=='-'])
+          for entry in items:
+              if entry[4]=='-':
+                  print('::notice title=unlocated::',*entry[:4])
+          for name in ('749','755','761','769'):
+              found=[p for p in git('ls-tree','-r','--name-only',os.environ['BASE']).decode().splitlines() if name in p]
+              print('::notice title=previous::',name,found[:12])
           PY
           printf '%s\n' "$BASE" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$(git rev-parse 'HEAD^{tree}')" > evidence/resume.txt
           cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
