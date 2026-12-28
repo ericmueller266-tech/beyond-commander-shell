@@ -14,21 +14,21 @@ tests/e2e/multi-page.cjs	all	真实送入填充多次往返计时、七档分布
 tests/e2e/native-download.cjs	all	无害临时文件、独立页面、删除与菜单焦点，原生宿主组合未复现。
 tests/e2e/safe-composer.cjs	all	握住粘贴、确认无额外写入，核对失败提示实际可见后再次确认零写入、零提交并重试一次。
 tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、合成响应，语音回执身份、失败及文字重开。
-tests/e2e/signal-translation.mjs	467-656	抽取发送函数补齐提醒依赖，单次查看拒发及失败恢复不得确认发送。
-tests/e2e/sites-send-safety.cjs	1-268,721-775,811-870,1050-1122,1174-1224,1473-1527,1668-1870	原平台循环前先执行 startup-forms，保留原启动路由验证。
+tests/e2e/signal-translation.mjs	all	复查全文与补齐提醒依赖后的发送函数。单次查看拒发和恢复不得提前确认；vm 不能代替原生按键。
+tests/e2e/sites-send-safety.cjs	all	逐条核对原平台主循环、定位与新加的 startup-forms。保留独立启动保护和纯回车场景。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
-tests/fixtures/regressions.tsv	all	原 259 条与 23 条新增，W2 覆盖 7 条路径，W5 核对并发关闭和重试。
+tests/fixtures/regressions.tsv	all	原 259 条与新增 27 条，含 9 项新增 P0 及 Z1 时区和 P2 工作台设置。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
-tests/stability-registry.cjs	all	原历史集合不变。D5 保留 P0 必需定位，W5 加入必需集合。
+tests/stability-registry.cjs	all	原 259 条保留，D5、D6、D7 的 P0 唯一断言、W5、Z1、P2 必需。
 tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验会话后才处理发起时任务。
 .github/audit-779/font.py	all	锁定字库、索引、PNG 与注入路径校验。
 .github/audit-779/receipt.cjs	all	核对所有种子及逐轮结果，原始输入分段之和必须与总用时吻合，旧产物不假定有分段。
 .github/workflows/stability.yml	all	先核对基线，再串行运行，交换先后顺序。归档回读后放行下一阶段。
 tests/e2e/gv-layout.cjs	all	预览时序、切换、双草稿及自然焦点，合成接收器逐次记录 ID。未覆盖真实上传。
-.github/audit-779/summary.py	all	核对分段计时、历史、构建及归档，窗口七路有无下载，关闭指令计数及最后一页。
+.github/audit-779/summary.py	all	核对分段计时、历史、构建、窗口和归档。增加客户面板及资料包两处实际通过标志。
 .github/audit-779/ranges.cjs	all	仅取唯一定位最窄 V8 区间的最大次数。不能证明单句断言结果。
-.github/workflows/audit-779.yml	all	分支限制、临时托管运行器、只读、各级回读与独立索引回放。历史诊断仅从已知任务提取。
+.github/workflows/audit-779.yml	all	独立分支只读，逐级回读与补丁回放。核对资料包、捆绑 Node 落盘和 Unicode 输入，工作台正式版与候选交替计时检查输出一致。
 .github/workflows/build.yml	all	只检查，限制原始截图及工具上传，保留矩阵及安装升级，分支需另核触发条件。
 src/Core/Core.F1_Tabs.cs	all	隐藏后再显示按队列顺序，首次停靠显示先探测，否则异步。复查归属。刚响应就停泵仍有风险。
 src/Core/Core.O_Lift.cs	all	按句柄异步隐藏，移除浮起恒假分支。拖动时仍走动画和 IPC 回执。
@@ -56,7 +56,7 @@ src/Host/Bridge.cs	all	页面内 request id 保持数值不变，先比较每次
 src/Host/MainForm.cs	all	受信顶层页转发请求时同时捕获 documentId，仍保留实例比对，消息源换新不转发，未撤销已有副作用。
 tests/launch/WorkspaceReplies.cs	all	同一真实 WebView 两次加载，旧回执先到不完成新请求，新回执和同页反序结果分别只到原调用方。
 tests/signal-panel-store/StabilityTests.cs	all	原生存储原件保留、恢复后跳号、两个不同目录共用编号和端口时的保存、主表及副本读。D3 D4 D5。
-tests/signal-panel-store/BridgeDiffTests.cs	all	同一存储操作分别断言 Node 和 C# 都拒绝覆盖。保留版本、状态及新旧桥交叉读。
+tests/signal-panel-store/BridgeDiffTests.cs	all	对照旧表冲突和损坏输入，六种合法时区前先试无效后缀，核实错误写入无推进，再读回字段和版本。
 src/SignalBridge/JsCompat.cs	all	磁盘模式在同一对象内按解码后的键检查重复，普通 JSON 兼容不变。
 src/SignalBridge/ContactStore.cs	all	独立快照解析避免歧义读写或迁移。时区只读显示索引不参与写入。
 src/SignalBridge/NotesStore.cs	all	旧备注表和新备注头分别拒绝歧义，保留用户正文，独立代理项兼容。
@@ -76,3 +76,12 @@ src/Core/Core.R_Theme.cs	all	浮窗不响应时不改父窗口；准备时异步
 src/Core/Core.L_Window.cs	all	进入退出流程时结束独立谷歌窗，避免主窗只隐藏时等待进程退出。最小化与托盘不进入该流程。
 src/Core/Core.D_Nav.cs	all	按连接和最新选中目标控制关闭，未消失的已关闭项不作保留页。原生端独立关页、超时后重入另验。
 src/Cdp.cs	all	调试连接实例单独持有关闭中及回执后未消失的目标。Transport 及接收分派不变。
+tests/e2e/crm-no-loss.cjs	all	保留原页面读写和清空用例，增加旧列表决定、恢复与字段冲突测试的直接调用。
+tests/e2e/crm-review.cjs	all	构建后注入包及兼容扩展，旧行合并删除、未保存草稿、切人恢复、两种重复文件，验证内容留存和重试。
+tests/e2e/crm-import.cjs	all	真实资料页入口先选歧义文件，预览前拒绝，再选干净资料包。核对原有各导入路径。
+frontend/patch/beyond-shell-v2/bt-pack.js	all	沿用内置语法，对每个对象检查解码后的键重复。明文、解锁后与客户导入共用。
+frontend/patch/contentscript/wbx-crm.js.in	all	源和目标使用展示快照，保护行内稿，找回时核对联系人，备份与单个客户使用相同的重名字段检查。
+src/SignalBridge/TimeZoneNames.cs	all	锁定捆绑运行库，新增 Europe/Kyiv 与 Pacific/Kanton，保留 Asia/Kashgar，表共 637 项。
+tools/Update-SignalTimeZones.ps1	all	ICU 不枚举所有别名，固定补入已核实五个新旧名字，仍逐项通过运行库有效性检查。
+tests/translation-dialogue.cjs	all	独立上下文统计累计枚举的键，五个字典满额不丢、超额拒绝、保留字、输入不变及往返一致。
+frontend/core/translation-preferences.js	all	五张表按输入依次计数，保留错误顺序、样本数上限、2 MiB 及一次迁移。P2。

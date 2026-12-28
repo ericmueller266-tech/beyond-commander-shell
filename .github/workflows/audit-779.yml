@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','b5ce98a9aaf1f4cc46e67515d667614486ef3823')
+          revised=read_notes('candidate-review.tsv','2f9d3d10ab967c966adfcaf19d9162c0bf7bd522')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -96,9 +96,9 @@ jobs:
                   if not todo: continue
                   path=pathlib.Path(name)
                   pending.setdefault(str(path.parent),[]).append(path.name+'='+str(n or 'bin')+('*' if seen else ''))
-              for directory,files in pending.items():
-                  for i in range(0,len(files),24):
-                      print('::notice title=Unread::todo',directory,*files[i:i+24])
+              with (root/'next.txt').open('w',encoding='utf8') as out:
+                  for directory,files in pending.items():
+                      print(directory,*files,file=out)
           items = [line.split('\t') for line in git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines()[1:]]
           assert len(items)==259 and sum(r[1]=='P0' for r in items)==43
           assert sum(r[4]=='-' for r in items)==8
@@ -140,6 +140,19 @@ jobs:
           git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
           cat evidence/coverage.txt >> evidence/resume.txt
+      - name: Return the remaining source index in directory order
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          rows=pathlib.Path('evidence/next.txt').read_text(encoding='utf8').splitlines()
+          groups={key:[] for key in ('src','tests','frontend','tools','installer','signer','eval','docs','other')}
+          for row in rows:
+              key=row.partition(' ')[0].partition('/')[0]
+              group=key if key in groups else 'other'
+              groups[group].append(row)
+          for group,names in groups.items():
+              if names: print('::notice title=Unread::QUEUE',group,' | '.join(names))
+          PY
       - name: Locate pane layout and library writes in the pinned sources
         run: |
           set -eu

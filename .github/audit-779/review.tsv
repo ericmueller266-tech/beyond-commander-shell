@@ -35,7 +35,7 @@ tests/e2e/stability-run.cjs	all	种子、轮数与最终断言校验。
 tests/e2e/multi-page.cjs	all	每页 700 行、轮次全量历史比对、手势到模拟点击及堆采样。
 tests/e2e/signal-official.cjs	all	空白测试档案、版本升级和握手，不验证线上聊天。
 tests/e2e/safe-composer.cjs	all	真实 Lexical 夹具，表情残留、菜单和焦点、双草稿、迟到模型、编辑及配文取消。新增超时重试。
-tests/e2e/sites-send-safety.cjs	1-268,721-775,811-870,1050-1122,1174-1224,1473-1527,1668-1869	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
+tests/e2e/sites-send-safety.cjs	all	十二条主路径、Snapchat 两条回车路径及弹窗、配文、选区和输入法。Telegram 的独立用例不能据此判定。
 tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌脚本和模拟响应。
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
@@ -74,8 +74,8 @@ frontend/ui/personalize.js	all	主题预览、编辑、保存和取消。Indexed
 frontend/ui/index.html	all	先初始化外观，后加载主工作台和玻璃背景；顶栏、导航、锁屏及对话框。
 frontend/ui/glass.js	all	动态背景容器、开屏及工作台监听。启动时容器创建晚于外观脚本。
 frontend/ui/theme.js	all	首屏主题和宽度范围，存储不可读时按默认样式启动。
-docs/audit749/README.md	1-62	旧评审目录与处理结果，仍需按现有源码复查。
-docs/audit755/README.md	1-66	D3 未涉及单独窗口的损坏基线。Q2 和 Q3 核实事项分类。
+docs/audit749/README.md	all	旧壁纸与 Signal 超时线索按现行代码复核，历史设备及 25 页数值不抵算本轮。
+docs/audit755/README.md	all	旧 D3 未验损坏窗口基线。Q2 Q3 分类、托盘、官方升级和大负载需重新验证。
 tools/reply-clock.cjs	all	构建网页桥时挂载四种成功回执，按会话停止，需核对重启冲突。
 frontend/core/reply-clock.js	all	提醒按文档和会话键隔离，切换和过期后通知单独保留。回执需核对任务身份。
 tests/reply-clock.test.cjs	all	前台切换和重新开启的单元用例，未覆盖网页桥在途回执。
@@ -106,7 +106,7 @@ installer/signal-draft-recovery.patch	all	整批转发、单次查看和待恢�
 tests/e2e/website-clock.cjs	all	独立路径按键和点击，使用生成包。
 tests/fixtures/reply-clock.cjs	all	翻译未放行先核对零提交，放行后检查单次提交与计时器隐藏。
 tests/e2e/signal-translation-panels.cjs	all	网页桥回环、不同宽度、文件加载、中文拦截与失败恢复。候选语音和普通消息重开确认 52391318075。
-tests/e2e/signal-translation.mjs	467-653	单次查看、失败恢复隔离和整批转发。补齐生成函数依赖 52391318075。
+tests/e2e/signal-translation.mjs	all	网页桥发送、取消、重试、术语占位、引用、附件、手改、单次查看、失败恢复与转发。部分使用 vm 及合成时钟。
 tests/e2e/signal-recovery.cjs	all	恢复和超时重连、来电替换、事件合并及不抢焦点。
 frontend/core/ime.js	all	组合候选按键与合成回车的边界。系统输入法仍需现场验证。
 tests/e2e/wa-login-guard.cjs	all	手机号关联、验证码、搜索、联系人和登录输入与启动保护，52391884377。
@@ -121,7 +121,7 @@ tests/e2e/crm-store.cjs	all	回收站失败恢复、同号异文、配额失败�
 tests/e2e/crm-no-loss.cjs	all	同名手动合并、版本冲突保留输入、拒绝坏表、撤销点与跨页修改。755-D3，761-D01/D02/D04，R01，769-D5。
 tests/e2e/crm-import.cjs	all	文件读取和解锁乱序、导出选择与损坏快照；仅用合成数据。749-R2。
 tests/e2e/gv-layout.cjs	all	预览新增、加载占位、坏图恢复、双草稿、按键及缩放。原第二张前主动聚焦，新增独立路径。769-G1/G2/G3/D1。
-tests/e2e/wa-send-safety.cjs	40-104,335-406	选择失败不删稿、旧视频来源、选中状态和相册图改变，实际发送端与重试。746-25/35，749-C3。
+tests/e2e/wa-send-safety.cjs	all	实按键、IME、旧稿、宿主核对、选区、引用、旧视频来源与登录。部分拒绝断言只有零提交或留稿。746-25/35，749-C3。
 tests/signal-panel-store/StabilityTests.cs	all	队列、代理、账号归属、迁移、临时备注、并发写、转写及子进程超时。
 tests/signal-panel-store/BridgeDiffTests.cs	all	新旧网页桥执行相同步骤，按状态、错误、交叉读及磁盘核对。额外字段用例本身含重复 revision，D3 要核对两端。
 src/Core/Core.F1_Tabs.cs	all	显示、布局回执、前台归还、输入焦点、重试及本地页面刷新。showTab 依赖系统判挂，刚停泵时仍可能阻塞，52395465099。
@@ -139,8 +139,8 @@ tests/launch/TransportChecks.cs	all	本地临时回环帧大小、重试和取�
 frontend/core/rail-replies.js	all	列表刷新、检索与快捷填入；管理入口转到共用工具箱。
 frontend/core/translation-style.js	all	翻译显示字号和颜色。
 tests/e2e/wa-language.cjs	all	语言切换、通道降级、限流、热键与侧栏拖动、失焦复位。
-tools/signal-ui-fixes.cjs	344-389	网页桥工具箱、回复面板、样式及侧栏关闭回调。
-frontend/patch/contentscript/wbx-crm.js.in	1620-1765	时区换算与消息选择，角标、草稿和可见性切换。登录检测仍依赖页面密码输入框。
+tools/signal-ui-fixes.cjs	all	锁定资源装配，核对侧栏回调、城市请求、历史边界、过滤、会话和翻译焦点。依赖固定源码结构。
+frontend/patch/contentscript/wbx-crm.js.in	all	客户标识、角标、草稿、时区、可见性和导入合并删除。基线取自最新存储，决定依据却是旧行。D6/D7。
 frontend/core/translation-cache.js	all	内存上限 500 项和 2 MiB，队列等待上限与孤立任务、清空缓存后迟到响应。
 frontend/core/translation-session.js	all	比较选中项、旧版发送模式与状态刷新，未就绪会话停止切换。
 tools/translation-opener.cjs	all	Node 对自然开头和额外代答的区分及与网页条件比对。
@@ -154,7 +154,7 @@ frontend/core/translation-scheduler.js	all	版本失效、任务移除、排队�
 frontend/core/translation-pipeline.js	all	按出现位置保护网址邮箱，缺失重复拒绝，实体差异仅提示，前台与草稿插队、历史限额。
 tests/e2e/ms-translate-consent.cjs	all	模拟微软失败转谷歌，修改稿不重试，以及日志和页面结构导出不含自由文本。
 src/SignalBridge/BridgeTranslation.Quality.cs	all	对照中英文开头、代答、主语、残缺与回复条数，保留原句中的翻译标签和引号。非语义等价校验。
-tests/translation-dialogue.cjs	all	从生成包抽取检测及实际响应，截断拒绝，修订同句优先级、上下文迁移、跨会话和通道配置隔离。
+tests/translation-dialogue.cjs	all	构建后上下文一次迁移、人工修订区分会话和变体、语言、通道部分响应、重命名及安全显示、网页桥待同步。
 CLAUDE.md	all	根目录转引 AGENTS，未触发新发布流程。
 app.manifest	all	asInvoker 和普通浏览器窗口权限一致，长路径声明不代表所有外部工具兼容。
 Program.cs	all	更新退出、解包、守护、Signal 面板及网页桥分流。主窗异常退还窗口、日志及未观察任务处理。
@@ -164,7 +164,7 @@ src/Host/GoogleTranslateWindow.cs	all	页面隔离、导航回退及生命周期
 src/Modules/WindowGroup.cs	all	窗口组手势、代次取消与末次位置合并。最新请求仍需复核窗口归属。
 src/Modules/DialogCover.cs	all	弹窗时抬高界面、监视显示及延迟回看、异步隐藏和退出撤销。
 src/Host/WindowIntent.cs	all	前台看实际句柄，停靠在后台只改位置，焦点变化不重试。
-src/Host/CommanderPet.cs	1-172,435-502	桌宠动作、原生叠层和透明特效，普通窗口锚点不可借用全局置顶层。
+src/Host/CommanderPet.cs	all	桌宠非激活层、皮肤更换和动画清理、宿主跟随、捕获释放。不可用置顶层锚定普通窗口，多屏待验。
 src/Core/Core.SignalDesktop.cs	all	检查网页桥启动前后编号两次确认，进程、资料、窗口归属和补丁心跳认证，托盘恢复、主题上下文、重连后切换及释放。SdEnable、窗口裁剪等跨线程调用需防阻塞。
 frontend/core/rail-channels.js	all	输入、消息与回翻三通道控件映射。
 tests/stability.cjs	all	限流、缓存、翻译上下文、肯定和代答、页面复用，按产物抽取函数，不能还原全部页面事件。
@@ -176,7 +176,7 @@ src/Host/TrustedUi.cs	all	本机界面 HTTPS 路径及编译清单核对。文�
 src/Host/Bridge.cs	all	仅顶级主页持有窗口 API，每次加载从 1 起按编号配对响应。丢失响应的等待项在文档存活时可能驻留。
 src/Core/Core.M_Ipc.cs	all	应用锁、工作台命令、几何与焦点代次、绿色模式、普通分身、批量创建及异常返回。后台策略和自启写失败后的内存状态另需测试。
 src/SignalBridge/BridgeSendApi.cs	all	文本、语音、媒体、引用和编辑均按实际正文判断。手动确认绑定一次性令牌、上下文、会话、文本与期限。未见粤语对应确认，编辑与配文也不走该例外。
-src/SignalBridge/BridgeReactions.cs	1-120	由固定 Node 谓词生成。核对入口、单码点和多码点分离及 Unicode 版权来源，后段数据需对照生成器。
+src/SignalBridge/BridgeReactions.cs	1-120	前段区分单码组合。后段生成数据非人工逐条读，锁定 Unicode 17 和网页桥正则，重建全文与仓库一致。
 tests/fixtures/random-input.cjs	all	固定种子重排，CDP IME、选字后、重复表情、旧稿与收件人复核。未涉及真实输入法。
 src/SignalBridge/BridgeWriteApi.cs	all	读取请求体、备注版本冲突与先本地后桌面，不确定结果不重试。
 src/SignalBridge/NotesStore.cs	all	备注旧文件、文件头、预览与严格 UTF-8 正文，缺少重复键拒绝，跟进 D3。
@@ -215,3 +215,28 @@ src/Core/Core.Release.cs	all	核对下载来源、大小、摘要、取消与缓
 src/Core/Core.W4_Release.cs	all	互斥释放收回、独立环境提示、Chrome 关闭与补回网页，迟到快照有引用判断，上限 20 条。第三方返回失败或外部端口手工复用仍有风险。
 src/Core/Core.SignalTranscript.cs	all	桌面会话、桥编号和响应头确认，阅后即焚、撤回、过期消息过滤，分卷和替换时再查会话。超长单条和写入期间到期可能超出边界。
 src/Core/Core.SignalWallpaper.cs	all	WebView 处理卡片背景、窗口透明、固定首页与本地桥标志；核对文档句柄与释放，端口状态有 30 秒缓存，多次同帧解码需关注位图释放。
+src/Core/Core.C_Engines.cs	all	AdsPower 首页、模型和运行库准备、进程健康、回收与面板回退。健康答复不能单独确认已有进程的归属。
+src/Core/Core.H_Ads.cs	all	启动页清理、未读预览归属、恢复限流、删除路径。自动关页与顶栏关闭的并发、目录变更需实测。
+src/Core/Core.U_Bit.cs	all	隐藏启动、窗口 PID、登录显示和退出。等待环境关闭不强制杀客户端。前台交接未现场验证。
+src/Modules/BitBrowser.cs	all	本地 API、分页、健康、程序查找和环境开关。非对象存活信息转为空对象后可能误判退出。
+frontend/patch/beyond-shell-v2/bt-pack.js	all	资料包范围、解锁、导入及密钥保留。明文及解锁后 JSON 重名字段在校验前折叠。D7。
+frontend/patch/beyond-shell-v2/data.js	all	选取、解锁、预览和导出范围票号，兼容宿主导入前刷新本机设置。撤销与新选择隔离。
+frontend/patch/manifest.json	all	三类脚本入口、主世界与扩展后台关系。兼容客户面板需保有独立的解析器。
+tests/bridge-diff/generate-reactions.mjs	all	Unicode 17 正式数据与固定网页版正则判定 3944 条组合，区分单码和多码，保留来源。52410548622 实际重建无差异。
+tests/bridge-diff/generate-idioms.mjs	all	提取翻译核心四个常量及正则源，在 vm 求值后写表。52410548622 相符。
+tools/update-js-lower-map.cjs	all	跳过代理区生成单码小写映射，不负责上下文词尾 Σ。指定捆绑 Node 核对相符。
+tools/Update-SignalTimeZones.ps1	all	临时目录中合并 Windows ICU、Node 列表与 UTC，保留捆绑运行库实际支持项。系统别名集合可变。
+src/SignalBridge/JsLowerMap.Lookup.cs	all	按码点查静态字典，字段初始化依赖 partial 的 Rows 排在前面，当前构建的映射有对照测试。
+src/SignalBridge/TimeZoneNames.Check.cs	all	显式静态构造避免跨文件字段顺序，UTC 或别名及正负 00–23 小时带可选分钟，含 Unicode 减号。
+src/SignalBridge/TimeZoneNames.cs	all	核对 635 个有序名称，和捆绑 Node 在 Windows ICU 72 的输出差两增一减。Z1。
+frontend/adapters/caller.js	all	匹配路径前缀、可选表达式、精确域与带通配域的合法 DNS 段。协议和端口需调用方限定。
+frontend/adapters/draft-context.js	all	对话框豁免、选择状态及输入归属、引用历史观察、编辑配文、会话版本和头部节点。引用属性选择器本身的暂时替换不一定记录。
+frontend/adapters/editor.js	all	提及选择、隐藏字段、DOM、React 受控值和多种编辑模型、事件重读。已核对拒绝条件和仅可选探针降级，框架版本变化仍有误拦风险。
+frontend/adapters/messages.js	all	显示标识、持久草稿和在途收件人单独取值，气泡采集限区域、去 UI 和嵌套。短句类似时间戳可能漏译。
+frontend/core/send-confirmation.js	all	按钮复取、五秒快照、取消和离线时保稿。navigator.onLine 不能保证代理可达。
+frontend/core/send-policy.js	all	中文目标与日粤核验、原文回显、重取按钮及手动意图验证、提示。没有从其他安装继承原稿放行。
+frontend/core/term-match.js	all	按词检查相邻码点上界，UTF-16 首尾半代理用于判断拉丁数字时有边界。
+frontend/core/translation-request.js	all	各通道配置、人工修订、缓存键和优先级，共享任务按客户解除订阅，末个取消时终结传输。非 AI 的键不单独按聊天分隔。
+frontend/core/translation-appearance.js	all	应用译文样式，兼容调色、字号选项与网页气泡装饰。祖先扫描最多六层。
+frontend/core/translation-preferences.js	all	会话、默认、标记、修订和共享同步及一次升级。每加一项重复枚举现有键，大设置需实测。
+tests/settings-merge.cjs	all	兼容后台取出合并函数。并行新增和删除、同项本页优先、未动项保留最新，共四组。起始常量依赖行号。
