@@ -167,6 +167,8 @@ jobs:
           echo "::notice title=Diagnostics::health $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/health.txt | paste -sd ' ')"
       - name: Map native stacking, minimization, shutdown and desktop test entry points
         run: |
+          git grep -nIE 'Bridge\.Shim|__btPost|OnWebMessage\(|\.PostWebMessageAsJson|\.WebMessageReceived|CheckGoogleMini' HEAD -- src frontend tests | cut -d: -f2- | cut -c1-150 > evidence/workspace.txt
+          echo "::notice title=Workspace refs::ipc $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/workspace.txt | paste -sd ' ')"
           git grep -nIE 'WorkspaceAnchor\(|googleWindow|GoogleTranslateWindow|CheckGoogleMini|google-mini|google-window|[Gg]oogle[Mm]ini|HWND_TOPMOST|SetWinEventHook|EVENT_SYSTEM_FOREGROUND|googl(e|e翻译).*(置顶|窗口)' "$BASE" -- src tests .github | cut -d: -f2- | cut -c1-240 > evidence/stack.txt
           echo "::notice title=Window refs::stack $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/stack.txt | paste -sd ' ')"
           grep -E '^(.github|tests/launch/Program|tests/fixtures)' evidence/stack.txt | cut -c1-180 | paste -sd ' ' | sed 's/^/::notice title=Window dispatch::mini /'

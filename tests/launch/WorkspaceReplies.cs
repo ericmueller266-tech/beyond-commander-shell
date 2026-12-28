@@ -71,6 +71,19 @@ internal static partial class Core
         string second=receipts.Dequeue();
         Console.WriteLine($"::notice title=Window::Workspace oldAccepted={first=="old"} currentAccepted={second=="current"}");
         if(first!="pending" || second!="current")throw new Exception("workspace reply crossed reload");
+        await core.ExecuteScriptAsync("""
+            window.answer='pending';
+            const observed=[];
+            bt.versionInfo().then(v=>{observed[0]=v;window.answer=observed.join('/');});
+            bt.versionInfo().then(v=>{observed[1]=v;window.answer=observed.join('/');});
+            """);
+        await Until(()=>calls.Count==4);
+        calls[3].SetResult("last");
+        await Until(()=>receipts.Count==1);
+        if(receipts.Dequeue()!="/last")throw new Exception("workspace reversed second");
+        calls[2].SetResult("first");
+        await Until(()=>receipts.Count==1);
+        if(receipts.Dequeue()!="first/last")throw new Exception("workspace reversed first");
         Console.WriteLine("PASS workspace replies across reload");
     }
 }

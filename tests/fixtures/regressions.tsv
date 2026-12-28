@@ -276,3 +276,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-D2	P0	导入期间收到共享库更新必须保留新回复和术语，禁止恢复已删除项	tests/e2e/replies-import.cjs	PASS imports retain concurrent replies and terms without restoring removed rows
 779-V1	P0	同一录音只允许发起页面在原会话和原设置下自动请求翻译，其他页面可手动重试	tests/e2e/listen-ownership.cjs	PASS shared transcript uses only the recording page for automatic translation
 779-W3	P1	谷歌窗口只保持在前台工作区之上，外部最大化窗口可遮住它，主窗最小化后仍可使用	tests/launch/GoogleMini.cs	external maximized window must cover translation
+779-W4	P1	工作台刷新后，同一 WebView 的旧请求不能代替新页面的同号回执	tests/launch/WorkspaceReplies.cs	PASS workspace replies across reload
