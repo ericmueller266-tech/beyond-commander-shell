@@ -215,3 +215,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-M1	P2	网页录制的 WebM 转 MP4 时限制异常帧率	tests/media-format.cjs	WebM without a reliable frame rate
 769-L1	P2	兼容运行时请求结束后移除取消监听	tests/patch-inject.cjs	compat fetch releases abort listeners
 769-S1	P0	Signal 账号重名或资料目录冲突时拒绝使用与恢复	tests/signal-panel-store/StabilityTests.cs	Unsafe profile operations:
+769-Q1	P2	临时目录带 private 时仍准确检查启动报错脱敏	tests/signal-panel-store/AppTests.cs	state hides startup details
