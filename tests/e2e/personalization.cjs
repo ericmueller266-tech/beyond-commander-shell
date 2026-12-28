@@ -172,6 +172,30 @@ async function run(){
   await page.getByText('已生成，保存即可使用。').waitFor();
   assert.equal(await page.getByLabel('图像 API 密钥').inputValue(),'');
   assert.equal(await page.evaluate(()=>localStorage.getItem('cmd:appearance:v1').includes('test-only')),false);
+  const firstGenerated=await page.getByLabel('我的桌宠').inputValue();
+  await page.evaluate(()=>{
+    const commit=PetLibrary.commit;
+    PetLibrary.commit=([asset])=>new Promise((_,reject)=>{
+      window.latePetId=asset.id;
+      window.failPetStore=()=>{PetLibrary.commit=commit;reject(Error('quota'));};
+    });
+  });
+  await page.getByText('AI 定制形象与风格').click();
+  await page.getByLabel('AI 参考照片').setInputFiles(image);
+  await page.getByRole('button',{name:'上传并生成'}).click();
+  await until(()=>!!window.latePetId);
+  await page.getByLabel('我的桌宠').selectOption(photoId);
+  await until(()=>!document.querySelector('[aria-label="我的桌宠"]').closest('.appearance-fields').inert &&
+    [...document.querySelectorAll('button')].some(b=>b.textContent==='保存'&&!b.disabled&&b.offsetWidth));
+  await page.evaluate(()=>window.failPetStore());
+  await page.getByText(/尚未入库|桌宠库写入失败/).waitFor();
+  assert.equal(await page.getByLabel('我的桌宠').inputValue(),photoId,'late pet storage failure preserves newer selection');
+  const stagedId=await page.evaluate(()=>window.latePetId);
+  assert.notEqual(stagedId,firstGenerated);
+  await page.getByLabel('我的桌宠').selectOption(stagedId);
+  await page.getByRole('button',{name:'保存',exact:true}).click();
+  await page.locator('#modalRoot').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(async id=>(await PetLibrary.get(id))?.id,stagedId),stagedId);
   const native=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.SignalWallpaper.cs'),'utf8');
   assert.doesNotMatch(native,/adoptedStyleSheets|ApplySignalWallpaper/);
   const apply=native.split('const string ApplyPageBrand = """')[1].split('""";')[0].trim();
