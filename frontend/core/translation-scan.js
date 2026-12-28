@@ -121,12 +121,15 @@
     // A conversation can disappear without another scroll or scan. Release
     // detached rows even when hidden, but keep rows moved within the same page.
     function scheduleHistoryCleanup(changes) {
-        if (ioCleanup || !(genericListEl || ioTargets.size || records.size)) return;
+        if (ioCleanup || !(genericListEl || ioTargets.size || records.size || msgListCache?.length)) return;
         if (!changes.some(change=>change.type==='childList' &&
             Array.prototype.some.call(change.removedNodes,n=>n.nodeType===1))) return;
         ioCleanup=setTimeout(()=>{
             ioCleanup=null;
             if (genericListEl && !genericListEl.isConnected) genericListEl=null;
+            // The TTL is checked on read. A background conversation may not
+            // request context again until long after its DOM has been replaced.
+            if (msgListCache?.some(el=>!el.isConnected || el.ownerDocument!==document)) msgListCache=null;
             for (const el of ioTargets) if (!el.isConnected || el.ownerDocument!==document) {
                 io.unobserve(el);
                 ioTargets.delete(el);

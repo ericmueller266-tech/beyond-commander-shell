@@ -9,14 +9,13 @@ const {fixture,mountEditor}=require('./sites-send-safety.cjs');
 // Use browser MutationRecords, including the interval before the observer callback.
 async function membership(page){
   const code=fs.readFileSync(path.join(process.argv[2],'../contentscript/wbx-translate.js'),'utf8');
-  const start=code.indexOf('function createBTComposerAdapter(');
-  const end=code.indexOf('\n}',start);
+  const end=code.indexOf('const composerAdapter = createBTComposerAdapter(messageRules);');
+  const start=code.lastIndexOf('function resolveAdapter()',end);
   assert(start>=0 && end>start);
   await page.setContent('<main><footer><textarea placeholder="Message"></textarea></footer></main>');
   const result=await page.evaluate(source=>{
-    const create=new Function('btSite','nonChat','contactControl',source+'\nreturn createBTComposerAdapter;')(
-      {active:()=>true},()=>false,()=>false);
-    const adapter=create({});
+    const adapter=new Function('location',source+'\nreturn createBTComposerAdapter(messageRules);')(
+      new URL('https://www.messenger.com/t/123'));
     let queries=0;
     const query=document.querySelectorAll.bind(document);
     document.querySelectorAll=s=>{queries++; return query(s);};
@@ -51,7 +50,7 @@ async function membership(page){
     modal.remove();
     ok.push(!dialog());
     return ok;
-  },code.slice(start,end+2));
+  },code.slice(start,end));
   assert.deepEqual(result,result.map(()=>true),'live editor and blocking dialog identity');
 }
 

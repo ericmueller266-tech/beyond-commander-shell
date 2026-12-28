@@ -19,7 +19,8 @@ const path=require('node:path');
       const dark='<style>@media(prefers-color-scheme:dark){body,footer,header{background:#202c33;color:white}#entry,button{background:#2a3942;color:#e9edef}}</style>';
       await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html;charset=utf-8',body:html+dark}):r.abort());
       const cdp=await page.context().newCDPSession(page);
-      await attach(cdp,[]);
+      const operations=[];
+      await attach(cdp,operations);
       await page.goto('https://web.whatsapp.com/');
       await mount(page);
       const ui=await panel(page,cdp,true);
@@ -55,10 +56,12 @@ const path=require('node:path');
         assert.equal(fallback.result.value,'undefined');
       }
       const sizes=[];
+      assert.equal(operations.includes('composerFont'),false,'no font payload at startup');
       for(const [name,value] of [['short','早安 😊'],['emoji','🥹😁😄🫶🏽🫡🫨👩‍💻'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){
         await ui.fill('field',value);
         if(name==='emoji'){
           await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs') && f.status==='loaded'));
+          assert.equal(operations.filter(op=>op==='composerFont').length,1);
           assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>f.family.includes('Commander Pictographs')).length),1);
         }
         const s=await ui.until(({field:f,send,shield})=>send.visible&&send.clickable&&shield.visible&&f.clickable&&

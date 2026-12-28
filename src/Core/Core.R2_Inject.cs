@@ -25,6 +25,16 @@ internal static partial class Core
     const string WORLD = "bt_patch";
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
+    // Only this fixed embedded resource is exposed. Never accept a path or
+    // send the user's text when requesting the optional glyph fallback.
+    internal static readonly Lazy<string> ComposerFont = new(() =>
+    {
+        using var font = typeof(Core).Assembly.GetManifestResourceStream("Beyond.ComposerFont")
+            ?? throw new InvalidDataException("missing composer font");
+        var bytes = new byte[checked((int)font.Length)];
+        font.ReadExactly(bytes);
+        return Convert.ToBase64String(bytes);
+    });
 
     sealed class PatchPage { public long settingsRevision; public Cdp cdp; public string sid, label;
         int context;
@@ -890,6 +900,9 @@ internal static partial class Core
             JsonNode v = null;
             switch (op)
             {
+                case "composerFont":
+                    v = ComposerFont.Value;
+                    break;
                 case "verifyDraft":
                 case "checkDraft":
                     if (!DraftSessionReady(page,ctx,key))

@@ -67,6 +67,10 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
       let v;
       switch(m.op){
         case 'hello': return;
+        case 'composerFont':
+          if(Object.keys(m.data).length)throw Error('font request may not include chat content');
+          v=fs.readFileSync(path.resolve(__dirname,'../../frontend/fonts/Pictographs.woff2'),'base64');
+          break;
         case 'verifyDraft': {
           if(m.data.text.length>12000){v='block';break;}
           const proof=m.data.requireModel && m.data.commitProof && ['inspect','send','confirmed'].includes(m.data.stage);

@@ -1,5 +1,7 @@
 # 通知和安全框的离线表情
 
+网页安全框首次需要表情时从本机宿主读取内嵌的 `Pictographs.woff2`。请求不携带聊天内容。Signal 桌面端和兼容扩展保留自带字库，均不依赖外部网络。
+
 安全框的彩色 WOFF2 子集改编自 [OpenMoji](https://openmoji.org/)，© HfG Schwäbisch Gmünd，依 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 共享。原始版权、许可、来源和改编说明随字库分发。
 
 - [OpenMoji 彩色字体原文件](https://github.com/hfg-gmuend/openmoji/blob/122132b88b586f31f75e50794908a81c9718314e/font/OpenMoji-color-glyf_colr_0/OpenMoji-color-glyf_colr_0.ttf) 固定使用版本 18.0。

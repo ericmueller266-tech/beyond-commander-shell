@@ -987,6 +987,10 @@ internal static partial class Core
 
     static void CheckNotificationPictographs()
     {
+        var fallback = Convert.FromBase64String(Core.ComposerFont.Value);
+        if (fallback.Length < 48 || !fallback.AsSpan(0,4).SequenceEqual("wOF2"u8) ||
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(fallback.AsSpan(8)) != fallback.Length)
+            throw new Exception("missing or truncated composer font");
         using var font = BrandTheme.UiFont(10);
         using var format = new StringFormat(StringFormatFlags.LineLimit) {Trimming=StringTrimming.EllipsisCharacter};
         var fontBytes = NotificationText.Icons.Font.GetAwaiter().GetResult();
