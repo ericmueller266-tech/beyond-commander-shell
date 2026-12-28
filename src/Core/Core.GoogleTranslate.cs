@@ -6,6 +6,7 @@ internal static partial class Core
 
     static bool ToggleGoogleTranslate(Form owner)
     {
+        if (quitting) return false;
         if (googleWindow is { IsDisposed:false })
         {
             if (googleWindow.WindowState == FormWindowState.Minimized)

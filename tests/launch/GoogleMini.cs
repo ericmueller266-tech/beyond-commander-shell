@@ -200,6 +200,17 @@ internal static partial class Core
                         Console.WriteLine($"Toggle {i} handles={process.HandleCount} workingSet={process.WorkingSet64}");
                     }
                 }
+                Require(ToggleGoogleTranslate(host), "open before browser cleanup");
+                var whileClosing = googleWindow;
+                bool wasQuitting = quitting;
+                try
+                {
+                    beginWindowShutdown();
+                    Require(quitting && !host.IsDisposed && whileClosing.IsDisposed && googleWindow==null,
+                        "translation still open while waiting for browser cleanup");
+                    Require(!ToggleGoogleTranslate(host) && googleWindow==null, "late request after shutdown");
+                }
+                finally { quitting = wasQuitting; }
                 Require(ToggleGoogleTranslate(host), "open for shutdown");
                 var onExit = googleWindow;
                 host.Close();
