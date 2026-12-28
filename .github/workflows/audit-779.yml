@@ -136,8 +136,8 @@ jobs:
                   if re.search(r'async function send|\b(?:const|let|var) id\b|\bawait\b|if \(!r\.ok\)|\bactiveId\b',line):
                       excerpt.append(str(i)+' '+line.strip().split("'/api/")[0][:85])
               print('::notice title=Bridge clock::',' '.join(excerpt))
-              if 'function sendVoiceNote(' in match[0]:
-                  print('::notice title=Voice flow::',' '.join(match[0].split())[:1280])
+              suffix=match[0].split('if (!r.ok)')[-1]
+              print('::notice title=Response ID::',start,' '.join(suffix.split())[:520])
           PY
       - uses: actions/upload-artifact@v4
         if: always()

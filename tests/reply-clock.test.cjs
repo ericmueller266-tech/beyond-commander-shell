@@ -172,7 +172,7 @@ test('Signal generated send callbacks keep new timers through a delayed receipt'
     const voice=name==='sendVoiceNote';
     return 'async function '+name+'('+(voice?'id':'')+') {\n  '+
       (voice?'await readFileAsBase64();':'const id = state.activeId;')+
-      "\n  const r = await api(id);\n  if (!r.ok) throw new Error(r.error || 'send failed');\n}";
+      "\n  const r = await api(id);\n  if (!r.ok) throw new Error(r.error || 'send failed');\n  if (r.conversationId !== id) throw new Error('wrong recipient');\n}";
   });
   fs.writeFileSync(file,"const state = {activeId:'one'};\nfunction init(){\n  window.addEventListener('pagehide', () => state.outgoingTyping.stop());\n}\n"+bodies.join('\n'));
   require('../tools/reply-clock.cjs')(dir);
@@ -181,7 +181,7 @@ test('Signal generated send callbacks keep new timers through a delayed receipt'
     const f=fixture();
     const requests=[];
     let release;
-    const result=new Promise(resolve=>{release=resolve;});
+    let result=new Promise(resolve=>{release=resolve;});
     const send=vm.runInNewContext(text.slice(text.indexOf('async function sendMessage('))+'\n;'+name,{
       state:{activeId:'one'},replyClock:f.clock,readFileAsBase64:async()=>{},
       api:id=>{requests.push(id);return result;}
@@ -192,11 +192,18 @@ test('Signal generated send callbacks keep new timers through a delayed receipt'
     assert.deepEqual(requests,['one']);
     f.stop.onclick();await settle();
     await f.start(60);
-    release({ok:true});
+    release({ok:true,conversationId:'one'});
     await submitted;await settle();
     console.log('Signal delayed receipt',name,f.trigger['aria-pressed']);
     assert.equal(f.trigger['aria-pressed'],'true','old receipt stopped replacement timer');
     assert.deepEqual(f.calls,[['one',true],['one',false],['one',true]]);
+    result={ok:false};
+    await assert.rejects(send('one'),/send failed/);
+    assert.equal(f.trigger['aria-pressed'],'true');
+    result={ok:true,conversationId:'other'};
+    await assert.rejects(send('one'),/wrong recipient/);
+    assert.equal(f.trigger['aria-pressed'],'true');
+    result={ok:true,conversationId:'one'};
     const valid=send('one');
     f.select('two');await f.start(60);
     await valid;await settle();
