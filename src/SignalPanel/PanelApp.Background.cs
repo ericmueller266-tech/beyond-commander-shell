@@ -349,10 +349,19 @@ internal sealed partial class PanelApp
                 {
                     foreach (var p in defaults)
                     {
-                        DateTime started;
-                        try { using var proc = Process.GetProcessById((int)p.Pid); started = proc.StartTime.ToUniversalTime(); } catch { continue; }
-                        if (!string.Equals(p.Exe, exe, StringComparison.OrdinalIgnoreCase) || started < job.At.AddMinutes(-3)) continue;
-                        try { using var proc = Process.GetProcessById((int)p.Pid); proc.Kill(); Store.Log("已关闭更新后自动打开的默认 Signal（进程 " + p.Pid + "）"); }
+                        // 默认目录也可由用户手动打开。只处理已知的独立启动参数，不把链接或普通启动当成更新。
+                        if (!string.Equals(p.Exe, exe, StringComparison.OrdinalIgnoreCase) ||
+                            W.SplitCommandLine(p.CommandLine) is not [_, "--updated" or "--start-in-tray"]) continue;
+                        try
+                        {
+                            using var proc = Process.GetProcessById((int)p.Pid);
+                            _ = proc.Handle;
+                            if (proc.HasExited || proc.StartTime.ToUniversalTime() < job.At.AddMinutes(-3) ||
+                                !string.Equals(W.ProcessImage(p.Pid), exe, StringComparison.OrdinalIgnoreCase) ||
+                                W.CommandLineOf(p.Pid) != p.CommandLine) continue;
+                            proc.Kill();
+                            Store.Log("已关闭更新后自动打开的默认 Signal（进程 " + p.Pid + "）");
+                        }
                         catch (Exception e) { Store.Log("关闭更新后打开的默认 Signal 失败：" + e.Message); }
                     }
                 }

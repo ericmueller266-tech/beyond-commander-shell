@@ -83,6 +83,8 @@
                     if (-not $job.keepDefault) {
                         foreach ($p in $defaults) {
                             if ($p.ExecutablePath -ine $exe -or !$p.CreationDate -or $p.CreationDate.ToUniversalTime() -lt $job.at.AddMinutes(-3)) { continue }
+                            # 只认独立的启动标志。普通启动和打开会话链接不代表安装器重启。
+                            if ($p.CommandLine -cnotmatch '^(?:"[^"]+"|\S+)\s+(?:--updated|--start-in-tray)\s*$') { continue }
                             try { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction Stop; Write-Log ('已关闭更新后自动打开的默认 Signal（进程 ' + $p.ProcessId + '）') }
                             catch { Write-Log ('关闭更新后打开的默认 Signal 失败：' + $_.Exception.Message) }
                         }

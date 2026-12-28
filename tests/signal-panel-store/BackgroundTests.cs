@@ -177,11 +177,12 @@ static class BackgroundTests
             app.WatchSignalUpdate();                       // 记下：Account61 开着，Account62 没开
             clock = clock.AddSeconds(4); app.WatchSignalUpdate();
             // 更新程序：关掉所有 Signal、安装时换掉 Signal.exe（面板这时发现版本变了）、装完用默认资料目录开一个
-            // （和 PowerShell 版一样：如果发现版本变化的那一刻默认 Signal 已经开着，会当成用户自己开的，不关）
+            // 安装结束前用户也可能自行打开默认窗口。仅凭出现时间不能认定是更新器拉起。
             before61.Kill(); before61.WaitForExit();
             File.SetLastWriteTimeUtc(fakeSignal, DateTime.UtcNow.AddMinutes(1));
             clock = clock.AddSeconds(4); app.WatchSignalUpdate();   // 发现版本变化
             var updaterDefault = StartFake("--start-in-tray");
+            var manualDefault = StartFake("");
             Thread.Sleep(700);
             for (int i = 0; i < 2; i++) { clock = clock.AddSeconds(4); app.WatchSignalUpdate(); }
             Check(!app.Runner.SignalRunningOn(dir61), "update: waits until Signal.exe is stable for 10 s");
@@ -197,6 +198,7 @@ static class BackgroundTests
             Check(!app.Runner.SignalRunningOn(dir62), "update: account that was closed stays closed");
             updaterDefault.WaitForExit(3000);
             Check(!Alive(updaterDefault), "update: default-profile Signal opened by the updater is closed");
+            Check(Alive(manualDefault), "update: manual launch during installer wait stays open");
 
             // 更新前用户自己开着默认 Signal：更新后不关
             var app3 = new PanelApp(store, places) { Clock = () => clock, SignalInstallerRunning = () => false };
