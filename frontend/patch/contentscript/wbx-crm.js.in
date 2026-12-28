@@ -1386,6 +1386,11 @@ const btRedact = btPrivacy.summary;
                 try { v = await crmCityInfo(city); } catch { }
                 cityBtn.disabled = false;
                 if (session !== s || !cityBox.isConnected) return;
+                // The profile remains mounted when its city is edited during a lookup.
+                if (str(s.contact.city).trim() !== city) {
+                    cityBox.textContent = '城市已更改，请重新查询当地动态。';
+                    return;
+                }
                 // 没选时区：按城市自动填上，当地时间马上显示
                 if (v?.tz && !s.contact.timezone && validTz(v.tz)) {
                     s.contact.timezone = v.tz; touchField(s, 'timezone');
