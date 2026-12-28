@@ -222,6 +222,24 @@ internal sealed class BrandDialog : Form
         return owner != null ? f.ShowDialog(owner) : f.ShowDialog();
     }
 
+    // 后台操作完成时只展示提示，不禁用主窗口，不抢走正在输入的焦点。
+    bool passivePrompt;
+    protected override bool ShowWithoutActivation => passivePrompt;
+    internal Task<DialogResult> ShowPromptAsync(Form owner)
+    {
+        var answer = new TaskCompletionSource<DialogResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        passivePrompt = true;
+        StartPosition = FormStartPosition.CenterParent;
+        Load += (_, _) => {
+            foreach (var button in buttonsUi)
+                button.Click += (_, _) => { if (answer.TrySetResult(button.DialogResult)) Close(); };
+        };
+        FormClosed += (_, _) => answer.TrySetResult(DialogResult.Cancel);
+        Disposed += (_, _) => answer.TrySetResult(DialogResult.Cancel);
+        Show(owner);
+        return answer.Task;
+    }
+
     readonly string message, caption;
     readonly MessageBoxIcon kind;
     readonly List<(string text, DialogResult result)> choices = new();
@@ -358,6 +376,7 @@ internal sealed class BrandDialog : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        if (passivePrompt) return;
         try { buttonsUi[defaultIndex].Focus(); Activate(); } catch { }
     }
 

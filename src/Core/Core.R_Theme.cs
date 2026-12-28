@@ -60,6 +60,15 @@ internal static partial class Core
 
     static readonly Queue<string> completedDownloads=new();
     static bool promptingDownload;
+    static BrandDialog downloadPrompt;
+
+    static void SuspendDownloadPrompt()
+    {
+        // 锁屏时先隐藏文件名，解锁后再问同一项。
+        var prompt=downloadPrompt;
+        downloadPrompt=null;
+        prompt?.Close();
+    }
 
     static async Task OfferDownloadLocation(string path)
     {
@@ -67,25 +76,35 @@ internal static partial class Core
         if(promptingDownload)return;
         promptingDownload=true;
         try{
-            // Keep completed downloads in order across nested dialogs and app locks.
+            // 下载完成可能正好遇上浏览器自己的下载浮层，不能进入屏蔽宿主输入的模态循环。
             while(!quitting && completedDownloads.Count!=0){
-                if(mainWin==null || mainWin.IsDestroyed)break;
+                if(mainWin==null || mainWin.IsDestroyed || mainWin.Disposing)break;
                 if(mainWin.IsMinimized || !mainWin.Visible || !mainWin.IsHandleCreated ||
-                   appLock?.Locked==true || modalOverlay || showingAction){
+                   appLock?.Locked==true || modalOverlay || showingAction || !W.IsWindowEnabled(mainWin.Handle)){
                     await Task.Delay(500);
                     continue;
                 }
-                var file=completedDownloads.Dequeue();
+                var file=completedDownloads.Peek();
+                bool suspended=false;
                 try{
-                    showingAction=true;
-                    var choice=BrandDialog.Show(mainWin,Path.GetFileName(file)+"\n\n要打开文件所在的位置吗？",
+                    using var prompt=new BrandDialog(Path.GetFileName(file)+"\n\n要打开文件所在的位置吗？",
                         "下载完成",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2,
                         new[]{"打开文件位置","暂不打开"});
-                    if(choice==DialogResult.Yes && !quitting && appLock?.Locked!=true)
-                        System.Diagnostics.Process.Start(DownloadLocation(file))?.Dispose();
+                    downloadPrompt=prompt;
+                    var choice=await prompt.ShowPromptAsync(mainWin);
+                    if(downloadPrompt!=prompt){suspended=true;continue;}
+                    downloadPrompt=null;
+                    if(choice!=DialogResult.Yes || quitting || appLock?.Locked==true)continue;
+                    // 重定向到网络目录时，探测文件和启动资源管理器都可能长时间等待。
+                    var target=await Task.Run(()=>DownloadLocation(file));
+                    if(!quitting && appLock?.Locked!=true && mainWin?.IsDestroyed==false)
+                        await Task.Run(()=>System.Diagnostics.Process.Start(target)?.Dispose());
                 }catch{
                     if(!quitting)toast("无法定位下载的文件，请检查下载目录。","warn");
-                }finally{showingAction=false;}
+                }finally{
+                    downloadPrompt=null;
+                    if(!suspended)completedDownloads.Dequeue();
+                }
             }
         }finally{promptingDownload=false;}
     }

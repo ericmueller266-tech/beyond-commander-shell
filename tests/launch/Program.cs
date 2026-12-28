@@ -1335,6 +1335,67 @@ internal static partial class Core
         finally { File.Delete(file); }
     }
 
+    static void CheckDownloadPrompts(MainForm owner)
+    {
+        var dir=Directory.CreateTempSubdirectory("download-prompts-");
+        try {
+            string MakeFile(string name) {
+                var id=Guid.NewGuid().ToString("D");
+                File.WriteAllText(Path.Combine(dir.FullName,id),"fixture");
+                return FinishDownload(dir.FullName,id,name);
+            }
+            var first=MakeFile("fixture.txt");
+            var second=MakeFile("fixture.txt");
+            bool disabled=false;
+            using var escape=new System.Windows.Forms.Timer{Interval=30};
+            escape.Tick+=(_,_)=>{
+                foreach(var prompt in Application.OpenForms.OfType<BrandDialog>().ToArray()){
+                    if(W.IsWindowEnabled(owner.Handle)&&!prompt.Modal)continue;
+                    disabled=true;
+                    prompt.DialogResult=DialogResult.No;
+                    prompt.Close();
+                }
+            };
+            escape.Start();
+            var pending=OfferDownloadLocation(first);
+            if(disabled || !W.IsWindowEnabled(owner.Handle) || pending.IsCompleted)
+                throw new Exception("download prompt blocked the main window");
+            _=OfferDownloadLocation(second);
+            void PumpUntil(Func<bool> ready) {
+                long limit=Environment.TickCount64+4000;
+                while(!ready()){
+                    Application.DoEvents();
+                    if(Environment.TickCount64>=limit)throw new Exception("download queue stalled");
+                    Thread.Sleep(1);
+                }
+            }
+            BrandDialog Current(string file) {
+                var prompt=owner.OwnedForms.OfType<BrandDialog>().Single();
+                if(prompt.Modal||!prompt.Visible||!prompt.BodyControl.Text.StartsWith(Path.GetFileName(file)+"\r\n")||
+                   !W.IsWindowEnabled(owner.Handle)||prompt.AcceptButton!=prompt.ButtonsUi[1])
+                    throw new Exception("download prompt order, owner or default action");
+                return prompt;
+            }
+            var prompt=Current(first);
+            modalOverlay=true;
+            SuspendDownloadPrompt();
+            Application.DoEvents();
+            if(!prompt.IsDisposed||owner.OwnedForms.OfType<BrandDialog>().Any()||completedDownloads.Count!=2)
+                throw new Exception("lock must hide download name without losing queued prompts");
+            modalOverlay=false;
+            PumpUntil(()=>owner.OwnedForms.OfType<BrandDialog>().Any());
+            prompt=Current(first);
+            prompt.ButtonsUi[1].PerformClick();
+            PumpUntil(()=>prompt.IsDisposed&&owner.OwnedForms.OfType<BrandDialog>().Any());
+            Current(second).Close();
+            PumpUntil(()=>pending.IsCompleted);
+            pending.GetAwaiter().GetResult();
+            if(disabled||!W.IsWindowEnabled(owner.Handle)||promptingDownload||completedDownloads.Count!=0)
+                throw new Exception("download dismissal left the main window disabled");
+            Console.WriteLine("PASS nonmodal download queue, same name, lock, resume, decline and close");
+        } finally { dir.Delete(true); }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -1377,6 +1438,7 @@ internal static partial class Core
             using var owner=new MainForm(800,560,false){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
             mainWin=owner;
             owner.Show();
+            CheckDownloadPrompts(owner);
             int shown=0;
             using var close=new System.Windows.Forms.Timer{Interval=50};
             close.Tick+=(_,_)=>{
