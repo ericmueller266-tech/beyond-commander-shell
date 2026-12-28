@@ -22,6 +22,9 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:layout}):r.abort());
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const session=await page.context().newCDPSession(page);
+ await page.addInitScript(()=>window.addEventListener('keydown',e=>{
+   if(e.isTrusted && e.key==='Enter')window.keyTarget=e.target.id||e.target.tagName;
+ },true));
  await attach(session,[]);
  await page.goto('https://voice.google.com/u/0/messages?itemId=demo');
  await page.waitForFunction(()=>[...document.querySelectorAll('gv-message-item .ct-row')].filter(n=>n.innerText.includes('中文译文')).length===3,null,{timeout:7000});
@@ -155,25 +158,27 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await page.evaluate(()=>{
    const entry=document.querySelector('gv-message-entry');
    entry.insertAdjacentHTML('beforeend','<button id="mms" aria-label="发送消息"><span>彩信</span></button>');
-   window.sent=[];
+   window.sent=[];window.sentIds=[];
    entry.querySelector('#mms').onclick=()=>{
      const field=entry.querySelector('textarea');
+     sentIds.push([...entry.querySelectorAll('gv-attachment-preview')].map(n=>n.dataset.attachmentId));
      sent.push(field.value);
      field.value='';
      field.dispatchEvent(new Event('input',{bubbles:true}));
      entry.querySelector('gv-attachment-preview')?.remove();
    };
  });
- const image=async (wrapped=false)=>{
-   await page.evaluate(wrapped=>{
+ const image=async (wrapped=false,id='sample')=>{
+   await page.evaluate(({wrapped,id})=>{
      const preview=document.createElement('gv-attachment-preview');
+     preview.dataset.attachmentId=id;
      const img=new Image(48,48);
      img.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"/>';
      const parent=wrapped?preview.appendChild(document.createElement('button')):preview;
      parent.append(img);
      document.querySelector('.message-input-container').prepend(preview);
      return img.decode();
-   },wrapped);
+   },{wrapped,id});
    await mediaPanel.until(s=>s.field.clickable);
  };
  // Thumbnail insertion and translated history can shift this row between
@@ -184,15 +189,16 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
    assert((await mediaPanel.snapshot()).field.focused,'GV Enter must target the safe composer after reflow');
  };
  const mms=page.locator('#mms span');
- await image();
+ await image(false,'first');
  await mms.click();
  await page.waitForFunction(()=>sent.length===1,null,{timeout:3000});
- await image(true);
+ await image(true,'second');
  await page.locator('#mms').evaluate(b=>b.removeAttribute('aria-label'));
  await focusMediaField();
  await page.keyboard.press('Enter');
  await page.waitForFunction(()=>sent.length===2,null,{timeout:3000});
  assert.deepEqual(await page.evaluate(()=>sent),['','']);
+ assert.deepEqual(await page.evaluate(()=>sentIds),[['first'],['second']]);
  await image();
  await editor.evaluate(el=>{el.value='旧草稿';});
  await mms.click();
@@ -238,6 +244,57 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await page.keyboard.press('Enter');
  await page.waitForFunction(()=>sent.length===5,null,{timeout:3500});
  assert.deepEqual(await page.evaluate(()=>sent),['','','Photo caption','','Late caption']);
+ await mediaPanel.until(s=>!s.field.busy && !s.field.value);
+ // An upload can appear outside the textarea row while the final host read is pending.
+ await page.locator('#mms').evaluate(b=>b.setAttribute('aria-label','发送消息'));
+ await mediaPanel.fill('field','Plain approved');
+ let inserted=false;
+ hooks.verifyDraft=async ({stage})=>{
+   if(stage==='send'){await image(false,'late');inserted=true;}
+   return 'ok';
+ };
+ await page.keyboard.press('Enter');
+ await mediaPanel.until(s=>inserted && !s.field.busy);
+ delete hooks.verifyDraft;
+ assert.equal(await page.evaluate(()=>sent.length),5,'late attachment cannot join a plain send');
+ assert.equal((await mediaPanel.snapshot()).field.value,'Plain approved');
+ await mms.click();
+ await page.waitForFunction(()=>sent.length===6);
+ assert.deepEqual(await page.evaluate(()=>[sent.at(-1),sentIds.at(-1)]),['Plain approved',['late']]);
+ await mediaPanel.until(s=>!s.field.busy && !s.field.value);
+ await image(true,'ready');
+ await warning.waitFor({state:'hidden',timeout:7500});
+ hooks.verifyDraft=async ({stage})=>{
+   assert.equal(stage,'media');
+   await page.locator('gv-attachment-preview').evaluate(n=>n.insertAdjacentHTML('afterend',
+     '<gv-attachment-preview data-attachment-id="pending"><img width="48" height="48"></gv-attachment-preview>'));
+   return 'ok';
+ };
+ await mms.click();
+ await warning.waitFor({timeout:3500});
+ delete hooks.verifyDraft;
+ assert.equal(await page.locator('[data-attachment-id="pending"]').count(),1);
+ assert.equal(await page.evaluate(()=>sent.length),6,'an additional loading tile revokes media approval');
+ await page.locator('[data-attachment-id="pending"]').evaluate(n=>n.remove());
+ const thumb=page.locator('gv-attachment-preview img');
+ const src=await thumb.getAttribute('src');
+ await thumb.evaluate(async n=>{n.src='data:image/png,bad';await n.decode().catch(()=>{});});
+ await mms.click();
+ await page.getByText('图片尚未加载完成，请核对附件后重试',{exact:true}).waitFor({timeout:3500});
+ assert.equal(await page.evaluate(()=>sent.length),6);
+ await thumb.evaluate(async(n,src)=>{n.src=src;await n.decode();},src);
+ // Let the site request native focus. Record the real key target after any
+ // synchronous handoff instead of clicking the overlay to manufacture focus.
+ await editor.evaluate(el=>{
+   window.keyTarget=null;
+   el.focus();
+ });
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>sent.length===7);
+ const target=await page.evaluate(()=>keyTarget);
+ assert(['TEXTAREA','bt-safe-composer'].includes(target),target);
+ assert.deepEqual(await page.evaluate(()=>[sent.at(-1),sentIds.at(-1)]),['',['ready']]);
+ console.log('PASS GV late attachment, pending tile, broken image and explicit retry, Enter target',target);
  await page.locator('#mms').evaluate(b=>b.remove());
  console.log('PASS GV image click / Enter, unchanged attachment, stale draft and caption');
  assert.deepEqual(errors,[]);

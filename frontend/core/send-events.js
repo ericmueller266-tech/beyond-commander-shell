@@ -452,6 +452,7 @@ function installSendGate() {
   // an empty editor. Only the final synchronous dispatch borrows focus.
   function sendImages(el, stillEmpty, handoff) {
     const images = btSite.stagedImages?.(el);
+    if (!images && btSite.stagedReady?.(el)===false) return notify('图片尚未加载完成，请核对附件后重试');
     if (!images) return;
     const button=btSite.enterOnly ? null : composerAdapter.buttonFor(el);
     const targetReady=()=>{
@@ -507,6 +508,10 @@ function installSendGate() {
         return finishButton(e, button);
       stop(e);
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
+      if(btSite.stagedReady?.(el)===false){
+        notify('图片尚未加载完成，请核对附件后重试');
+        return true;
+      }
       if(safeComposer?.hasCaption(el)){
         safeComposer.handleGesture(el);
         return true;

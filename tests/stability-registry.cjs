@@ -36,7 +36,7 @@ test('historical regression references still resolve; P0 entries name an actual 
   for(const id of [
     '746-23','746-24','746-25','746-33','746-35','749-R1','749-R2',...ids('749-C',3),
     ...ids('755-D',3),...ids('761-S',4),'761-S7','761-S8',...ids('761-D',7,2),'761-D12',
-    '761-B1','761-B2','R01','R02','R08','R09','R10'
+    '761-B1','761-B2','R01','R02','R08','R09','R10','769-G1','769-G2'
   ]) assert.equal(cases.get(id),'P0',id);
 });
 
