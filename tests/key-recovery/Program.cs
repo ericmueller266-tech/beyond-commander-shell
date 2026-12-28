@@ -151,6 +151,21 @@ try {
     }
     File.WriteAllText(path,"[]");
     if(Count()!=0)throw new Exception("Revoked key revived");
+    // A stale saved option and a usable profile can share one key in the same environment.
+    if(Directory.Exists(Path.Combine(AppContext.BaseDirectory,"patch-data")))throw new Exception("Unsafe import fixture path");
+    var envItems=(JsonObject)storeType.GetField("data",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(store)!;
+    const string importOrigin="gm:translate:chat-tr-all-v3:https://import.invalid";
+    envItems[importOrigin]=JsonNode.Parse("""
+        {"savedKeys":[{"provider":"deepseek","key":"fixture-import","model":"invalid model"}],
+         "profiles":{"deepseek":{"key":"fixture-import","model":"valid-model"}}}
+        """);
+    try {
+        if((int)Call("ImportFromEnvironments")!=1 || (int)Call("ImportFromEnvironments")!=0 ||
+            Count()!=1 || ((List<JsonObject>)Call("All"))[0]["model"]!.ToString()!="valid-model")
+            throw new Exception("Invalid saved option suppressed a valid environment profile");
+        Call("Remove",((List<JsonObject>)Call("All"))[0]["id"]!.ToString());
+        Console.WriteLine("PASS failed environment option does not suppress a valid profile");
+    } finally { envItems.Remove(importOrigin); }
     var custom=new JsonObject {["provider"]="custom",["name"]="团队（甲）",["model"]="m1",["apiFormat"]="chat",["key"]="fixture-only",["baseUrl"]="https://example.invalid/v1"};
     custom["id"]=(string)Call("Save",custom);
     string origin="gm:translate:chat-tr-all-v3:https://example.invalid";
