@@ -4,8 +4,61 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    internal static void CheckCrmWindowBases()
+    {
+        var root = Directory.CreateTempSubdirectory("crm-base-").FullName;
+        try
+        {
+            string file = Path.Combine(root, "crm-hub.json");
+            const string live = """{"u":{"name":"Keep","records":[]}}""";
+            const string older = """{"contacts":{"other":{}}}""";
+            foreach (var bad in new[] {
+                """{"u":{"name":"Keep","records":[null]}}""",
+                """{"u":{"records":[{"id":"r","content":"a"},{"id":"r","content":"b"}]}}""",
+                """{"u":null}""", "[]", "null"
+            })
+            {
+                var source = new JsonObject {
+                    ["contacts"] = JsonNode.Parse(live),
+                    ["bases"] = new JsonObject { ["damaged"] = JsonNode.Parse(bad), ["valid"] = JsonNode.Parse(live) }
+                };
+                var bytes = SecureFile.Protect(source.ToJsonString());
+                DurableFile.WriteText(file + ".bak", older);
+                DurableFile.Write(file, bytes);
+                var hub = ReadCrmHub(file, out bool dirty);
+                var contacts = hub["contacts"].AsObject();
+                var bases = hub["bases"].AsObject();
+                var empty = CrmBrowserTable(new JsonObject { [CRM_DATA_KEY] = new JsonObject() }, out bool missing);
+                bool first = missing || !J.Truthy(bases["damaged"]);
+                crmMergeBrowser(contacts, bases["damaged"] as JsonObject ?? new JsonObject(), empty, first);
+                if (contacts.Count == 0) throw new Exception("Damaged CRM baseline deleted the live customer");
+                if (!dirty || !first || bases.ContainsKey("damaged") || !JsonNode.DeepEquals(contacts, JsonNode.Parse(live)) ||
+                    !JsonNode.DeepEquals(bases["valid"], contacts) || !File.ReadAllBytes(file).SequenceEqual(bytes) ||
+                    File.ReadAllText(file + ".bak") != older)
+                    throw new Exception("Baseline recovery replaced live data or a healthy window");
+
+                DurableFile.Write(file, SecureFile.Protect(hub.ToJsonString()), keepBak: true);
+                var again = ReadCrmHub(file, out dirty);
+                if (dirty || !JsonNode.DeepEquals(again, hub)) throw new Exception("Unstable CRM baseline repair");
+                var valid = bases["valid"].AsObject();
+                var absent = CrmBrowserTable(new JsonObject(), out bool absentKey);
+                if (!absentKey || crmMergeBrowser(contacts, valid, absent, absentKey) || contacts.Count != 1 ||
+                    missing || !crmMergeBrowser(contacts, valid, empty, missing) || contacts.Count != 0)
+                    throw new Exception("Healthy window lost the distinction between absent and empty");
+                DurableFile.WriteText(file, """{"contacts":{"u":false}}""");
+                var fallback = ReadCrmHub(file, out dirty);
+                if (!dirty || !JsonNode.DeepEquals(fallback["contacts"], JsonNode.Parse(live)) ||
+                    !JsonNode.DeepEquals(fallback["bases"], again["bases"]))
+                    throw new Exception("Recovered backup retained an unsafe CRM baseline");
+            }
+            Console.WriteLine("PASS isolated damaged CRM window baselines and kept healthy deletion semantics");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     static void CheckStorageSnapshots()
     {
+        CheckCrmWindowBases();
         var root = Directory.CreateTempSubdirectory("library-preview-").FullName;
         var key = "chrome:fixture-" + Guid.NewGuid().ToString("N");
         var file = PatchStore.FileFor(key);
