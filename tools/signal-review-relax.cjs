@@ -14,6 +14,52 @@ function edit(file, pairs) {
   }
   fs.writeFileSync(file, s);
 }
+// Only consume a converted number once. An unrelated 一 in 一定 cannot
+// explain a new order number, and 八点 cannot explain a change to 9.
+function convertedNumbers(source, added) {
+  const digits='零一二三四五六七八九', units={十:10,百:100,千:1000,万:10000,亿:100000000};
+  const available=new Map(), hours=new Map();
+  for(const match of source.matchAll(/[零〇一二两三四五六七八九十百千万亿]+/gu)){
+    const raw=match[0].replaceAll('两','二').replaceAll('〇','零');
+    if(raw==='一' && /^一[定起直样般下些切]/u.test(source.slice(match.index,match.index+2)))continue;
+    let value='';
+    if(!/[十百千万亿]/u.test(raw))value=Array.from(raw,c=>digits.indexOf(c)).join('');
+    else{
+      let total=0,part=0,digit=0,small=10000,large=Infinity;
+      for(const c of raw){
+        const scale=units[c];
+        if(!scale){digit=digits.indexOf(c);continue;}
+        if(scale<10000){
+          if(scale>=small || !digit && (scale!==10 || part)) {total=NaN;break;}
+          part+=(digit||1)*scale;
+          small=scale;
+        }else{
+          if(scale>=large || !part&&!digit){total=NaN;break;}
+          total+=(part+digit)*scale;
+          part=0;small=10000;large=scale;
+        }
+        digit=0;
+      }
+      // A trailing colloquial digit in 二百三 can mean tens, not units.
+      if(!Number.isSafeInteger(total+part+digit) || /[百千万亿][一二三四五六七八九]$/u.test(raw))continue;
+      value=String(total+part+digit);
+    }
+    available.set(value,(available.get(value)||0)+1);
+    if(/[点點时時]/u.test(source.charAt(match.index+raw.length)))hours.set(value,(hours.get(value)||0)+1);
+  }
+  return added.every(value=>{
+    const hour=/^([01]?\d|2[0-3]):00$/.exec(value);
+    if(hour){
+      value=String(Number(hour[1]));
+      if(!hours.get(value))return false;
+      hours.set(value,hours.get(value)-1);
+    }
+    const count=available.get(value);
+    if(!count)return false;
+    available.set(value,count-1);
+    return true;
+  });
+}
 module.exports = function signalReviewRelax(app) {
   edit(path.join(app, 'public/translation-productivity.js'), [
     ["['USD', /美元|美金|US\\s*\\$|\\bUSD\\b|\\bUS dollars?\\b/gi]",
@@ -22,7 +68,7 @@ module.exports = function signalReviewRelax(app) {
     ["  const before=(source.match(re)||[]).sort(), after=(target.match(re)||[]).sort();",
      "  const norm=v=>/^\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?$/.test(v)?v.replace(/,/g,''):v;\n  const before=(source.match(re)||[]).map(norm).sort(), after=(target.match(re)||[]).map(norm).sort();"],
     ["   const missing=difference(before,after),added=difference(after,before);\n",
-     "   const missing=difference(before,after),added=difference(after,before);\n   if(!missing.length&&label.startsWith('数字')&&/[零〇一二两三四五六七八九十百千万亿]/.test(source))return;\n"],
+    "   const missing=difference(before,after),added=difference(after,before);\n"+convertedNumbers.toString()+"\n   if(!missing.length&&label.startsWith('数字')&&convertedNumbers(source,added))return;\n"],
   ]);
   edit(path.join(app, 'public/workspace-tools.js'), [
     [" function reviewGuard(){if(!needsReview())return false;toast('译文未通过发送检查，请检查输入框',true);return true;}",

@@ -68,6 +68,18 @@ class Textarea {
 }
 const nativeRead=ui.slice(ui.indexOf('function signalValueMatches('),ui.indexOf('function signalEdits('));
 const {translationChecks}=await load('public/translation-productivity.js');
+// A numeral in an unrelated word cannot account for an arbitrary new amount.
+for(const [source,target,changed] of [
+  ['请一定核对','Please check 9876',true],['八点见','See you at 9',true],
+  ['八点见','See you at 8',false],['两千美元','$2,000',false],
+  ['两千美元','$2,100',true],['八点见','See you at 8, room 8',true],
+  ['第十二页，第十二行','Page 12, line 12',false],['订单 129，明天八点','Order 128, tomorrow at 8',true],
+  ['二〇二六年','Year 2026',false],['三万五千','35,000',false],
+  ['二百三','203',true],['八点见','See you at 08:00',false],['八天','8:00',true],
+]){
+  assert.equal(translationChecks(source,target).some(w=>w.startsWith('数字')),changed,source+' / '+target);
+}
+console.log('PASS Signal numeric review accounts for each converted numeral once');
 const reviewCode=ui.slice(ui.indexOf('const currentReview='),ui.indexOf('const environmentScope='));
 for (const change of ['normal','room','quote','edit','modal','han','timeout','japanese-review']) {
   const japanese=change==='japanese-review';
