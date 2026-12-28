@@ -131,6 +131,17 @@ jobs:
           git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
           cat evidence/coverage.txt >> evidence/resume.txt
+      - name: Locate pane layout and library writes in the pinned sources
+        run: |
+          set -eu
+          echo "::notice title=Visibility::$(paste -sd ' ' evidence/activation.txt)"
+          git grep -nEI '#(pane-side|side|app-mount|wa-side)|chat-list|chatlist|sideWidth|paneWidth|side-width|pane-width|列表宽|侧栏宽|联系人宽|分隔线|调整宽度|wa-narrow' "$BASE" -- frontend tools tests/e2e > evidence/panes.txt
+          git grep -nEI 'createProductivityTools|mergeProductivity|connectReplies|saveSharedReplies|commander-replies|SharedReplies\.' "$BASE" -- frontend tools tests src > evidence/replies.txt
+          for source in replies panes; do
+            echo "::notice title=References::$source $(cut -d: -f2,3 evidence/$source.txt | awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' | paste -sd ' ')"
+          done
+          git show FETCH_HEAD:"$(git ls-tree --name-only -r FETCH_HEAD | grep -i 'signalwebapp-main.zip$')" > "$RUNNER_TEMP/bridge.zip"
+          unzip -p "$RUNNER_TEMP/bridge.zip" '*/public/translation-productivity.js' | grep -nE 'mergeProductivity|onchange|async function persist|function open\(|function close\(' | cut -c1-900 | sed 's/^/::notice title=Panel source::/'
       - name: Reconcile prior high-priority cases against current references
         run: |
           python3 - <<'PY'
