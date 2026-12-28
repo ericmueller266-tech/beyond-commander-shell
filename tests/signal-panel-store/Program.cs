@@ -23,6 +23,7 @@ if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps
 
 // 分组参数会提前返回。单跑一组无法覆盖默认流程和另行执行的网页桥对照测试。
 if (args is ["--only-account-admin"]) return AccountAdminTests.Run();
+if (args is ["--only-update-stops"]) return BackgroundTests.UpdateStops();
 if (args.Contains("--only-cdp")) { int f = CdpTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args.Contains("--only-app")) { int f = AppTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args.Contains("--only-lan")) { int f = LanTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }

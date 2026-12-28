@@ -58,24 +58,38 @@ class Textarea {
   set value(text){this.body=text;}
 }
 const nativeRead=ui.slice(ui.indexOf('function signalValueMatches('),ui.indexOf('function signalEdits('));
-for (const change of ['normal','room','quote','edit','modal','han','timeout']) {
+const {translationChecks}=await load('public/translation-productivity.js');
+const reviewCode=ui.slice(ui.indexOf('const currentReview='),ui.indexOf('const environmentScope='));
+for (const change of ['normal','room','quote','edit','modal','han','timeout','japanese-review']) {
+  const japanese=change==='japanese-review';
   const state={activeId:'first',replyTo:{messageId:'a'}}, editor=Object.assign(new Textarea(),{value:'原始草稿',isConnected:true});
   let resolve, timer, modal=false, written='';
   const sandbox={state,input:editor,HTMLTextAreaElement:Textarea,epoch:1,configRev:1,busy:false,composing:false,imeUntil:0,draftStatus:{},
-    cfg:{draft:'google',profiles:{google:{name:'Google'}},lang:'en',reverse:'off'},
+    cfg:{draft:'google',profiles:{google:{name:'Google'}},lang:japanese?'ja':'en',reverse:'off'},
     snap:()=>({id:state.activeId,text:editor.value,epoch:1}),isSameDraft,chineseProblem,
-    isAIProvider:()=>false,nativeVariant:()=>'',updateUndo(){},needsReview:()=>false,shortcutEnabled:()=>false,
+    isAIProvider:()=>false,nativeVariant:()=>'',updateUndo(){},translationChecks,shortcutEnabled:()=>false,
+    toast:message=>{sandbox.warning=message;},
     translateText:()=>new Promise(done=>{resolve=done;}),writeDraft:value=>{written=editor.value=value;},
     document:{querySelectorAll:()=>modal?[{contains:()=>false,closest:()=>null,getClientRects:()=>[1]}]:[]},
     getComputedStyle:()=>({visibility:'visible'}),setTimeout:fn=>{timer=fn;},clearTimeout(){}};
-  const job=vm.runInNewContext(guards+'\n'+nativeRead+'\n'+draftCode+'\ntranslateDraft()',sandbox);
+  const job=vm.runInNewContext(guards+'\n'+nativeRead+'\n'+reviewCode+'\n'+draftCode+'\ntranslateDraft()',sandbox);
   if(change==='room')state.activeId='second';
   if(change==='quote')state.replyTo=null;
   if(change==='edit')editor.value='新草稿';
   if(change==='modal')modal=true;
   if(change==='timeout')timer();
-  resolve(change==='han'?'Hello 残留':'Hello');
+  resolve(japanese?'元の下書きです。':change==='han'?'Hello 残留':'Hello');
   await job;
+  if(japanese){
+    assert.equal(written,'元の下書きです。');
+    assert.doesNotMatch(sandbox.draftStatus.textContent,/译文为空/);
+    assert.match(sandbox.draftStatus.textContent,/核对/);
+    assert.equal(sandbox.reviewGuard(),true,'first send still requires review');
+    assert.match(sandbox.warning,/日语译文/);
+    assert.equal(sandbox.reviewGuard(),false,'second gesture acknowledges the warning');
+    console.log('PASS Signal Web nonempty Japanese review label and first-send warning');
+    continue;
+  }
   assert.equal(written,change==='normal'?'Hello':'',change);
 }
 console.log('PASS Signal draft, room, reply, typing, modal, Han and timeout guards');
@@ -287,7 +301,9 @@ for(const [composerId,threadLoading,ready] of [['A',false,true],['B',false,false
   assert.equal(vm.runInNewContext(readyCode+'\nrequireSendTarget()', {state,traceRecipient(){},toast(){}}),ready);
 }
 const composerDrafts=app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('));
-for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','restore','missing','synthetic','body','thread','quote','new-quote','late-quote','file','han','late','model']){
+const fileCases=['change','paste','drop','translated','synthetic','quote','replace','late','chat','epoch','text','composing','hidden'];
+for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','restore','missing','synthetic','body','thread','quote','new-quote','late-quote','file','han','late','model',
+  ...fileCases.map(k=>'append-'+k)]){
   const input=control('Restored\nmessage'),button=control();
   const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   const state={activeId:'A',composerId:'A',pendingAttachments:[],conversations:[{id:'A',title:'Alice'}]};
@@ -297,6 +313,40 @@ for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','res
     shortcutEnabled:()=>false,$:()=>input,renderPending(){},renderReplyBanner(){},autoGrow(){},updateSendEnabled(){},
     window:{confirm(){assert.fail('unexpected recovery prompt');}}};
   const gate=sandbox.workspaceTools=vm.runInNewContext(guards+'\n'+gateCode+'\nsignalInputGate()',sandbox);
+  if(kind.startsWith('append-')){
+    const change=kind.slice(7);
+    const first={fileName:'one.txt'},second={fileName:'two.txt'};
+    state.pendingAttachments.push(first);
+    input.value='Caption';
+    await input.fire('input',{isTrusted:true});
+    const gesture={type:'keydown',isTrusted:true};
+    if(change==='translated'){
+      assert.equal(gate.authorize(gesture),true);
+      sandbox.confirmed.original='这是配文';
+    }
+    const append=gate.watchAttachments({isTrusted:change!=='synthetic',type:['drop','paste'].includes(change)?change:'change'});
+    if(change==='quote')state.replyTo={messageId:'new'};
+    if(change==='replace')state.pendingAttachments[0]={...first};
+    if(change==='chat')state.activeId=state.composerId='B';
+    if(change==='epoch')state.replyRevision=2;
+    if(change==='text')input.value='Different caption';
+    if(change==='composing')sandbox.composing=true;
+    if(change==='hidden')document.hidden=true;
+    if(change==='synthetic'){
+      assert.equal(append,undefined);
+      state.pendingAttachments.push(second);
+    }else append(second);
+    sandbox.composing=false;
+    document.hidden=false;
+    assert.equal(state.pendingAttachments[1],second);
+    assert.equal(gate.beforeSend(),true,'adding a file cannot authorize a send');
+    const valid=['change','paste','drop','translated','late'].includes(change);
+    assert.equal(gate.authorize(gesture),valid,kind);
+    if(change==='late')state.pendingAttachments[1]={...second};
+    assert.equal(gate.beforeSend(),!valid||change==='late',kind);
+    assert.equal(gate.beforeSend(),true,'one-shot permit');
+    continue;
+  }
   if(kind.startsWith('fresh-quote')){
     state.replyTo={messageId:'one'};input.value='Sounds good ';
     await input.fire('input',{isTrusted:true});
@@ -326,6 +376,7 @@ for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','res
   assert.ok(gate.beforeSend(),'send authorization cannot be reused');
 }
 console.log('PASS Signal Web silent draft verification, trusted gesture and late changes');
+console.log('PASS Signal Web trusted attachment append, replaced files, quote, conversation, input and late changes');
 const statusCode=app.slice(app.indexOf('let statusRevision='),app.indexOf('// ---------- reactions ----------'))+
   app.slice(app.indexOf('function setStatus('),app.indexOf('let toastTimer'));
 for(const late of ['ready','disconnected','error']){
@@ -353,7 +404,7 @@ for(const change of ['normal','cancel','synthetic','repeat','room','input','ime'
   const event={type:change==='enter'?'keydown':'click',detail:1,isTrusted:change!=='synthetic',repeat:change==='repeat'};
   let sent=0,dialogs=0;
   const tools={authorize:()=>false,manualReady:()=>true,chineseAllowed:()=>true,reviewLanguage:()=> 'zh-CN'};
-  const sandbox={document,state,event,workspaceTools:change==='unready'?null:tools,openToken:1,typingReady:change!=='offline',
+  const sandbox={document,state,event,fileReads:new Map(),workspaceTools:change==='unready'?null:tools,openToken:1,typingReady:change!=='offline',
     liveSync492:{snapshot:()=>({transport:change==='transport' || change==='drop'&&dialogs?'connecting':'open',
       status:'ready',desktop:change==='unknown'?'unknown':'online'})},
     $:()=>input,chineseProblem,toast(){},requireSendTarget:()=>true,parseFormatting:text=>({text}),
@@ -388,6 +439,127 @@ assert.ok((await queue(conversation,'a',{body:'Hello',quote:{text:'中文'}})).o
 assert.equal(queued,1);
 console.log('PASS Signal Web explicit review, cancellation and native outgoing checks');
 
+{
+  const section=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
+  const code=section('const conversationDrafts = new Map();','function messageBelongsToActive(')+
+    section('async function addPendingFiles(', 'const editingAttachmentIds =')+
+    section('function viewOnceEligible()', 'function updateSendEnabled(')+
+    section('async function sendMessage(review)','function autoGrow()');
+  for(const change of ['more','reply','other-chat','empty','edited','late-file','multi']){
+    const original={id:1,kind:'image',fileName:'one.png',contentType:'image/png',base64:'AQID',viewOnce:true};
+    const next={id:2,kind:'file',fileName:'next.txt',contentType:'text/plain',base64:'BAUG'};
+    const input={value:change==='edited'?' first draft\n':''},tray={classList:{add(){},remove(){}},replaceChildren(fragment){this.children=fragment?.items||[];}};
+    const state={activeId:'a',composerId:'a',pendingAttachments:change==='edited'?[]:[original]};
+    const requests=[],errors=[];
+    let reject,finishReading;
+    const ctx=vm.createContext({MAX_PENDING_FILES:5,MAX_PENDING_FILE_BYTES:1024,attachSeq:1,kindForType:()=> 'file',
+      readFileAsBase64:()=>new Promise(done=>{finishReading=done;}),state,crypto,recipientMatches:()=>true,$:id=>id==='#composerInput'?input:id==='#attachTray'?tray:{appendChild(){}},
+      workspaceTools:{beforeSend:()=>false,restoredDraft(){}},sendBridgeReady:()=>true,requireSendTarget:()=>true,
+      validateOutgoingDraft:()=>true,blockChinese:()=>false,closeEmojiPop(){},tryGifCommand:()=>false,
+      parseFormatting:text=>({text}),traceRecipient(){},warmTimer:null,lastWarmed:'',autoGrow(){},cancelReply(){},
+      updateSendEnabled(){},renderReplyBanner(){},scrollToBottom(){},quoteSendFailure:()=>null,
+      toast:t=>errors.push(t),messageRow:()=>({classList:{add(){}},querySelector:()=>null}),
+      document:{createDocumentFragment:()=>({items:[],appendChild(item){this.items.push(item);}})},
+      el:(tag,attrs)=>({tag,...attrs}),isEditableImage:()=>false,iconForKind:()=>'',outgoingAttachmentName:n=>n,
+      api:(url,opts)=>{requests.push(JSON.parse(opts.body));return new Promise((_,fail)=>{reject=fail;});}});
+    vm.runInContext(code,ctx);
+    if(change==='multi'){
+      state.pendingAttachments.push(next);
+      ctx.renderPending();
+      const pending=ctx.sendMessage();
+      assert.equal(requests.length,0,'cannot send view-once as regular media');
+      await pending;
+      assert.equal(original.viewOnce,true);
+      continue;
+    }
+    const pending=ctx.sendMessage();
+    assert.equal(requests.length,1);
+    if(change!=='edited')assert.equal(requests[0].viewOnce,true);
+    const adding=change==='late-file'?ctx.addPendingFiles([{size:3,name:'late.txt',type:'text/plain'}]):null;
+    if(change==='more'||change==='other-chat')state.pendingAttachments.push(next);
+    if(change==='edited')input.value='next draft';
+    if(change==='reply')state.replyTo={messageId:'next'};
+    if(change==='other-chat'){
+      ctx.captureComposerDraft('a');state.activeId='b';ctx.restoreComposerDraft('b');input.value='B';
+    }
+    reject(Error('offline'));await pending;
+    if(adding){finishReading('BAUG');await adding;assert.equal(state.pendingAttachments[0].fileName,'late.txt');}
+    if(change==='other-chat'){
+      assert.equal(input.value,'B');assert.equal(state.pendingAttachments.length,0);
+      state.activeId='a';ctx.restoreComposerDraft('a');
+    }
+    assert.equal(original.viewOnce,true,'preserve view once after '+change);
+    if(change!=='empty'){
+      assert.ok(!state.pendingAttachments.includes(original),'keep two drafts separate');
+      if(change==='edited')assert.equal(input.value,'next draft');
+      if(change==='reply')assert.equal(state.replyTo.messageId,'next');
+      if(change==='more'||change==='other-chat')assert.equal(state.pendingAttachments[0],next);
+      const recover=tray.children.find(item=>item.tag==='button'&&/恢复/.test(item.text));
+      assert.ok(recover,change);
+      recover.onclick();
+      assert.ok(!state.pendingAttachments.includes(original));
+      if(change==='edited')assert.equal(input.value,'next draft');
+      input.value='';state.pendingAttachments=[];state.replyTo=null;ctx.renderPending();
+      tray.children.find(item=>item.tag==='button'&&/恢复/.test(item.text)).onclick();
+    }
+    if(change==='edited')assert.equal(input.value,' first draft\n');
+    else assert.deepEqual([...state.pendingAttachments],[original]);
+    assert.equal(state.replyTo,null);
+    assert.equal(requests.length,1,'recovery never sends');
+  }
+  console.log('PASS Signal failed draft and next text, quote or attachment isolated, view-once retained');
+}
+
+{
+  const {outgoingImageName,outgoingAttachmentName}=await load('public/han-guard.js');
+  const batch=[['合同.pdf','application/pdf'],['旅行.MP4','video/mp4'],['照片.png','image/png'],['report.docx','application/msword']];
+  for(const action of ['send','forward']){
+    const files=batch.map(([fileName,contentType])=>({fileName,contentType,base64:'AQID'}));
+    const input={value:'Hello'},state={activeId:'a',pendingAttachments:files};
+    const calls=[];
+    const env={state,crypto,input,files,fileReads:new Map(),document:{activeElement:null},chineseProblem,outgoingImageName,outgoingAttachmentName,
+      $:id=>id==='#composerInput'?input:{appendChild(){}},sendBridgeReady:()=>true,requireSendTarget:()=>true,
+      workspaceTools:{beforeSend:()=>false},blockChinese:chineseProblem,validateOutgoingDraft:text=>!chineseProblem(text),
+      closeEmojiPop(){},tryGifCommand:()=>false,parseFormatting:text=>({text}),traceRecipient(){},
+      warmTimer:null,lastWarmed:'',autoGrow(){},renderPending(){},cancelReply(){},updateSendEnabled(){},
+      messageRow:()=>({classList:{add(){}},querySelector:()=>null}),scrollToBottom(){},replyClock:null,
+      revokePreview(){},scheduleRefreshActive(){},maybeMarkActiveRead(){},toast(){},
+      fetch:async()=>({ok:true,blob:async()=>({size:3})}),blobToBase64:async()=>'AQID',
+      api:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,conversationId:'a'};}};
+    const entry=action==='send'?app.slice(app.indexOf('async function sendMessage(review)'),app.indexOf('function autoGrow()'))+'\nsendMessage()':
+      app.slice(app.indexOf('async function forwardTo('),app.indexOf('function openForwardPicker('))+"\nforwardTo({id:'src',text:'Hello',attachments:files},'a','A')";
+    await vm.runInNewContext(entry,env);
+    assert.equal(calls.length,1,action);
+    if(action==='forward'){
+      for(const failure of ['http','network','empty','size','pending','voice','encode']){
+        const errors=[];
+        const bad=files.map(f=>({...f}));
+        if(failure==='pending')bad[1].pending=true;
+        if(failure==='voice')bad[1].kind='voice';
+        await vm.runInNewContext(entry,{...env,files:bad,toast:(text,error)=>{if(error)errors.push(text);},
+          async fetch(path){
+            if(!path.endsWith('/1'))return env.fetch(path);
+            if(failure==='network')throw Error('offline');
+            return {ok:failure!=='http',blob:async()=>({size:failure==='empty'?0:failure==='size'?100*1024*1024:3,broken:true})};
+          },blobToBase64:async blob=>failure==='encode'&&blob.broken?'':'AQID'});
+        assert.equal(calls.length,1,'no partial forward: '+failure);
+        assert.equal(errors.length,1,failure);
+      }
+    }
+    const [[url,{attachments,text}]]=calls;
+    assert.equal(url,'/api/conversations/a/send');
+    assert.equal(text,'Hello');
+    assert.deepEqual(attachments.map(a=>a.fileName),['attachment-1.pdf','attachment-2.MP4','image-3.png','report.docx'],action);
+    assert.deepEqual(files.map(a=>a.fileName),batch.map(a=>a[0]));
+    assert(attachments.every((a,i)=>a.base64==='AQID'&&a.contentType===batch[i][1]));
+    assert.ok((await queue(conversation,'a',{body:text,attachments})).ok);
+    assert.equal((await queue(conversation,'a',{body:'未批准',attachments})).code,'blocked-chinese');
+    assert.equal((await queue(conversation,'a',{body:text,attachments:[{...attachments[0],caption:'未批准'}]})).code,'blocked-chinese');
+  }
+  assert.equal(queued,3);
+  console.log('PASS Signal Web normal send and forward preserve files and protect captions');
+}
+
 const panelStyle=fs.readFileSync(path.resolve(process.argv[2],'public/glass-theme.css'),'utf8');
 assert.match(ui,/body\.append\(bar\)/);
 assert.match(ui,/el\('dialog',undefined,document.body\)/);
@@ -400,7 +572,17 @@ assert.match(panelStyle,/\.settings-heading > button,[^{}]+\{[^}]*height: 28px;[
 console.log('PASS Signal translation bar and independent panel layout');
 
 {
-  const {normalizeChatPreferences,chatPreferences}=await load('public/translation-workbench.js');
+  const {normalizeChatPreferences,chatPreferences,BT_WB_LANGUAGES,normalizeWorkbench,rememberCorrection,correctionFor}=await load('public/translation-workbench.js');
+  const record={scope:'fixture',lane:'bubble',source:'你好',text:'manual',variant:'v1'};
+  for(const [to] of BT_WB_LANGUAGES){
+    const row={...record,to};
+    const saved=rememberCorrection(normalizeWorkbench(),row);
+    const restored=normalizeWorkbench(JSON.parse(JSON.stringify(saved)));
+    assert.equal(correctionFor(restored,row)?.text,row.text,to);
+    assert.equal(correctionFor(restored,{...row,scope:'other'}),null);
+  }
+  assert.throws(()=>rememberCorrection(normalizeWorkbench(),{...record,to:'invalid'}),/人工修订格式错误/);
+  console.log('PASS Signal correction memory for all menu languages',BT_WB_LANGUAGES.length);
   const manual={lang:'ja',draft:'local',reverse:'off',bubble:'local'};
   const storage=new Map();
   const context={normalizeChatPreferences,account:'account',configKey:'global',settings:{hidden:true},

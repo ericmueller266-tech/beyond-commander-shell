@@ -1,5 +1,5 @@
 function chatPage(target) {
-        const host = location.hostname, path = location.pathname;
+        const path = location.pathname;
         if (/^\/(?:login|accounts\/login|signup|register|checkpoint|two_factor|recover|link|landing|code)(?:[/?#]|$)/i.test(path)) return false;
         if (document.querySelector('input[type="password"]')) return false;
         return btSite.chatPage(target, true);

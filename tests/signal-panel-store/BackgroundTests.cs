@@ -7,9 +7,96 @@ using BeyondShell.SignalPanel;
 // 使用隔离目录的测试进程和可调时钟，不操作已安装的 Signal 和指挥舱。
 static class BackgroundTests
 {
+    // 仅用内存进程快照与路由，不监听端口。端口为 0 时状态查询不会发出 HTTP。
+    public static int UpdateStops()
+    {
+        int fails=0;
+        foreach (string path in new[] { "/api/stop", "/api/bt-workspace" })
+        foreach (string stage in new[] { "before", "waiting", "during-scan", "after-desktop" })
+        {
+            var dir=Directory.CreateTempSubdirectory("panel-update-");
+            try
+            {
+                string root=dir.FullName, signal=Path.Combine(root,"Signal.exe");
+                File.Copy(Environment.ProcessPath,signal);
+                var places=new PanelPlaces {
+                    Here=root, Root=root, UseSystem=false, LocalAppData=root, UserProfile=root,
+                    Desktop=root, Startup=root, AppData=root, ProgramFiles=root, ProgramFilesX86=root,
+                    Env=k=>k=="SIGNAL_DESKTOP_EXE"?signal:null
+                };
+                Directory.CreateDirectory(Path.Combine(places.Work,"src"));
+                File.WriteAllText(Path.Combine(places.Work,"src","page-api.rendered.json"),"{}");
+                var store=new PanelStore(root, Path.Combine(root,"data"));
+                var ws=JsonNode.Parse("""{"profileId":"p","identityId":"i","partitionId":"s","scope":"bt49:p:s"}""");
+                var names=new[]{"Account61","Account62"};
+                string Data(string name)=>Path.Combine(store.DataRoot,name);
+                store.SaveAccounts(new JsonArray(names.Select(name=>(JsonNode)new JsonObject {
+                    ["name"]=name,["dataDir"]=Data(name),["webPort"]=0,["cdpPort"]=0,
+                    ["btWorkspace"]=name==names[0]?ws.DeepClone():null
+                }).ToArray()));
+                var clock=DateTime.UtcNow;
+                var started=new List<string>();
+                var app=new PanelApp(store,places) {
+                    Clock=()=>clock, SignalInstallerRunning=()=>false,
+                    StartAfterUpdate=(a,_)=>{ started.Add((string)a["name"]);return 0; }
+                };
+                bool live=true;
+                app.Runner.ListProcesses=image=>!live ? new() : image switch {
+                    "Signal.exe"=>names.Select(n=>new SignalProcessMatch.Running(0,signal,"signal --user-data-dir=\""+Data(n)+"\"")).ToList(),
+                    "node.exe"=>names.Select(n=>new SignalProcessMatch.Running(0,"node.exe","node server.js --signal-panel-account="+n)).ToList(),
+                    _=>new()
+                };
+                using var server=new PanelServer(7790,"fixture",_=>{});
+                app.Register(server);
+                void Stop()
+                {
+                    var json=path=="/api/stop" ? new JsonObject { ["name"]=names[0] }
+                        : new JsonObject { ["op"]="stop",["workspace"]=ws.DeepClone() };
+                    using var body=new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()));
+                    var req=new HttpTests.FakeRequest { Method="POST",Path=path,RawUrl=path,Body=body,ContentLength=body.Length };
+                    req.Headers["Authorization"]="Bearer fixture";
+                    req.Headers["X-Signal-Panel"]="1";
+                    if(server.Dispatch(req).GetAwaiter().GetResult().Status!=200)throw new Exception("stop failed");
+                }
+                void Tick(int seconds){clock=clock.AddSeconds(seconds);app.WatchSignalUpdate();}
+                Tick(0);
+                live=false;
+                if(stage=="before")Stop();
+                File.SetLastWriteTimeUtc(signal,File.GetLastWriteTimeUtc(signal).AddMinutes(1));
+                Tick(4);
+                if(stage=="waiting")Stop();
+                if(stage=="during-scan")app.SignalInstallerRunning=()=>{Stop();return false;};
+                Tick(12);
+                app.SignalInstallerRunning=()=>false;
+                if(stage=="after-desktop")Stop();
+                Tick(48);
+                bool ok=started.SequenceEqual(stage=="after-desktop"?names:names.Skip(1)) &&
+                    app.Queue.Pending.SequenceEqual(names.Skip(1));
+                Console.WriteLine($"{(ok?"PASS":"FAIL")} explicit stop {path} {stage}, restarted={string.Join(",",started)}, queued={string.Join(",",app.Queue.Pending)}");
+                if(!ok)fails++;
+
+                // 用户再次打开后，下一次正常升级仍要恢复该账号及其网页桥。
+                foreach(string name in names)app.Queue.Cancel(name);
+                started.Clear();
+                live=true;
+                Tick(4);
+                live=false;
+                File.SetLastWriteTimeUtc(signal,File.GetLastWriteTimeUtc(signal).AddMinutes(1));
+                Tick(4);
+                Tick(12);
+                Tick(48);
+                ok=started.SequenceEqual(names)&&app.Queue.Pending.SequenceEqual(names);
+                Console.WriteLine($"{(ok?"PASS":"FAIL")} subsequent update restores both accounts and bridges after {path} {stage}");
+                if(!ok)fails++;
+            }
+            finally { dir.Delete(true); }
+        }
+        return fails;
+    }
+
     public static int Run()
     {
-        int fails = 0;
+        int fails = UpdateStops();
         void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
 
         string root = Path.Combine(Path.GetTempPath(), "bt-panel-bg-" + Guid.NewGuid().ToString("N"));

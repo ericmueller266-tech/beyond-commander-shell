@@ -79,7 +79,7 @@ internal sealed class LocalNotesStore
         int count = Math.Min(bytes.Length, 2048);
         int end = Array.IndexOf(bytes, (byte)10, 0, count);
         if (end < 0) throw new InvalidDataException("invalid note header");
-        var header = JsCompat.Parse(Encoding.UTF8.GetString(bytes, 0, end)) as JsonObject;
+        var header = JsCompat.Parse(JsCompat.StrictUtf8.GetString(bytes, 0, end)) as JsonObject;
         if (header == null || !JsCompat.IsNumber(header["version"], out double version) || version != 1 || !JsCompat.IsString(header["preview"], out _))
             throw new InvalidDataException("invalid note header");
         return (header, end + 1);
@@ -107,10 +107,11 @@ internal sealed class LocalNotesStore
                     while (count < head.Length && (n = fs.Read(head, count, head.Length - count)) > 0) count += n;
                     var (header, offset) = Header(head.AsSpan(0, count).ToArray());
                     if (previewOnly) return (string)header["preview"];
+                    if (count == fs.Length) return JsCompat.StrictUtf8.GetString(head, offset, count - offset);
                     fs.Position = offset;
-                    using var ms = new MemoryStream();
-                    fs.CopyTo(ms);
-                    return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                    // 正文开头的 U+FEFF 属于用户输入，不做 BOM 检测。
+                    using var reader = new StreamReader(fs, JsCompat.StrictUtf8, detectEncodingFromByteOrderMarks: false);
+                    return reader.ReadToEnd();
                 }
             }
             catch (BridgeHttpException e) when (e.StatusCode == 409) { throw Invalid(e.InnerException ?? e); }
@@ -124,9 +125,9 @@ internal sealed class LocalNotesStore
     {
         lock (gate)
         {
-            if (checkBase && (!JsCompat.IsString(expected, out string text) || Read(id) != text)) return false;
-            // 先确认原来的内容读得出来再替换；清空也照样写（保留明确的清空）
-            Read(id, true);
+            // 预览头仍可读时正文也可能已损坏。校验和版本比较共用同一份正文。
+            string current = Read(id);
+            if (checkBase && (!JsCompat.IsString(expected, out string text) || current != text)) return false;
             System.IO.Directory.CreateDirectory(Directory);
             string file = FileFor(id), temp = file + "." + Environment.ProcessId + "." + Guid.NewGuid() + ".tmp";
             string header = JsCompat.Stringify(new JsonObject { ["version"] = 1, ["preview"] = NotePreview(note) });
@@ -139,7 +140,7 @@ internal sealed class LocalNotesStore
     {
         try
         {
-            string raw = File.ReadAllText(file, JsCompat.Utf8);
+            string raw = JsCompat.StrictUtf8.GetString(File.ReadAllBytes(file));
             if (raw.StartsWith('\ufeff')) raw = raw.Substring(1);
             var notes = JsCompat.Parse(raw) as JsonObject;
             if (notes == null || notes.Any(kv => !JsCompat.IsString(kv.Value, out _))) throw new InvalidDataException("invalid notes");

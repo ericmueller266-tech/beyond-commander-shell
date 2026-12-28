@@ -1,0 +1,58 @@
+name: Stability replay
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/stability.yml'
+      - 'tests/stability-*.cjs'
+      - 'tests/e2e/stability-run.cjs'
+      - 'tests/e2e/multi-page.cjs'
+      - 'tests/fixtures/random-input.cjs'
+  schedule:
+    - cron: '17 3 * * 1-6'
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      level:
+        type: choice
+        options: [smoke, nightly, weekly]
+        default: nightly
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stability-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      LEVEL: ${{ inputs.level || (github.event_name == 'pull_request' && 'smoke') || (github.event.schedule == '17 3 * * 0' && 'weekly') || 'nightly' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare disposable browser and injection bundle
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Verify test plan and replay
+        run: |
+          node --test tests/stability-registry.cjs
+          node tests/e2e/stability-run.cjs "$LEVEL"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: stability-results-*/run.log
+          if-no-files-found: error
+          retention-days: 14

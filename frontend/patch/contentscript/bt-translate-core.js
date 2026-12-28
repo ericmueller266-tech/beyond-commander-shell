@@ -126,7 +126,7 @@
     ["tqm|tkm", "超爱你"], ["ntp", "别担心"], ["xfa|porfa", "拜托"], ["(?:estoy )?flipando", "太震惊了"], ["ir al grano|al grano", "说重点"],
     ["buena onda", "人很好"], ["mala onda", "扫兴"], ["te echo de menos|te extra[nñ]o", "想你"], ["salir de fiesta", "出去玩"],
     ["a tope", "全力以赴"], ["me late", "我觉得可以"], ["vale", "好的"], ["venga", "好啦"], ["de buen rollo", "心情不错"],
-    ["est[aá] (?:de )?(?:la )?madre", "太糟了"], ["qu[eé] co[nñ]o", "搞什么"], ["(?:no )?me cuadra", "说不通"],
+    ["est[aá] (?:de )?(?:la )?madre", "太糟了"], ["qu[eé] co[nñ]o", "搞什么"], ["no me cuadra", "说不通"],
   ],
   fr: [
     ["mdr|ptdr", "哈哈（笑死）"], ["stp|svp", "拜托"], ["jsp", "我不知道"], ["slt", "嗨"], ["bcp", "很多"], ["tkt|t'inqui[eè]te", "别担心"],

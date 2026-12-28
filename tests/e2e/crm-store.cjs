@@ -53,6 +53,16 @@ const CRM = 'gm:crm:wa-crm-data';
   const record=(id,content)=>({id,time:42,content});
   const archived={records:[record('shared','prior'),record('unchanged','same')]};
   const active={records:[record('shared','revised'),record('unchanged','same'),record('shared:copy:1','occupied')]};
+  data[CRM].customer={...active,name:'local'};
+  const merge={op:'crm-import',mode:'merge',data:{customer:{...archived,name:'other',city:'Paris'}}};
+  await store.request(merge);
+  await store.request(merge);
+  const customer=data[CRM].customer;
+  assert.equal(customer.name,'local');
+  assert.equal(customer.city,'Paris');
+  assert.deepEqual(customer.records.map(r=>r.content).sort(),['occupied','prior','revised','same']);
+  assert.equal(new Set(customer.records.map(r=>r.id)).size,4);
+  console.log('PASS merge import keeps both versions of a follow-up across repeated imports');
   data[CRM].live=active;
   data[CRM].old=archived;
   await store.request({op:'crm-merge',from:'old',into:'live',fromBase:archived});
@@ -99,6 +109,7 @@ const CRM = 'gm:crm:wa-crm-data';
     {op:'crm-delta',key:'live',base:healthy,next:data[CRM].bad},
     {op:'crm-sync',base:{live:healthy},next:{live:data[CRM].bad}},
     {op:'crm-sync',base:{live:healthy},next:{live:[]}},
+    {op:'crm-sync',base:{},next:{'':healthy}},
   ]){
     const before=structuredClone(data);
     await assert.rejects(store.request(change),/跟进|客户/);
@@ -114,6 +125,18 @@ const CRM = 'gm:crm:wa-crm-data';
   await store.request({op:'crm-sync',base:{new:{name:'After'}},next:{new:null}});
   assert.equal(Object.hasOwn(data[CRM],'new'),false);
   console.log('PASS corrupt trash or follow-up records cannot be overwritten during edits, imports, deletes or sync');
+  // 旧扩展仅有一个后台队列，但备份和整体替换是两个分开的队列任务。
+  const staleBackup=await store.request({op:'crm-backup'});
+  await store.request({op:'crm-delta',key:'between',base:{},next:{name:'saved after backup'}});
+  const afterEdit=structuredClone(data);
+  const replace={op:'crm-import',mode:'replace',data:{replacement:{name:'new'}}};
+  await assert.rejects(store.request({...replace,backup:staleBackup.value}),/备份后已变化/);
+  assert.deepEqual(data,afterEdit);
+  const freshBackup=await store.request({op:'crm-backup'});
+  await store.request({...replace,backup:freshBackup.value});
+  assert.deepEqual(Object.keys(data[CRM]),['replacement']);
+  assert.deepEqual(data['bt:crm:before-replace'].data,afterEdit[CRM]);
+  console.log('PASS extension replacement requires the current backup and preserves a concurrent edit');
   const goodTable=data[CRM];
   data[CRM]=null;
   for(const m of [{op:'crm-trash'},{op:'crm-delta',key:'live',base:{},next:base},
@@ -145,6 +168,13 @@ const CRM = 'gm:crm:wa-crm-data';
   }
   const send=message=>new Promise(resolve=>assert.equal(listener({channel:'__bt_data_v1',...message},
     {id:runtime.id,url:runtime.getURL('beyond-shell-v2/data.html')},resolve),true));
+  for (const broken of [null,[],false,'']) {
+    assert.throws(()=>ctx.BTPack.build({[CRM]:broken},{crm:true}),/客户/);
+    assert.throws(()=>ctx.BTPack.build({[settings]:broken},{settings:true}),/设置/);
+  }
+  assert.deepEqual(Object.keys(ctx.BTPack.build({},{crm:true}).crm),[]);
+  assert.deepEqual(Object.keys(ctx.BTPack.build({[CRM]:{}},{crm:true}).crm),[]);
+  console.log('PASS export distinguishes empty or absent data from damaged tables');
   const request={op:'import',crm:{mode:'replace',data:{new:{name:'Replacement'}}},settings:{[origin]:{lang:'es'},'https://new.test':{lang:'ja'}}};
   const before=structuredClone(local);
   // 撤销点只有时间、缺少设置或客户行损坏，都不能按空表恢复。
@@ -195,6 +225,32 @@ const CRM = 'gm:crm:wa-crm-data';
   assert.deepEqual(local[settings],before[settings]);
   assert(!(undo in local));
   assert(!('gm:translate:chat-tr-all-v3:https://new.test' in local));
+  // 两个注入页各有一条队列。第一张表恢复完成之后，另一页在回执返回前写入新的撤销点。
+  const added='gm:translate:chat-tr-all-v3:https://new.test';
+  let packAction='import';
+  ctx.__btRuntime={host:async(op,data)=>{
+    if(op==='storage.get'){
+      assert.equal(data.all,true,'a data pack needs the entire settings and CRM snapshot');
+      assert.equal(data.withCrmRevision,true);
+      return {snapshot:await area.get(null),crmRevision:packAction+'.preferences'};
+    }
+    assert.equal(op,'storage.set');
+    assert.equal(data.crmRevision,packAction+'.preferences');
+    assert.deepEqual(Array.from(data.remove),packAction==='import'?[]:[added,undo]);
+    await area.set(data.items);
+    if(packAction==='import')return;
+    await area.remove(data.remove);
+    const saved=structuredClone(local[CRM]);
+    local[undo]={at:777,crm:saved,settings:{}};
+    local[added]={lang:'ko'};
+  }};
+  assert.equal((await send(request)).ok,true);
+  packAction='undo';
+  assert.equal((await send({op:'undo-import'})).ok,true);
+  assert.equal(local[undo]?.at,777,'cleanup must not delete the next import undo point');
+  assert.equal(local[added]?.lang,'ko','cleanup must not remove newer settings');
+  delete ctx.__btRuntime;
+  console.log('PASS delayed undo reply preserves another page’s new import and settings');
   console.log('PASS import and undo keep settings, customers and recovery data together');
   console.log('PASS CRM no-loss: lossless merge, recycle bin, restore, stale-merge refusal');
 })().catch(e => { console.error(e); process.exit(1); });

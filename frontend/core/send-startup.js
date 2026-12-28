@@ -1,6 +1,6 @@
 // #include adapters/controls.js
 function chatPage(target) {
-        const host = location.hostname, path = location.pathname;
+        const path = location.pathname;
         if (/^\/(?:login|accounts\/login|signup|register|checkpoint)(?:\/|$)/i.test(path)) return false;
         if (document.querySelector('input[type="password"]') && !target?.closest?.('footer,[data-testid*=compose],[class*=composer i]')) return false;
         return btSite.chatPage(target, false);
@@ -10,7 +10,8 @@ function chatPage(target) {
     function sendLike(target) {
         const b = target?.closest?.('button,[role="button"],input[type="submit"]');
         if (!b) return false;
-        if (btSite.isSend?.(b)) return true;
+        // A prefilled edit can be saved before either full guard is ready.
+        if (btSite.isSend?.(b) || btSite.isEditConfirm?.(b)) return true;
         const words = [controlDescription(b),b.getAttribute('aria-label'), b.getAttribute('title'), b.getAttribute('data-icon'), b.getAttribute('data-testid'), b.value, b.textContent];
         for (const c of b.querySelectorAll('[aria-label],[data-icon],[data-testid],title')) words.push(c.getAttribute('aria-label'), c.getAttribute('data-icon'), c.getAttribute('data-testid'), c.tagName === 'title' ? c.textContent : '');
         return b.matches('input[type="submit"],button[type="submit"]') || words.some(w => SEND_WORDS.test(String(w || '').slice(0, 80)));

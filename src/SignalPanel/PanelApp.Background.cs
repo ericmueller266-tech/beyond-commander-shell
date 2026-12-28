@@ -15,7 +15,7 @@ internal sealed partial class PanelApp
     public Func<DateTime> Clock = () => DateTime.UtcNow;   // 测试可以换掉
 
     // 只看 Places.ProcessFilter 允许的程序（测试时只看假 Signal，不受这台电脑上真的 Signal 影响）
-    List<SignalProcessMatch.Running> Procs(string image) => SignalProcessMatch.List(image).Where(p => Places.ProcessFilter?.Invoke(p.Exe) ?? true).ToList();
+    List<SignalProcessMatch.Running> Procs(string image) => Runner.ListProcesses(image).Where(p => Places.ProcessFilter?.Invoke(p.Exe) ?? true).ToList();
     public bool StopAccountsOnExit;
 
     public void StopStartedAccounts()
@@ -246,6 +246,20 @@ internal sealed partial class PanelApp
     DateTime? updNext, updExeAt, updDefaultAt;
     string updExe, updStamp;
     UpdateJob updPending;
+    // HTTP 停止请求与后台恢复并行。停止和实际启动互斥，扫描和状态查询不持锁。
+    readonly object updateGate = new();
+    readonly HashSet<string> stoppedSinceScan = new(StringComparer.OrdinalIgnoreCase);
+
+    void StopByUser(string name)
+    {
+        lock (updateGate)
+        {
+            stoppedSinceScan.Add(name);
+            Runner.StopOne(name);
+        }
+    }
+
+    internal Func<JsonObject, string, int> StartAfterUpdate = AccountRunner.StartOfficialClient;
     public Func<bool> SignalInstallerRunning = () =>
     {
         var all = Process.GetProcesses();
@@ -267,6 +281,18 @@ internal sealed partial class PanelApp
         updNext = now.AddSeconds(4);
         try
         {
+            // 只作废停止前的运行历史和待恢复计划。之后用户重新启动的实例仍可参与下次更新。
+            lock (updateGate)
+            {
+                foreach (string name in stoppedSinceScan)
+                {
+                    updLive.Remove(name);
+                    updBridge.Remove(name);
+                    updPending?.Names.Remove(name);
+                    updPending?.Bridges.Remove(name);
+                }
+                stoppedSinceScan.Clear();
+            }
             if (updExe == null || updExeAt == null || (now - updExeAt.Value).TotalSeconds >= 60)
             {
                 string found = SignalLocator.Find(Places);
@@ -339,8 +365,12 @@ internal sealed partial class PanelApp
                     if (mains.Any(p => SignalProcessMatch.IsAccountProcess("Signal.exe", p.CommandLine, S(a["dataDir"])))) continue;
                     try
                     {
-                        int pid = AccountRunner.StartOfficialClient(a, exe);
-                        Store.UpdateRuntime(name, new JsonObject { ["name"] = name, ["signalPid"] = pid, ["bridgePid"] = 0 });
+                        lock (updateGate)
+                        {
+                            if (stoppedSinceScan.Contains(name)) continue;
+                            int pid = StartAfterUpdate(a, exe);
+                            Store.UpdateRuntime(name, new JsonObject { ["name"] = name, ["signalPid"] = pid, ["bridgePid"] = 0 });
+                        }
                         Store.Log("Signal 更新后已重新打开 " + name);
                     }
                     catch (Exception e)
@@ -363,8 +393,12 @@ internal sealed partial class PanelApp
                 if (string.Equals(Queue.Starting, name, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!Queue.Pending.Contains(name, StringComparer.OrdinalIgnoreCase))
                 {
-                    Queue.AccountErrors[name] = "";
-                    Queue.Enqueue(name);
+                    lock (updateGate)
+                    {
+                        if (stoppedSinceScan.Contains(name)) continue;
+                        Queue.AccountErrors[name] = "";
+                        Queue.Enqueue(name);
+                    }
                     Store.Log("Signal 更新后 " + name + " 的网页端没有自己连上，重新启动网页端");
                 }
             }

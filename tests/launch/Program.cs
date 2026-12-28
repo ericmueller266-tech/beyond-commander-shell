@@ -710,8 +710,81 @@ internal static partial class Core
         Console.WriteLine("PASS Signal follow-up limits, local retention and corrected bridge write");
     }
 
+    static void CheckFollowupSources()
+    {
+        var dir=Directory.CreateTempSubdirectory("signal-followup-sources-");
+        try {
+            var store=new SignalBridge.ContactStore(dir.FullName);
+            const string id="287b5d8d-4647-4387-a67f-b14e395cf200";
+            var seed=store.Read(id);
+            seed["records"].AsArray().Add(J.Node(new{id="r",time=1,content="first"}));
+            store.Write(id,seed);
+            var web=store.Read(id);
+            web["fields"]["notes"]="";
+            var good=SdShared(SdMergeContact(null,null,web));
+            if(good["records"].AsArray().Count!=1)throw new Exception("first sync failed to import bridge record");
+
+            var damaged=good.DeepClone();
+            damaged["records"]=new JsonArray((JsonNode)null);
+            JsonObject merged=null;
+            try {merged=SdShared(SdMergeContact(damaged,good,web));}
+            catch(InvalidDataException) {}
+            if(merged!=null){
+                if(!crmEq(merged,good)){
+                    var outgoing=SdWebBody(merged,web["revision"],web["fields"]["notes"]);
+                    if(SdFollowupProblem(outgoing,out var body)!=null)throw new Exception("unexpected outbound validation");
+                    store.Write(id,J.Parse(body));
+                }
+                throw new Exception("Invalid local row accepted, bridge record count after sync: "+store.Read(id)["records"].AsArray().Count);
+            }
+            void Reject(JsonNode local,JsonNode baseline,JsonObject remote)
+            {
+                var originals=(local?.ToJsonString(),baseline?.ToJsonString(),remote.ToJsonString());
+                try {SdMergeContact(local,baseline,remote);throw new Exception("accepted damaged follow-up source");}
+                catch(InvalidDataException) {}
+                if(originals!=(local?.ToJsonString(),baseline?.ToJsonString(),remote.ToJsonString()))
+                    throw new Exception("failed merge mutated input");
+            }
+            var duplicate=good.DeepClone();
+            duplicate["records"].AsArray().Add(J.Node(new{id="r",time=2,content="second"}));
+            Reject(duplicate,null,web);
+            Reject(good,damaged,web);
+            var brokenWeb=web.DeepClone().AsObject();
+            brokenWeb["records"]=duplicate["records"].DeepClone();
+            Reject(good,good,brokenWeb);
+            Reject(JsonNode.Parse("""{"records":null}"""),good,web);
+            Reject(new JsonObject(),good,web);
+            const string key="signal:"+id,baseKey="sd:followup:v1:"+key;
+            var snapshot=new JsonObject();
+            if(SdFollowupSource(snapshot,key,baseKey)!=(null,null))throw new Exception("missing first-sync keys");
+            void RejectSnapshot()
+            {
+                try {SdFollowupSource(snapshot,key,baseKey);throw new Exception("invalid snapshot treated as missing");}
+                catch(InvalidDataException) {}
+            }
+            snapshot[CRM_DATA_KEY]=null;
+            RejectSnapshot();
+            snapshot[CRM_DATA_KEY]=new JsonObject{[key]=null};
+            RejectSnapshot();
+            snapshot[CRM_DATA_KEY]=new JsonObject();
+            snapshot[baseKey]=new JsonObject{["shared"]=null};
+            RejectSnapshot();
+            snapshot[baseKey]["shared"]=good.DeepClone();
+            var (absent,previous)=SdFollowupSource(snapshot,key,baseKey);
+            if(absent!=null||!crmEq(previous,good))throw new Exception("missing contact no longer distinguished from bad data");
+            if(!JsonNode.DeepEquals(store.Read(id)["records"],seed["records"]))throw new Exception("damaged source deleted bridge record");
+            damaged["records"]=new JsonArray();
+            var cleared=SdShared(SdMergeContact(damaged,good,web));
+            store.Write(id,SdWebBody(cleared,web["revision"],web["fields"]["notes"]));
+            if(store.Read(id)["records"].AsArray().Count!=0)
+                throw new Exception("explicit deletion no longer works");
+        } finally {dir.Delete(true);}
+        Console.WriteLine("PASS Signal follow-up rejects damaged rows, duplicate IDs and bad baselines, permits explicit deletion");
+    }
+
     static async Task CheckTranscriptPages()
     {
+        CheckFollowupSources();
         CheckFollowupLimits();
         JsonNode Page(string id,bool older=true)=>new JsonObject{["oldest"]=id,["older"]=older};
         var pages=new Queue<JsonNode>(new[]{Page("a"),Page("b"),Page("b",false)});
@@ -1280,9 +1353,20 @@ internal static partial class Core
         Task.Run(CheckFinalHardening).GetAwaiter().GetResult();
         if (args.Contains("--hardening")) return 0;
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
+        // 比特登录夹具会先创建隐藏窗体。WinForms 的 DPI 和异常模式必须在第一个句柄之前确定。
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        if (!args.Contains("--layout"))
+        {
+            Application.EnableVisualStyles();
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        }
         DesktopShortcut.CheckMigration();
         CheckHotPaths();
+        var startupContext = SynchronizationContext.Current;
         CheckBrowserProfiles().GetAwaiter().GetResult();
+        if (!ReferenceEquals(startupContext, SynchronizationContext.Current))
+            throw new InvalidOperationException("Browser fixtures left a new synchronization context before native startup");
+        Console.WriteLine("PASS hidden browser fixtures preserve the startup thread context");
         CheckInjectionRepair().GetAwaiter().GetResult();
         CheckStorageReceipts().GetAwaiter().GetResult();
         var mixer = new LoopbackRecorder.SpeechMix(48000);
@@ -1448,9 +1532,6 @@ internal static partial class Core
             throw new InvalidOperationException("Run from a staged LaunchSmoke build with UI assets.");
         if (args.Contains("--layout")) return LayoutTest();
         Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(AppContext.BaseDirectory, "test-profile"));
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        Application.EnableVisualStyles();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => {
             Console.Error.WriteLine(e.Exception);
             Application.ExitThread();
@@ -1610,7 +1691,6 @@ internal static partial class Core
     static int LayoutTest()
     {
         Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(AppContext.BaseDirectory,"layout-profile"));
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Js.Init();
         initConfig(); initAppLock(); registerIpc();
         var result = 1;

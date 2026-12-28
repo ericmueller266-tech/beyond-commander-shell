@@ -72,7 +72,9 @@ static class FakeApps
             if (dataDir.Contains("exit-early")) return 3;
             int port = int.Parse(Environment.GetEnvironmentVariable("PORT") ?? "0");
             string cdp = Environment.GetEnvironmentVariable("SIGNAL_CDP_PORT") ?? "0";
-            File.WriteAllText(Path.Combine(dataDir, "bridge-env.txt"), (Environment.GetEnvironmentVariable("GIPHY_API_KEY") ?? "") + "|" + Environment.GetEnvironmentVariable("SIGNAL_DEVTOOLS_FILE"));
+            // 外部面板的存活探针没有账号目录，不能回落到调用者的当前目录。
+            if (Path.IsPathFullyQualified(dataDir))
+                File.WriteAllText(Path.Combine(dataDir, "bridge-env.txt"), Environment.GetEnvironmentVariable("SIGNAL_DEVTOOLS_FILE"));
             var listener = new TcpListener(IPAddress.Loopback, port);
             listener.Start();
             new Thread(() => Serve(listener, () => "{\"cdpPort\":" + cdp + ",\"status\":\"ready\"}")) { IsBackground = true }.Start();

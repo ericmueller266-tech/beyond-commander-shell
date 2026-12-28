@@ -243,13 +243,29 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter, 
         }
         if (Truthy(res["overflow"])) Event?.Invoke(new JsonObject { ["type"] = "resync" });
         if (res["events"] is not JsonArray events || events.Count == 0) return;
-        // 合并：最多一个 conversations 事件 + 每个有变化的会话一个 messages 事件
+        DispatchEvents(events);
+    }
+
+    internal void DispatchEvents(JsonArray events)
+    {
+        // 刷新可以合并，来电与挂断必须按发生顺序交给网页，否则可能漏响或一直响铃。
         bool conversationsDirty = false;
         var dirty = new List<string>();
         foreach (var e in events)
         {
             string type = (string)e?["type"];
-            if (type == "conversations") conversationsDirty = true;
+            if (type is "call" or "call-end")
+            {
+                if (e["conversationId"] is not JsonValue id || !id.TryGetValue(out string chat) || string.IsNullOrWhiteSpace(chat)) continue;
+                var notice = new JsonObject { ["type"] = type, ["conversationId"] = chat };
+                if (type == "call")
+                {
+                    notice["video"] = e["video"] is JsonValue v && v.TryGetValue(out bool video) && video;
+                    notice["group"] = e["group"] is JsonValue g && g.TryGetValue(out bool group) && group;
+                }
+                Event?.Invoke(notice);
+            }
+            else if (type == "conversations") conversationsDirty = true;
             else if (type == "messages" && e["conversationId"] is JsonValue cv && Truthy(cv))
             {
                 string cid = cv.ToString();

@@ -4,7 +4,7 @@
 // 3. 「找回记录」：能看到同网站的其他客户和回收站，恢复到当前客户
 // 用法：node tests/e2e/crm-no-loss.cjs <补丁 inject 文件夹>
 const { chromium } = require('playwright');
-const { attach, store } = require('./inject-host.cjs');
+const { attach, store, hooks } = require('./inject-host.cjs');
 const CRM = 'gm:crm:wa-crm-data';
 const failures = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
@@ -35,7 +35,8 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   const page = await ctx.newPage();
   const s = await ctx.newCDPSession(page); const log = []; await attach(s, log);
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  page.on('dialog', d => d.accept());
+  let importMode = '1';
+  page.on('dialog', d => d.type()==='prompt' ? d.accept(importMode) : d.accept());
   async function openPanel(url, body) {
     html = doc(body); await page.goto(url);
     await page.waitForSelector('#wa-crm-toggle', { state: 'attached', timeout: 15000 });
@@ -114,6 +115,87 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   await rec.getByRole('button',{name:'恢复到当前'}).click();
   await rec.waitFor({state:'hidden'});
   check(versions().filter(x=>x==='old thread note').length===1 && versions().includes('different details'),'再次恢复不会复制相同记录');
+
+  // 每页都有自己的后台队列。让第二页在第一页读完、回写前提交，验证过期应答与输入恢复。
+  const other=await ctx.newPage();
+  const otherSession=await ctx.newCDPSession(other);
+  await attach(otherSession,[]);
+  await other.goto('https://www.messenger.com/e2ee/t/888');
+  await other.waitForSelector('#wa-crm-toggle',{state:'attached'});
+  await other.evaluate(()=>document.getElementById('wa-crm-toggle').click());
+  const text=p=>p.locator('#wa-crm-body .crm-composer textarea');
+  const add=p=>p.getByRole('button',{name:'添加记录',exact:true});
+  await text(other).fill('other page');
+  await text(page).fill('first page');
+  hooks.beforeStorageSet=async items=>{
+    if(!(CRM in items))return;
+    delete hooks.beforeStorageSet;
+    await add(other).click();
+    await other.getByText('other page',{exact:true}).waitFor();
+  };
+  await add(page).click();
+  await page.waitForFunction(()=>!document.querySelector('#wa-crm-body .crm-composer button').disabled);
+  const otherRows=()=>store[CRM]['msgr:888'].records.filter(r=>r.content==='other page').length;
+  check(otherRows()===1 && await text(page).inputValue()==='first page' &&
+    (await page.locator('#wa-crm-status').innerText()).includes('保存失败'),'两页交错写入不得覆盖另一页，保留本页输入并报告冲突');
+  await add(page).click();
+  await page.getByText('first page',{exact:true}).waitFor();
+  check(otherRows()===1 && versions().filter(x=>x==='first page').length===1,'读新表后重试，两个客户各保留一条新记录');
+
+  const importAll=async (mode, table)=>{
+    importMode=mode;
+    const backup=page.locator('#wa-crm-body .crm-backup');
+    await backup.evaluate(el=>{el.open=true;});
+    const chooser=page.waitForEvent('filechooser');
+    await backup.getByText('导入全部备份',{exact:true}).click();
+    const result=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
+    await (await chooser).setFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(table))});
+    return (await result).message();
+  };
+  const intact=structuredClone(store[CRM]);
+  for(const [mode,bad] of [['1',{records:[null]}],['2',null],['2',{records:[{id:'one',content:'a'},{id:'one',content:'b'}]}]]){
+    store[CRM]=structuredClone(intact);
+    const message=await importAll(mode,{'msgr:11':{name:'new'},'msgr:12':bad});
+    check(message.includes('失败') && JSON.stringify(store[CRM])===JSON.stringify(intact),
+      '面板导入全部备份拒绝损坏客户或记录，不写入过滤后的表，模式 '+mode);
+  }
+  store[CRM]=structuredClone(intact);
+  const good={'msgr:11':{name:'new',records:[{time:1,content:'old version'}]}};
+  hooks.legacyStorage=true;
+  check((await importAll('1',good)).includes('成功') && store[CRM]['msgr:11'].records.length===1 &&
+    !!store[CRM]['msgr:777'],'旧宿主仍可合并无编号的旧版跟进');
+  delete hooks.legacyStorage;
+  const current=structuredClone(store[CRM]);
+  const backupPanel=page.locator('#wa-crm-body .crm-backup');
+  await backupPanel.evaluate(el=>{el.open=true;});
+  const download=page.waitForEvent('download');
+  await backupPanel.getByText('导出全部备份',{exact:true}).click();
+  const exported=JSON.parse(await require('node:fs/promises').readFile(await (await download).path(),'utf8'));
+  check(JSON.stringify(exported)===JSON.stringify(current),'面板直接导出的文件只含完整客户表');
+  check((await importAll('2',good)).includes('成功') && Object.keys(store[CRM]).length===1 &&
+    JSON.stringify(store['bt:crm:before-replace'].data)===JSON.stringify(current),'面板整体替换保留完整前一版');
+  check((await importAll('2',exported)).includes('成功') && versions().includes('first page'),'面板备份可重新导入');
+  // 导出时读到的表和后台执行替换时读到的表之间，另一页可能已保存了新跟进。
+  const rollback=JSON.stringify(store['bt:crm:before-replace']);
+  for(const legacy of [false,true]){
+    hooks.legacyStorage=legacy;
+    const note=legacy?'legacy after backup':'after backup';
+    let acknowledged;
+    await text(other).fill(note);
+    hooks.afterStorageGet=async request=>{
+      if(request.keys?.length!==1 || request.keys[0]!==CRM)return;
+      delete hooks.afterStorageGet;
+      await add(other).click();
+      await other.getByText(note,{exact:true}).waitFor();
+      acknowledged=JSON.stringify(store[CRM]);
+    };
+    const conflict=await importAll('2',good);
+    check(conflict.includes('备份后已变化') && store[CRM]['msgr:888']?.records.filter(r=>r.content===note).length===1 &&
+      JSON.stringify(store[CRM])===acknowledged && JSON.stringify(store['bt:crm:before-replace'])===rollback,
+      '面板备份后另一页已保存的跟进不得被整体替换，原恢复点不变，'+(legacy?'旧宿主':'版本化宿主'));
+  }
+  delete hooks.legacyStorage;
+  await other.close();
   const rows=store[CRM]['msgr:777'].records;
   rows.push({...rows[0],content:'unreadable duplicate'});
   const saved=JSON.stringify(store[CRM]);
@@ -135,6 +217,29 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   check(!!cleared && absent!==cleared && JSON.stringify((await snapshot())[CRM])==='{}','明确清空仍能同步');
   store[CRM]=null;
   check((await snapshot())[CRM]===null && (await sig())!==cleared,'异常空值不会映射为清空指令');
+  store[CRM]={'msgr:777':{name:'Bob',records:[{content:' old note '}]}};
+  await openPanel('https://www.messenger.com/e2ee/t/777',MSGR);
+  const legacy=page.locator('#wa-crm-body .crm-rec2').first();
+  await legacy.getByRole('button',{name:'编辑',exact:true}).click();
+  await legacy.locator('textarea').fill('edited legacy');
+  await legacy.getByRole('button',{name:'保存修改'}).click();
+  await page.waitForFunction(()=>document.querySelector('#wa-crm-status').textContent.includes('保存失败') ||
+    document.querySelector('#wa-crm-body .crm-rec2 div')?.textContent==='edited legacy');
+  check(versions().length===1 && versions()[0]==='edited legacy','无时间或编号且带空格的历史跟进仍能原位编辑');
+  const singleFile=async data=>{
+    const chooser=page.waitForEvent('filechooser');
+    await page.getByRole('button',{name:'导入到当前联系人',exact:true}).click();
+    await (await chooser).setFiles({name:'contact.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+  };
+  await singleFile({fields:{name:'',city:'Paris'},note:'fixture',records:[{id:'imported',time:1,content:'from file'}]});
+  await page.getByText('from file',{exact:true}).waitFor();
+  const merged=store[CRM]['msgr:777'];
+  check(merged.name==='Bob' && merged.city==='Paris' && merged.notes==='fixture' &&
+    merged.records.some(r=>r.id==='imported' && r.content==='from file'),'单客户导入补空字段，保留原姓名和跟进编号');
+  const beforeSingle=JSON.stringify(store[CRM]);
+  const failed=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
+  await singleFile({fields:{job:'ignored'},records:[null]});
+  check((await failed).message().includes('失败') && JSON.stringify(store[CRM])===beforeSingle,'单客户导入遇到坏记录不落半份资料');
   check(!errors.length, '页面没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await browser.close();
   if (failures.length) { console.error(failures.length + ' failed'); process.exit(1); }

@@ -804,6 +804,42 @@ async function checkSubmission(page,site) {
   delete hooks.verifyDraft;
 }
 
+// Compact chat windows can reuse the editor and button for the next recipient.
+// Record the recipient selected by the site's own click handler, not just the text.
+async function checkRecipient(page,site){
+  for(const change of ['other','lost','both','display']){
+    await page.goto('https://'+site);
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    await page.evaluate(()=>{
+      window.deliveredTo=[];
+      document.querySelector('#go').addEventListener('click',()=>deliveredTo.push(document.querySelector('main').dataset.conversationId));
+    });
+    const editor=page.locator('#entry');
+    await editor.pressSequentially('Hi');
+    let changed=false;
+    hooks.verifyDraft=async d=>{
+      if(d.stage==='send'){
+        await page.locator('main').evaluate((main,change)=>{
+          if(change==='other'||change==='both')main.dataset.conversationId='chat-456';
+          if(change==='lost')delete main.dataset.conversationId;
+          if(change==='display'||change==='both')history.replaceState({},'','?display=compact');
+        },change);
+        changed=true;
+      }
+      return 'ok';
+    };
+    try{
+      await editor.press('Enter');
+      await page.waitForFunction(()=>sent.length || document.querySelector('#ct-toast')?.textContent.includes('不一致'));
+      assert(changed,site+' '+change);
+      assert.deepEqual(await page.evaluate(()=>[sent,deliveredTo]),
+        change==='display'?[[['click','Hi']],['chat-123']]:[[],[]],site+' '+change);
+      if(change!=='display')assert.equal(await editor.evaluate(n=>n.value??n.innerText),'Hi');
+    }finally{delete hooks.verifyDraft;}
+  }
+  console.log('PASS native recipient change, missing ID and display-only navigation',site);
+}
+
 // Exercise both sides of the host read, including URL-only conversations.
 async function routeChecks(page) {
   const voice='https://voice.google.com/u/0/messages?itemId=t.%2B18578228667';
@@ -868,11 +904,20 @@ async function routeChecks(page) {
         await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
         assert.deepEqual(await page.evaluate(()=>sent),[]);
         await field.press('Enter');
-        const expected=action!=='change';
+        const switched=['switch','hash'].includes(action);
+        const expected=action!=='change' && !switched;
         if(expected)await page.waitForFunction(()=>sent.length);
-        else await page.waitForTimeout(900);
+        else await page.locator('#ct-toast').filter({hasText:'不一致'}).waitFor();
         assert.deepEqual(stages,['write','send'],url);
         assert.deepEqual(await page.evaluate(()=>sent),expected?[['click','Hello']]:[],url+' '+action);
+        if(switched){
+          assert.equal(await field.inputValue(),'Hello');
+          delete hooks.verifyDraft;
+          await page.evaluate(url=>history.replaceState({},'',url),url);
+          await field.press('Enter');
+          await page.waitForFunction(()=>sent.length);
+          assert.deepEqual(await page.evaluate(()=>sent),[['click','Hello']],url+' retry');
+        }
       }
     }
     console.log('PASS query, hash, fixed URL, disabled legacy override and late conversation/draft changes');
@@ -895,8 +940,8 @@ async function checkSecondaryInputs(page, ui, site, event) {
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   });
   assert.equal((await ui.snapshot()).field.value,'Keep this chat draft',site+' should switch before polling');
-  async function openSecondary(kind){
-    await page.evaluate(({kind,site})=>{
+  async function openSecondary(kind,withEmoji=false){
+    await page.evaluate(({kind,site,withEmoji})=>{
       const edit=kind==='edit';
       const area=document.createElement('section');
       area.role='dialog';area.setAttribute('aria-modal','true');
@@ -904,7 +949,12 @@ async function checkSecondaryInputs(page, ui, site, event) {
       area.style.cssText='position:fixed;inset:90px 200px;background:white;padding:10px';
       area.id='secondary';area.hidden=true;
       const header=document.createElement('h2');header.textContent=area.ariaLabel;area.append(header);
-      if(edit){const ref=document.createElement('div');ref.dataset.messageId='52';ref.textContent='Original';area.append(ref);}
+      if(edit){
+        const ref=document.createElement('div');
+        ref.dataset.messageId='52';ref.textContent='Original';
+        if(withEmoji){const emoji=new Image();emoji.alt='😍';ref.append(emoji);}
+        area.append(ref);
+      }
       else if(kind==='photo'){
         const image=new Image(72,48);
         image.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="72" height="48"/>';
@@ -916,14 +966,14 @@ async function checkSecondaryInputs(page, ui, site, event) {
       }
       editor.style.cssText+=';width:460px;min-height:34px;display:block';
       editor.ariaLabel=edit?'Edit message':'Add a caption';
-      editor.id='secondaryField';editor.dataset.initial=edit?'Original':'';
+      editor.id='secondaryField';editor.dataset.initial=edit?(withEmoji?'Original😍':'Original'):'';
       const action=document.createElement('button');
       action.ariaLabel=edit?'Save changes':'Send photo';
       action.innerHTML='<span>'+action.ariaLabel+'</span>';
       area.append(editor,action);document.querySelector('main').append(area);
       window.secondaryResult=[];window.writes=[];
       action.onclick=e=>{e.preventDefault();secondaryResult.push(editor.fixture.draft);area.remove()};
-    },{kind,site});
+    },{kind,site,withEmoji});
     await page.locator('#secondaryField').evaluate(mountEditor,editorKind(site));
     await page.locator('#secondaryField').evaluate(box=>{
       const dialog=box.closest('section');
@@ -995,7 +1045,27 @@ async function checkSecondaryInputs(page, ui, site, event) {
     if(editing)assert(!await page.evaluate(()=>writes.includes('')),site+' exposed an empty edit');
     assert.deepEqual(await page.evaluate(()=>[secondaryResult,writes.some(t=>/测试/.test(t)),sent]),[['Ready! 😊'],false,[[event,'Hello there 😊'],[event,'OK']]],site+' '+kind);
   }
-  console.log('PASS media and edit isolation',site);
+  await openSecondary('edit',true);
+  await ui.until(s=>s.field.value==='Original😍' && s.field.placeholder==='编辑消息');
+  await ui.fill('field','Edited');
+  // A remote edit can update only an image alt without replacing the message.
+  let changed=false;
+  hooks.verifyDraft=async d=>{
+    if(d.stage==='send'){
+      await page.locator('#secondary [data-message-id] img').evaluate(img=>img.alt='😅');
+      changed=true;
+    }
+    return 'ok';
+  };
+  try{
+    await page.keyboard.press('Enter');
+    await ui.until(s=>changed && !s.field.busy);
+    assert.deepEqual(await page.evaluate(()=>secondaryResult),[],site+' changed emoji');
+    assert.equal((await ui.snapshot()).field.value,'Edited');
+    await page.locator('#secondary').evaluate(dialog=>dialog.remove());
+    await ui.until(s=>s.field.value==='Keep this chat draft');
+  }finally{delete hooks.verifyDraft;}
+  console.log('PASS media and edit isolation, changed image emoji',site);
   if(site.includes('voice.google') || site.includes('textnow')){
     // The same heading and textarea can serve several recipients with no ID
     // on the DOM. Voice also uses the same item ID across Google accounts.
@@ -1246,10 +1316,87 @@ async function startupRoutes(browser){
       assert.equal(await page.evaluate(()=>window.confirmed),1,site);
       await page.locator('#find').fill('联系人');
       assert.equal(await page.locator('#find').inputValue(),'联系人',site);
+      if(chatRoutes.includes(site) || site==='web.whatsapp.com/'){
+        // A prefilled edit dialog can appear before the translator or MAIN guard.
+        await page.evaluate(wa=>{
+          const dialog=document.createElement('section');
+          dialog.role='dialog';
+          dialog.innerHTML='<h2>Edit message</h2><textarea aria-label="Edit message">中文原稿</textarea>'+
+            '<button type="button" aria-label="Emoji">☺</button><button type="button" id="edit-save"></button>';
+          const save=dialog.lastElementChild;
+          if(wa)save.innerHTML='<span data-icon="wds-ic-checkmark"><svg width="24" height="24"><path d="M1 10 L8 17 L18 3"/></svg></span>';
+          else save.ariaLabel=save.textContent='Save changes';
+          window.saves=window.picks=0;
+          save.onclick=()=>saves++;
+          save.previousElementSibling.onclick=()=>picks++;
+          document.body.append(dialog);
+        },site==='web.whatsapp.com/');
+        await page.locator('button[aria-label=Emoji]').last().click();
+        await page.locator('#edit-save').click();
+        await page.locator('#edit-save').press('Enter');
+        assert.deepEqual(await page.evaluate(()=>[saves,picks]),[0,1],site+' startup edit');
+        await page.locator('#edit-save').evaluate(save=>{
+          const copy=save.cloneNode(true);
+          copy.id='edit-copy';copy.onclick=save.onclick;save.after(copy);
+        });
+        await page.locator('#edit-copy').click();
+        assert.equal(await page.evaluate(()=>saves),0,site+' duplicate edit action');
+        await page.locator('#edit-save').evaluate(save=>{
+          save.closest('section').querySelector('textarea').remove();
+          save.nextElementSibling.remove();
+        });
+        await page.locator('#edit-save').click();
+        assert.equal(await page.evaluate(()=>saves),1,site+' button-only action');
+      }
       console.log('PASS standalone lock, search and button-only popup',site);
     }
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
+}
+async function checkDrawerReconnect(browser) {
+  const page=await browser.newPage();
+  try {
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<section id="ui"></section>'}));
+    await page.goto('https://www.messenger.com/t/fixture');
+    await page.addScriptTag({path:require('node:path').resolve(process.argv[2],'..','contentscript','wbx-media-draft.js')});
+    await page.evaluate(()=>{
+      window.requests=[];
+      window.accounts=['First','Second'];
+      window.chrome??={};
+      // Older workers without discovery use a relay whose port may disconnect between searches.
+      window.chrome.runtime={sendMessage:async()=>undefined,getURL:()=>'/relay',connect(){
+        let receive;
+        return {disconnect(){},onDisconnect:{addListener:fn=>window.dropRelay=fn},
+          onMessage:{addListener:fn=>receive=fn},postMessage({seq,request:{action,account}}){
+            if(action==='list')requests.push([account,accounts[account]]);
+            const value=action==='connect'?{accounts}:{items:[{id:'item',title:accounts[account]}]};
+            receive({seq,result:{ok:true,value}});
+          }};
+      }};
+      openBeyondMediaDraft({ui:document.querySelector('#ui'),onClose(){}});
+    });
+    const pick=page.locator('#bt-media-drawer select');
+    await pick.selectOption('1');
+    const reconnect=async names=>{
+      await page.evaluate(next=>{accounts=next;dropRelay();},names);
+      await page.getByRole('button',{name:'搜索',exact:true}).click();
+      await page.waitForFunction(()=>!/正在/.test(document.querySelector('#bt-media-drawer [role=status]').textContent));
+    };
+    await reconnect(['First','Second']);
+    assert.equal(await pick.inputValue(),'1','reconnected account must agree with the visible selection');
+    await reconnect(['Second','First']);
+    assert.equal(await pick.inputValue(),'0');
+    for(const names of [['First'],['Second','Second']]){
+      await reconnect(names);
+      assert.equal(await pick.inputValue(),'');
+      assert(await pick.isVisible());
+      assert.equal(await page.locator('.bt-media-tile').count(),0);
+    }
+    assert.deepEqual(await page.evaluate(()=>requests),[[0,'First'],[1,'Second'],[1,'Second'],[0,'Second']]);
+    await pick.selectOption('1');
+    assert.deepEqual(await page.evaluate(()=>requests.at(-1)),[1,'Second']);
+    console.log('PASS media reconnect keeps selection or requires explicit choice');
+  } finally { await page.close(); }
 }
 async function checkAttachmentHandoff(browser) {
   const page=await browser.newPage();
@@ -1319,6 +1466,7 @@ async function checkAttachmentHandoff(browser) {
 async function main(){
   const browser=await chromium.launch();
   try{
+    await checkDrawerReconnect(browser);
     await checkAttachmentHandoff(browser);
     await startupRoutes(browser);
     const page=await browser.newPage();
@@ -1380,6 +1528,7 @@ async function main(){
       if(!await page.locator('footer[role=dialog]').count()){
         await checkActions(page,site);
         await checkSubmission(page,site);
+        if(chatRoutes.includes(site))await checkRecipient(page,site);
         await page.goto(url);
         await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
         await editor.pressSequentially('dasd1');

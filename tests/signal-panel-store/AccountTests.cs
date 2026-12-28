@@ -73,7 +73,7 @@ static class AccountTests
             Check(err == "" && row != null && (int)row["signalPid"] > 0 && (int)row["bridgePid"] > 0 && long.Parse((string)row["bridgeStartedUtc"]) > 0, "start: Signal + bridge started, runtime row written (" + sw.ElapsedMilliseconds + " ms)");
             Check(SignalOn("Account2") && runner.Status.Read(9302, web2) == "ready", "start: account's Signal running, bridge reports ready");
             Check(File.ReadAllText(Path.Combine(dataRoot, "Account2", "env.txt")) == PanelStore.ToProxyUrl("1.2.3.4:8080") + "|localhost,127.0.0.1", "start: per-account proxy passed to Signal");
-            Check(File.ReadAllText(Path.Combine(dataRoot, "Account2", "bridge-env.txt")).EndsWith("|" + Path.Combine(dataRoot, "Account2", "DevToolsActivePort")), "start: bridge told where Signal's debug port file is");
+            Check(File.ReadAllText(Path.Combine(dataRoot, "Account2", "bridge-env.txt")) == Path.Combine(dataRoot, "Account2", "DevToolsActivePort"), "start: bridge told where Signal's debug port file is");
             int pidBefore = (int)row["bridgePid"];
             var invalid = (JsonObject)a2.DeepClone();
             invalid["webPort"] = 55536;

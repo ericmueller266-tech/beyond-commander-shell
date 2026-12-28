@@ -155,4 +155,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add eval/results
           git commit -q -m "混元配置对比结果 variants-${{ github.run_number }}"
-          for i in 1 2 3; do git pull -q --rebase origin hymt-variants && git push -q origin HEAD:hymt-variants && break; sleep 5; done
+          for i in 1 2 3; do
+            if git pull -q --rebase origin hymt-variants && git push -q origin HEAD:hymt-variants; then exit 0; fi
+            if [ "$i" -lt 3 ]; then sleep 5; fi
+          done
+          exit 1

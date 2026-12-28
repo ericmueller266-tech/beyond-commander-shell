@@ -124,7 +124,7 @@ internal static partial class Core
             base.HoverChanged();
         }
         int added, signalPort, generation;
-        string preview;
+        string preview, previewSource;
 
         static bool ShowsSignal(Tab t, int port) => port > 1024 && t != null &&
             (t.type == SdType ? t.signalWebPort == port : t.signalCounts.ContainsKey(port));
@@ -228,7 +228,12 @@ internal static partial class Core
                 Open.Add(card);
                 ReplyCard.Stack();
             }
-            if(t.type==SdType||ValidSignalPreviewPort(port))card.preview=null;
+            // 一张窗口卡片可汇总多个网页。上一条摘要只能留给同一页，避免切换来源或多页同时增加时显示错误联系人。
+            var source = t.unreadSources?.Candidate;
+            if (t.type == SdType || ValidSignalPreviewPort(port) || card.previewSource != source ||
+                (t.unreadSources != null && string.IsNullOrEmpty(source)))
+                card.preview = null;
+            card.previewSource = source;
             card.signalPort = port;
             card.Render(delta, t.unread);
             if (!card.IsShown) card.ShowNoActivate();

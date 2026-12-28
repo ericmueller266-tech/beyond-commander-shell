@@ -289,7 +289,13 @@ internal static class Maint
                     Core.ValidateCrmTable(data["contacts"]);
                 }
                 if (file == "shared-replies.dat") SharedReplies.ValidateSnapshot(data);
-                if (Path.GetDirectoryName(file) == "patch-data") PatchStore.ValidateSnapshot(data, file);
+                if (Path.GetDirectoryName(file) == "patch-data")
+                {
+                    PatchStore.ValidateSnapshot(data, file);
+                    // 备份将覆盖完整环境。不能只验证外层归属就放过其中损坏的客户表。
+                    if (data["items"] is JsonObject items && items.TryGetPropertyValue(Core.CRM_DATA_KEY, out var table))
+                        Core.ValidateCrmTable(table);
+                }
             }
             catch (Exception ex)
             {

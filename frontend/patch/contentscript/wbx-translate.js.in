@@ -734,7 +734,8 @@ const btRedact = btPrivacy.summary;
     const $$ = (s, r = document) => [...r.querySelectorAll(s)];
     const asElement = n => n instanceof Element ? n : n?.parentElement;
     // 同时忽略「WhatsApp 客户跟进」脚本的面板和弹层，避免把客户备注当聊天草稿翻译/回翻
-    const own = n => !!asElement(n)?.closest('[data-tr-owned], #wa-crm-panel, #wa-crm-toggle, [data-crm-overlay]');
+    const ownedSelector = '[data-tr-owned], #wa-crm-panel, #wa-crm-toggle, [data-crm-overlay]';
+    const own = n => !!asElement(n)?.closest(ownedSelector);
     const clean = t => String(t || '').replace(/[\u200b\ufeff]/g, '').trim();
     const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');
     // 这里只判断网页是否结束回填。空白归一化会丢失换行差异，发送前仍须逐字核对正文。
@@ -1084,11 +1085,12 @@ function looksLikeAnswer(text, source) {
     function sync(target) {
         const next = choose(target);
         const mark = stamp(next);
-        // Legacy editors defer preference changes during the final check. A safe
-        // field already accepts the next draft, so switch its owner before input.
-        if (next && next === editor && mark !== context && gate.verifying() && !safeComposer?.accepts(next)) return editor;
         // Some sites reuse the same editable for a new message and for editing an old one.
         const surface = btSite.editDialog?.(next) || null;
+        // Native sends recheck the recipient independently. Defer unrelated URL
+        // and preference updates, but switch a safe field before its next input.
+        if (next && next === editor && surface === editSurface && (mark !== context || editorUrl !== location.href) &&
+            gate.verifying() && !safeComposer?.accepts(next)) return editor;
         if (next !== editor || mark !== context || surface !== editSurface || editorUrl !== location.href) {
             const restoreDraft=safeComposer?.switchChat(next,mark,editor,context,editSurface);
             editSurface=surface;
@@ -2955,9 +2957,16 @@ function setupShortcut(parent,current,update){
     }
     function listenTranslate(item) {
         if (TC.isChineseText(item.text)) { item.zh = ''; item.zhState = 'same'; renderListenPane(); return; }
-        const provider = cfg.bubble !== 'off' ? cfg.bubble : cfg.draft !== 'off' ? cfg.draft : 'google';
+        // 按所选通道读取完整配置。直接覆盖 provider 会跳过接口和模型选择。
+        const lane = cfg.bubble !== 'off' ? 'bubble' : 'draft';
+        if (cfg[lane] === 'off') {
+            item.zhState = 'error';
+            item.zhError = '请先开启消息或输入翻译通道，再点重新翻译';
+            renderListenPane();
+            return;
+        }
         item.zhState = 'working';
-        request(item.text, 'zh-CN', 'bubble', true, [], null, { provider }).promise
+        request(item.text, 'zh-CN', lane, true).promise
             .then(out => { item.zh = out; item.zhState = 'done'; }, e => { item.zh = ''; item.zhState = 'error'; item.zhError = e?.message || '翻译失败'; })
             .finally(() => renderListenPane());
     }
@@ -3360,7 +3369,16 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
       panel.style.left=Math.max(8,Math.min(r.left,innerWidth-panel.offsetWidth-8))+'px';
       const reverse=document.getElementById?.('ct-reverse')?.getBoundingClientRect();
       const top=reverse?.height && reverse.bottom>0 ? Math.min(r.top,reverse.top) : r.top;
-      panel.style.bottom=Math.max(8,Math.min(innerHeight-top+10,innerHeight-panel.offsetHeight-8))+'px';
+      // 顶部空间不足时，贴住视口上沿会挡住正文。优先留出输入框和回翻区。
+      const height=panel.offsetHeight;
+      let gap=innerHeight-top+10;
+      if(top<height+18){
+        // 发送键可能独占表单的下一行，不能只绕开编辑器本身。
+        const bar=ed.closest?.('footer,form')?.getBoundingClientRect();
+        const bottom=Math.max(r.bottom,bar?.bottom||0,reverse?.height ? reverse.bottom : 0);
+        if(innerHeight-bottom>top)gap=innerHeight-bottom-height-10;
+      }
+      panel.style.bottom=Math.max(8,Math.min(gap,innerHeight-height-8))+'px';
     }
     if(!editing&&!tasks.size&&!pending.size){clearInterval(interval);interval=0;}
   }

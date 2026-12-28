@@ -336,7 +336,8 @@ internal static partial class Core
             gestureOwner = t; gestureGeneration++;
             hostGesture = true; hostGestureGuard = how == "guard"; log("ime lift", "gesture start", how);
             t.gestureRefocus = Now - t.fgAt < 1500;
-            if (W.IsWindowVisible(t.hwnd) && !t.liftBusy)
+            // 换父窗口和隐藏都会同步等浏览器处理消息。忙时保留原有归属，让拖动结束后的布局接手。
+            if (!t.liftBusy && t.OwnsWindow && W.IsWindowVisible(t.hwnd) && responsive(t.hwnd, 30))
             {
                 string url = grabCover();
                 // 先挂回子窗口，避免隐藏前台独立窗口时系统激活其他程序。

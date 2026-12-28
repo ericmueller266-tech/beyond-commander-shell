@@ -75,6 +75,8 @@ try {
         if ($LASTEXITCODE) { throw 'Signal isolated context test failed' }
         node (Join-Path $PSScriptRoot '../tools/prepare-workspace-ui.cjs') signal $app
         if ($LASTEXITCODE) { throw 'Signal toolbox update failed' }
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-draft-recovery.patch')
+        if ($LASTEXITCODE) { throw 'Signal draft recovery patch does not match prepared bundle' }
         # 网页桥原作者开发时用的启动脚本（重启 Signal 带调试端口、开机自启、start.bat），指挥舱从来不用（Signal 由账号面板自己启动）。
         # 火绒把 launch-signal.ps1 报成「下载者木马 PS.NetLoader」（结束进程 + 隐藏启动带调试端口 + 联网请求），不随安装包带给客户
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs',

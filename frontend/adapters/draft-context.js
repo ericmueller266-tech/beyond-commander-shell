@@ -52,9 +52,11 @@
     return (!original && !quoted || nativePlain && quoted===original && !input.contains(quoted)) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
       !composerAdapter.hasPreview(scope) && ![...scope.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
   }
-  // 发送只校验输入区。异步写入、修订和快捷回复仍需绑定原聊天。
+  // 原生输入区可在宿主核验期间被新会话复用。即使正文相同，也不能把授权交给新收件人。
+  const recipient=messageRules.sendRecipient(input);
   const sameQuote=() => version===entry?.read() && original === quote() && signature(original) === before;
-  const body=(plainOnly=false,nativePlain=allowIdleMenu) => sameQuote() && (!caption || caption()) && (!edit || edit()) && !modalBlocks(input,false,nativePlain) &&
+  const body=(plainOnly=false,nativePlain=allowIdleMenu) => recipient===messageRules.sendRecipient(input) &&
+    sameQuote() && (!caption || caption()) && (!edit || edit()) && !modalBlocks(input,false,nativePlain) &&
     (!plainOnly || plainSurface(nativePlain));
   const safe=(plainOnly=false) => body(plainOnly) &&
     (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.() &&

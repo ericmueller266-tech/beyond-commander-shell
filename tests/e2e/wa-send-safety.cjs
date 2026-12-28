@@ -463,11 +463,25 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
         return 'ok';
       };
       await box.press('Enter');
+      if(scenario==='different recipient')await page.locator('#ct-toast').filter({hasText:'不一致'}).waitFor();
       await page.waitForTimeout(1350);
       assert.equal(calls,recheck?1:2,scenario);
-      await expectSent('change during final host verification '+scenario+(recheck?' on retry':''),scenario==='different recipient'?[recheck?'Checking in':english]:[]);
+      await expectSent('change during final host verification '+scenario+(recheck?' on retry':''));
       if(scenario==='disconnect')assert.match(await page.locator('#ct-toast').innerText(),/指挥舱/);
       delete hooks.verifyDraft;
+      if(scenario==='different recipient'){
+        const retained=recheck?'Checking in':english;
+        assert.equal(await box.innerText(),retained);
+        await page.locator('#main [data-id]').evaluate(n=>n.dataset.id='false_123456789@c.us_ABC');
+        // A cancelled translation of a quoted reply requires a new trusted edit.
+        if(!recheck){
+          await box.press('End');
+          await box.pressSequentially(' OK');
+        }
+        await box.press('Enter');
+        await page.waitForFunction(()=>sent.length);
+        await expectSent('fresh confirmation in the original chat',[retained+(recheck?'':' OK')]);
+      }
     }
     hooks.checkDraft=async()=>{throw Error('unavailable');};
     await start('en',english);

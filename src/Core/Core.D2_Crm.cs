@@ -7,7 +7,7 @@ namespace BeyondShell;
 // 客户跟进按浏览器保存同步基线。只将已确认的本地变更合入 crm-hub.json。
 internal static partial class Core
 {
-    const string CRM_DATA_KEY = "gm:crm:wa-crm-data";
+    internal const string CRM_DATA_KEY = "gm:crm:wa-crm-data";
     static string crmHubPath() => Path.Combine(ROOT, "crm-hub.json");
     static readonly string[] CRM_FIELDS = { "name", "phone", "job", "platformId", "email", "notes", "timezone", "city", "siteLabel" };
     static bool crmObj(JsonNode v) => v is JsonObject;
@@ -101,7 +101,7 @@ internal static partial class Core
         return crmNorm(output);
     }
 
-    static JsonObject crmUnion(JsonNode h, JsonNode c) => crmApply3(h, new JsonObject(), c);
+    internal static JsonObject crmUnion(JsonNode h, JsonNode c) => crmApply3(h, new JsonObject(), c);
 
     // 一个浏览器的改动并进中转：base = 上次同步完它应有的样子，cur = 现在读到的；first = 第一次同步（只合并，不删）
     static bool crmMergeBrowser(JsonObject hub, JsonObject bse, JsonObject cur, bool first)
@@ -145,18 +145,20 @@ internal static partial class Core
     internal static void ValidateCrmTable(JsonNode table)
     {
         if (table is not JsonObject contacts) throw new InvalidDataException("客户资料格式异常");
-        foreach (var (_, value) in contacts)
-        {
-            if (value is not JsonObject contact) throw new InvalidDataException("客户资料格式异常");
-            if (!contact.TryGetPropertyValue("records", out var list)) continue;
-            if (list is not JsonArray rows) throw new InvalidDataException("跟进记录格式异常");
-            if (rows.Count == 0) continue;
-            var seen = new HashSet<string>();
-            foreach (var row in rows)
-                if (!TryCrmRecord(row, out string id, out _, out _) || id.Length is 0 or >= 100000 ||
-                    id is "__proto__" or "prototype" or "constructor" || !seen.Add(id))
-                    throw new InvalidDataException("客户资料中有无效或重复的跟进记录");
-        }
+        foreach (var (_, value) in contacts) ValidateCrmContact(value);
+    }
+
+    static void ValidateCrmContact(JsonNode value)
+    {
+        if (value is not JsonObject contact) throw new InvalidDataException("客户资料格式异常");
+        if (!contact.TryGetPropertyValue("records", out var list)) return;
+        if (list is not JsonArray rows) throw new InvalidDataException("跟进记录格式异常");
+        if (rows.Count == 0) return;
+        var seen = new HashSet<string>();
+        foreach (var row in rows)
+            if (!TryCrmRecord(row, out string id, out _, out _) || id.Length is 0 or >= 100000 ||
+                id is "__proto__" or "prototype" or "constructor" || !seen.Add(id))
+                throw new InvalidDataException("客户资料中有无效或重复的跟进记录");
     }
 
     static JsonObject ReadCrmHub(string main, out bool dirty)

@@ -29,8 +29,30 @@ internal static partial class Core
         return body;
     }
 
+    // 首次同步允许缺键。显式的空值不能当成缺键，否则会把坏资料覆盖成初始状态。
+    static (JsonNode local,JsonNode previous) SdFollowupSource(JsonObject data,string key,string baseKey)
+    {
+        JsonNode local=null,previous=null;
+        if(data.TryGetPropertyValue(CRM_DATA_KEY,out var table)){
+            if(table is not JsonObject contacts || (contacts.TryGetPropertyValue(key,out local) && local==null))
+                throw new InvalidDataException("客户资料格式异常");
+        }
+        if(data.TryGetPropertyValue(baseKey,out var saved)){
+            if(saved is not JsonObject baseline || baseline["shared"] is not JsonObject shared || shared["records"] is not JsonArray)
+                throw new InvalidDataException("客户同步基线格式异常");
+            previous=shared;
+        }
+        return (local,previous);
+    }
+
     static JsonObject SdMergeContact(JsonNode local,JsonNode before,JsonObject web)
     {
+        // 规整会过滤无效行，三方合并会把过滤结果解释成删除。先检查三份原始记录。
+        if(local!=null)ValidateCrmContact(local);
+        if(before!=null)ValidateCrmContact(before);
+        ValidateCrmContact(web);
+        if(before?["records"] is JsonArray {Count:>0} && local is JsonObject contact && !contact.ContainsKey("records"))
+            throw new InvalidDataException("本地客户资料缺少跟进记录");
         var incoming=web["fields"].DeepClone().AsObject();
         incoming["records"]=web["records"].DeepClone();
         var merged=crmApply3(SdShared(incoming),before,SdShared(local));
@@ -96,12 +118,21 @@ internal static partial class Core
             JsonObject Read()=>db.Get(false,new[]{CRM_DATA_KEY,baseKey});
             var data=Read();
             if(data[baseKey] is JsonObject known && (J.Str(known,"account")!=account || (known["binding"]!=null && J.Str(known,"binding")!=binding)))return;
-            var local=data[CRM_DATA_KEY]?[key];
-            var previous=data[baseKey]?["shared"];
-            if(local==null&&previous!=null)return; // Explicit local deletion must not delete the bridge's archive.
-            if(web["fields"]["notes"]==null)return;
-            if(local==null&&J.N0(web,"revision")==0&&J.Str(web["fields"],"notes")=="")return;
-            var merged=SdMergeContact(local,previous,web);
+            void Warn(string reason){
+                if(!Live()||activeTab()!=t||t.signalSyncWarning==key+reason)return;
+                t.signalSyncWarning=key+reason;
+                toast("Signal 客户跟进未同步，本地资料已保留。"+reason,"warn");
+            }
+            JsonNode local,previous;
+            JsonObject merged;
+            try{
+                (local,previous)=SdFollowupSource(data,key,baseKey);
+                if(local==null&&previous!=null)return; // Explicit local deletion must not delete the bridge's archive.
+                if(web["fields"]["notes"]==null)return;
+                if(local==null&&J.N0(web,"revision")==0&&J.Str(web["fields"],"notes")=="")return;
+                merged=SdMergeContact(local,previous,web);
+            }catch(InvalidDataException error){Warn(error.Message);return;}
+            bool Unchanged(JsonObject snapshot)=>crmEq(SdFollowupSource(snapshot,key,baseKey).local,local)&&crmEq(snapshot[baseKey],data[baseKey]);
             var shared=SdShared(merged);
             var remote=web["fields"].DeepClone().AsObject();
             remote["records"]=web["records"].DeepClone();
@@ -109,13 +140,8 @@ internal static partial class Core
             if(!send)t.signalSyncWarning=null;
             if(!send&&crmEq(previous,shared)&&crmEq(crmNorm(local),merged))return;
             var current=await patchEval(p,"globalThis.__sdGate?.thread()",1200);
-            if(!Live()||J.Str(J.At(current,"result","value"))!=key||!crmEq(Read()[CRM_DATA_KEY]?[key],local))return;
+            if(!Live()||J.Str(J.At(current,"result","value"))!=key||!Unchanged(Read()))return;
             if(send){
-                void Warn(string reason){
-                    if(!Live()||activeTab()!=t||t.signalSyncWarning==key+reason)return;
-                    t.signalSyncWarning=key+reason;
-                    toast("Signal 客户跟进未同步，本地资料已保留。"+reason,"warn");
-                }
                 var outgoing=SdWebBody(shared,web["revision"],web["fields"]["notes"]);
                 if(SdFollowupProblem(outgoing,out var body) is string problem){Warn(problem);return;}
                 using var write=new HttpRequestMessage(HttpMethod.Post,url);
@@ -135,8 +161,9 @@ internal static partial class Core
                 t.signalSyncWarning=null;
             }
             if(!Live())return;
-            var contacts=Read()[CRM_DATA_KEY]?.DeepClone().AsObject()??new JsonObject();
-            if(!crmEq(contacts[key],local))return;
+            var latest=Read();
+            if(!Unchanged(latest))return;
+            var contacts=latest[CRM_DATA_KEY]?.DeepClone().AsObject()??new JsonObject();
             if(crmEq(previous,shared)&&crmEq(crmNorm(local),merged))return;
             contacts[key]=merged;
             var changes=db.Set(new JsonObject{[CRM_DATA_KEY]=contacts,[baseKey]=new JsonObject{["account"]=account,["binding"]=binding,["shared"]=shared}});

@@ -931,9 +931,15 @@ internal static partial class Core
                     v=ExchangeReplies("patch:"+key+"\n"+page.origin,d);
                     break;
                 case "storage.get":
-                    var requestedKeys = J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToArray();
-                    v = withSharedKeys(store(key).Get(J.IsTrue(J.Get(d, "all")), requestedKeys), requestedKeys);
-                    break;
+                    {
+                        var envStore = store(key);
+                        var requestedKeys = J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToArray();
+                        var readAll = J.IsTrue(J.Get(d, "all"));
+                        v = withSharedKeys(envStore.Get(readAll, requestedKeys), requestedKeys);
+                        if (J.IsTrue(J.Get(d, "withCrmRevision")))
+                            v = new JsonObject { ["crmRevision"] = readAll ? envStore.PackRevision : envStore.CrmRevision, ["snapshot"] = v };
+                        break;
+                    }
                 case "storage.set":
                     {
                         // 指挥舱统一的 AI 密钥是读的时候叠加上去的：存的时候去掉，不往环境自己的设置里写一份
@@ -943,7 +949,10 @@ internal static partial class Core
                             if (itemKey.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal))
                                 items[itemKey] = AiKeys.Strip(incoming, J.Get(envStore.Get(false, new[] { itemKey }), itemKey))?.DeepClone();
                         if(page.ctx!=ctx||page.cdp.Closed)throw new Exception("页面已切换，请重新操作。");
-                        broadcastStorage(key,envStore.Set(items));
+                        var revision = J.Has(d, "crmRevision") ? J.S(d, "crmRevision") : null;
+                        var remove = J.Get(d, "remove");
+                        if (remove != null && remove is not JsonArray) throw new InvalidDataException("撤销请求格式无效");
+                        broadcastStorage(key,envStore.Set(items, revision, (remove as JsonArray)?.Select(J.Str).ToArray()));
                         break;
                     }
                 case "railLayoutAll":
@@ -1703,7 +1712,14 @@ internal static partial class Core
             }
             else
             {
-                if (items != null) st.MergeLegacy(items, "gm:crm:wa-crm-data");
+                try { if (items != null) st.MergeLegacy(items, CRM_DATA_KEY); }
+                catch (InvalidDataException)
+                {
+                    // 与扩展已加载但未能读取的分支一致，原扩展继续工作，不能停用或标记成已搬完。
+                    log("patch migrate", label, "invalid customer data; original storage retained");
+                    toast($"「{label}」客户资料格式异常，已停止迁移并保留原资料。请核对备份。", "warn");
+                    return;
+                }
                 st.MarkMigrated(); st.Save();
                 injectBeforeMigration.Remove(key);
                 log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found (gave up after " + st.migrateTries + " tries)");

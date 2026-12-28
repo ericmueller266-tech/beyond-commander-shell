@@ -50,6 +50,16 @@ function messageAdapter(site) {
     }),
     threadElement: rules.threadElement || threadElement,
     watchEdit: rules.watchEdit || site.watchEdit,
+    // A site may reuse its editor and button when only the recipient changes.
+    // Keep the explicit thread and recognised route, never the display name.
+    sendRecipient(el) {
+      if (rules.sendAddress) return rules.sendAddress();
+      if (rules.getContactKey) return this.draftKey(el, rules.getContactKey(el));
+      const id = threadIdFor(el);
+      const address = rules.draftAddress?.(!!id) ??
+        (rules.draftRoute?.test(location.pathname) ? location.pathname : null);
+      return JSON.stringify([id, address]);
+    },
     // A display name can be shared by several chats. Never use it to restore text.
     draftKey(el, mark) {
       if (!el || !mark || site.pendingThread?.(mark)) return null;

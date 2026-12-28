@@ -43,7 +43,10 @@ function absorbContact(all, into, key, incoming) {
     if (k !== 'siteLabel' && add[k].trim() !== out[k].trim()) extra.push((fieldNames[k] || k) + '：' + add[k].trim());
   }
   if (extra.length) out.notes = (out.notes.trim() ? out.notes.replace(/\s+$/, '') + '\n\n' : '') + '【合并自 ' + label + '】\n' + extra.join('\n');
-  // 恢复会移除回收站副本。先预留双方原编号，同号的不同版本另存，再次恢复时复用已有版本。
+  return mergeRecords(out,add);
+}
+// 资料包、客户合并和回收站恢复都先预留双方原编号，同号的不同版本另存，重复导入时复用已有版本。
+function mergeRecords(out,add) {
   const records = new Map(out.records.map(r => [r.id, r]));
   const reserved = new Set(add.records.map(r => r.id));
   for (const r of add.records) {
@@ -80,9 +83,7 @@ function pushTrash(list, entry) {
 }
 function mergeContact(out, add) {
   for (const k of fields) if (!out[k]) out[k] = add[k];
-  const ids = new Set(out.records.map(r=>r.id));
-  out.records.push(...add.records.filter(r=>!ids.has(r.id)));
-  out.records.sort((a,b)=>b.time-a.time);return out;
+  return mergeRecords(out,add);
 }
 function applyContactDelta(current, base, next, key) {
   const normalize = key === undefined ? contact : row => importContact(key,row,true);
@@ -146,23 +147,46 @@ function bubbleHistory(origin,mode,key,value){
 }
 function create(area) {
   let tail=Promise.resolve(), pending=0;
+  // 注入时不同页面各有一条写入队列，只有宿主能在提交前核对整表是否仍是读取时的版本。
+  // 兼容扩展由单个后台串行写入。资料包的暂存操作复用外层快照，不能再次读盘。
+  async function readCrm(storage, keys) {
+    const host=globalThis.__btRuntime?.host;
+    if (host && storage===area) {
+      const reply=await host('storage.get',{all:keys===null,keys:keys===null?[]:[].concat(keys),withCrmRevision:true});
+      if (!object(reply)) throw Error('未能读取客户资料');
+      if (Object.hasOwn(reply,'crmRevision')) {
+        const {snapshot,crmRevision}=reply;
+        if (!object(snapshot) || typeof crmRevision!=='string' || !crmRevision) throw Error('客户资料版本无效');
+        // 撤销点和多余设置随恢复内容一并提交，不能在等待回执后删除其他页面刚新建的条目。
+        return {state:snapshot,crmRevision,save:(items,remove)=>host('storage.set',{items,crmRevision,remove})};
+      }
+      // 旧版宿主直接返回条目。
+      return {state:reply,save:saveLegacy};
+    }
+    return {state:await storage.get(keys),save:saveLegacy};
+    async function saveLegacy(items,remove) {
+      await storage.set(items);
+      // 兼容扩展只有分开的写入和删除接口。先恢复内容，清理失败时撤销点仍可重试。
+      if (remove?.length) await storage.remove(remove);
+    }
+  }
   async function execute(m, origin, storage=area) {
     if (!object(m) || JSON.stringify(m).length > 50*1024*1024) throw Error('保存内容无效或过大');
     // R48：指挥舱把别的浏览器里的客户跟进同步过来。按客户逐个写：这个客户在这期间被页面改过（和指挥舱读到的不一样）就先跳过，下一轮再合
     if (m.op === 'crm-sync') {
       if (!object(m.base) || !object(m.next)) throw Error('同步格式错误');
-      const state=await storage.get(CRM);
+      const {state,save}=await readCrm(storage,CRM);
       const all=readContacts(state), skipped=[];
       for (const k of Object.keys(m.next)) {
-        if (!safe(k) || k.length > 512) continue;
+        if (!safe(k) || k.length > 512) throw Error('客户编号无效，已停止同步');
         const live=Object.hasOwn(all,k)?importContact(k,all[k],true):null, base=m.base[k]==null?null:importContact(k,m.base[k],true);
         if (!equal(live,base)) { skipped.push(k); continue; }
         if (m.next[k] === null) delete all[k]; else all[k]=importContact(k,m.next[k],true);
       }
-      await storage.set({[CRM]:all});return {value:all,skipped};
+      await save({[CRM]:all});return {value:all,skipped};
     }
     if (m.op === 'crm-merge' || m.op === 'crm-trash' || m.op === 'crm-restore') {
-      const state=await storage.get([CRM, CRM_TRASH]);
+      const {state,save}=await readCrm(storage,[CRM, CRM_TRASH]);
       const all=readContacts(state), trash=readTrash(state);
       if (m.op === 'crm-trash') return {value:all,trash};
       if (!safe(m.into) || m.into.length > 512) throw Error('客户编号无效');
@@ -182,11 +206,15 @@ function create(area) {
         all[m.into]=absorbContact(all,m.into,entry.key,entry.value);
         update[CRM_TRASH]=trash.filter((_,i)=>i!==index);
       }
-      await storage.set(update);return {value:all,contact:all[m.into]};
+      await save(update);return {value:all,contact:all[m.into]};
+    }
+    if (m.op === 'crm-backup') {
+      const {state,crmRevision}=await readCrm(storage,CRM);
+      return {value:readContacts(state),crmRevision};
     }
     if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {
       const update={};
-      const state=await storage.get(m.op==='crm-delete'?[CRM,CRM_TRASH]:CRM);
+      const {state,save,crmRevision}=await readCrm(storage,m.op==='crm-delete'?[CRM,CRM_TRASH]:CRM);
       const all=readContacts(state);
       if (m.op === 'crm-delta') {
         if (!safe(m.key) || m.key.length > 512 || !object(m.base) || !object(m.next)) throw Error('客户资料格式错误');
@@ -202,6 +230,10 @@ function create(area) {
       } else {
         if (!object(m.data) || !['merge','replace'].includes(m.mode)) throw Error('导入格式错误');
         if (m.mode === 'replace') {
+          // 面板下载备份与提交替换是两个请求，不能覆盖备份之后新保存的跟进。
+          // 资料包在同一快照内暂存撤销点和替换内容，由外层一次提交。
+          if (storage===area && !equal(m.backup,crmRevision ?? all))
+            throw Error('客户资料在备份后已变化，请重新核对后导入');
           update['bt:crm:before-replace']={data:state[CRM]||{},at:Date.now()};
           for (const k of Object.keys(all)) delete all[k];
         }
@@ -210,7 +242,7 @@ function create(area) {
           all[k]=m.mode==='merge' && Object.hasOwn(all,k)?mergeContact(importContact(k,all[k],true),clean):clean;
         }
       }
-      update[CRM]=all; await storage.set(update);return {value:all,contact:m.key?all[m.key]:undefined};
+      update[CRM]=all; await save(update);return {value:all,contact:m.key?all[m.key]:undefined};
     }
     if(['bubble-read','bubble-save','bubble-seed'].includes(m.op)){
       if(!safe(m.key)||m.op!=='bubble-read'&&(typeof m.text!=='string'||m.text.length>200000))throw Error('气泡记录无效');
@@ -262,16 +294,15 @@ function create(area) {
   }
   // 一次读取的快照同时用于合并、撤销和回填本机设置。所有校验成功后只提交一次。
   async function applyPack(prepare) {
-    const all=await area.get(null),changes={},remove=[];
+    const {state:all,save}=await readCrm(area,null),changes={},remove=[];
     const pendingArea={
       get:key=>({[key]:all[key]}),
       set:items=>Object.assign(changes,items)
     };
     const stage=request=>execute(request,'beyond-data-page',pendingArea);
     const result=await prepare({all,changes,remove,stage,importContact});
-    await area.set(changes);
-    // 撤销成功后再清理新增站点和撤销点，清理失败仍可重试。
-    if(remove.length)await area.remove(remove);
+    // 空列表也需传递，宿主据此校验整包版本，包含翻译设置在内。
+    await save(changes,remove);
     return result;
   }
   return {

@@ -53,6 +53,73 @@ const fixtures={
       await page.addScriptTag({content:editor});
       const field=page.locator('.ProseMirror');
       await page.locator('.ct-row').first().waitFor({state:'attached'});
+      // Use full-width editors for the overlay. The separate compact-editor
+      // assertions below exercise Telegram's native keyboard path.
+      const reloadEditor=async()=>{
+        await page.reload();
+        await page.addScriptTag({content:editor});
+        await page.locator('.ct-row').first().waitFor({state:'attached'});
+      };
+      const widePanel=async()=>{
+        await page.addStyleTag({content:'.mount .ProseMirror{width:480px;min-height:32px}'});
+        const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+        await ui.until(s=>s.field.clickable && s.shield.visible);
+        return ui;
+      };
+      for(const method of ['enter','click']){
+        await require('../fixtures/reply-clock.cjs')(page,await widePanel(),'Telegram '+version,method,'Hello');
+        await reloadEditor();
+      }
+      {
+        const ui=await widePanel();
+        const restore=()=>page.evaluate(()=>{
+          const v=viewForTest;
+          v.dispatch(v.state.tr.insertText('Restored text',1,v.state.doc.content.size-1));
+        });
+        const original=hooks.fetch;
+        try{
+          for(const [i,text] of ['中文残留','',new Error('network failed'),new Error('timeout')].entries()){
+            let attempts=0;
+            hooks.fetch=async d=>{
+              attempts++;
+              if(text instanceof Error)throw text;
+              const response=await original(d);
+              response.body=Buffer.from(JSON.stringify([{translations:[{text,to:'en'}]}])).toString('base64');
+              return response;
+            };
+            const draft='原稿'+i;
+            await ui.fill('field',draft);
+            await page.keyboard.press('Enter');
+            if(!text){
+              const consent=page.locator('#ct-consent');
+              await consent.getByRole('button',{name:'不用',exact:true}).click();
+              await consent.waitFor({state:'hidden'});
+            }
+            await ui.until(s=>attempts>0 && !s.field.busy && s.field.clickable && s.status.visible && !s.status.value.includes('正在翻译'));
+            assert.equal((await ui.snapshot()).field.value,draft);
+            assert.deepEqual(await page.evaluate(()=>[sent,viewForTest.state.doc.textContent]),[[],'']);
+          }
+        }finally{hooks.fetch=original;}
+        await restore();
+        await ui.fill('field','Approved draft');
+        let changed=false;
+        hooks.verifyDraft=async d=>{
+          if(d.stage==='send' && !changed){changed=true;await restore();}
+          return 'ok';
+        };
+        try{
+          await page.keyboard.press('Enter');
+          await ui.until(s=>changed && !s.field.busy && s.status.visible);
+          assert.deepEqual(await page.evaluate(()=>sent),[]);
+          assert.equal((await ui.snapshot()).field.value,'Approved draft');
+        }finally{delete hooks.verifyDraft;}
+        await ui.fill('field','New approved message');
+        await page.keyboard.press('Enter');
+        await ui.until(s=>!s.field.busy && s.field.value==='');
+        assert.deepEqual(await page.evaluate(()=>sent),['New approved message']);
+        console.log('PASS Telegram failed translation, restored ProseMirror draft and clean retry',version);
+        await reloadEditor();
+      }
       await require('./google-mini.cjs')(page,hooks);
       for(const input of ['[type=search]','[type=tel]','[autocomplete=one-time-code]','[name=rename]']){
         const box=page.locator('body > input'+input);
@@ -220,9 +287,14 @@ const fixtures={
         return 'ok';
       };
       await field.press('Enter');
-      await page.waitForFunction(()=>sent.length===3);
+      await page.locator('#ct-toast').filter({hasText:'不一致'}).waitFor();
       delete hooks.verifyDraft;
       assert.ok(switched);
+      assert.deepEqual(await sent(),['Hi','Hello']);
+      assert.equal(await field.innerText(),'Check');
+      await page.evaluate(()=>location.hash='#123');
+      await field.press('Enter');
+      await page.waitForFunction(()=>sent.length===3);
       assert.deepEqual(await sent(),['Hi','Hello','Check']);
       await page.evaluate(()=>sent.splice(2));
 

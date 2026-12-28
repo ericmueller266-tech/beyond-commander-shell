@@ -12,6 +12,8 @@ internal static class JsCompat
 {
     public static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     public static readonly UTF8Encoding Utf8 = new(false);
+    // 落盘资料一旦解码失败就不能继续整表写回。一般 JS 字符串转换仍遵循替代字符语义。
+    public static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     // JSON.parse，规则和 JS 完全一样：
     // - 同名键后一个生效（System.Text.Json 的 JsonNode 遇到重名键会报错）

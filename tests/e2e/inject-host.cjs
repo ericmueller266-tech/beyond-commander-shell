@@ -4,6 +4,8 @@ const fs=require('fs'),path=require('path');
 const inj=path.resolve(process.argv[2]);
 const ISO=fs.readFileSync(path.join(inj,'bundle-isolated.js'),'utf8'),MAIN=fs.readFileSync(path.join(inj,'bundle-main.js'),'utf8');
 const store={};
+let crmRevision=0;
+const crmFields=['gm:crm:wa-crm-data','bt:crm:trash','bt:data:before-import'];
 const hooks={};
 const readEditor=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.R2_Inject.cs'),'utf8')
   .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
@@ -82,10 +84,21 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
         }
         case 'checkDraft': v=m.data.text.length>12000?'block':hooks.checkDraft?await hooks.checkDraft(m.data):
           (m.data.language==='zh-CN'||/\p{Script=Han}/u.test(m.data.text)?'review':'ok');break;
-        case 'storage.get': v={};for(const k of m.data.all?Object.keys(store):m.data.keys)if(k in store)v[k]=store[k];break;
-        case 'storage.set': {const ch={};for(const [k,val] of Object.entries(m.data.items)){ch[k]={oldValue:store[k],newValue:val};store[k]=val;}
+        case 'storage.get':
+          v={};for(const k of m.data.all?Object.keys(store):m.data.keys)if(k in store)v[k]=store[k];
+          if(m.data.withCrmRevision && !hooks.legacyStorage)v={snapshot:v,crmRevision:String(crmRevision)};
+          if(hooks.afterStorageGet)await hooks.afterStorageGet(m.data);
+          break;
+        case 'storage.set': {
+          if(hooks.beforeStorageSet)await hooks.beforeStorageSet(m.data.items);
+          if('crmRevision' in m.data && m.data.crmRevision!==String(crmRevision))throw Error('其他页面刚修改了客户资料，请重新核对后重试。');
+          if(crmFields.some(k=>k in m.data.items || m.data.remove?.includes(k)))crmRevision++;
+          const ch={};for(const [k,val] of Object.entries(m.data.items)){ch[k]={oldValue:store[k],newValue:val};store[k]=val;}
+          for(const k of m.data.remove||[])if(k in store){ch[k]={oldValue:store[k]};delete store[k];}
           for(const c of contexts)s.send('Runtime.evaluate',{contextId:c,expression:`__btEvent("storage",${JSON.stringify(ch)})`}).catch(()=>{});break;}
-        case 'storage.remove': for(const k of m.data.keys)delete store[k];break;
+        case 'storage.remove':
+          if(m.data.keys.some(k=>k in store && crmFields.includes(k)))crmRevision++;
+          for(const k of m.data.keys)delete store[k];break;
         case 'storage.keys': v=Object.keys(store);break;
         case 'storage.bytes': v=JSON.stringify(store).length;break;
         case 'fetch': if(hooks.fetch){v=await hooks.fetch(m.data);break;} v={status:200,statusText:'OK',headers:{'content-type':'application/json'},url:m.data.url,body:Buffer.from(JSON.stringify({proxied:m.data.url})).toString('base64')};break;

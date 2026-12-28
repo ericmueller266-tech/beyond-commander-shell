@@ -209,8 +209,127 @@ internal static partial class Core
         Console.WriteLine("PASS 已确认的当前页不等后台标签，迟到回执无效");
     }
 
+    static void CheckBitLoginPrompt()
+    {
+        var previous = (bitLoginWait, SynchronizationContext.Current);
+        try
+        {
+            using var client = new Form { Text = "BitBrowser fixture", ShowInTaskbar = false };
+            nint hwnd = client.Handle;
+            foreach (bool quiet in new[] { true, false })
+            {
+                bitLoginWait = false;
+                int queries = 0;
+                var requests = new List<nint>();
+                Task<List<uint>> Clients()
+                {
+                    queries++;
+                    return Task.FromResult(new List<uint> { (uint)Environment.ProcessId });
+                }
+                // 使用真实隐藏窗口校验筛选，只记录恢复请求，不操作输入桌面的前台。
+                PromptBitLogin(quiet, Clients, requests.Add).GetAwaiter().GetResult();
+                if (quiet ? bitLoginWait || queries != 0 || requests.Count != 0
+                          : !bitLoginWait || queries != 1 || !requests.SequenceEqual(new[] { hwnd }))
+                    throw new Exception($"比特登录窗口请求异常 quiet={quiet} queries={queries} requests={requests.Count}");
+                if (W.IsWindowVisible(hwnd)) throw new Exception("比特登录检查不应显示测试窗口");
+            }
+        }
+        finally
+        {
+            bitLoginWait = previous.bitLoginWait;
+            SynchronizationContext.SetSynchronizationContext(previous.Current);
+        }
+        Console.WriteLine("PASS 比特后台启动不打扰前台，手动启动请求恢复登录窗口一次");
+    }
+
+    static async Task CheckTabRestoreOwnership()
+    {
+        foreach (string key in new[] { "ads:restore-fixture", "bit:restore-fixture" })
+        {
+            const int port = 32101;
+            var urls = new List<string> { "https://example.test/A", "https://example.test/B" };
+            var opened = new List<string>();
+            bool Current() => OwnsReleasedTabs(key, port, urls);
+            Task<bool> Open(string url) { opened.Add(url); return Task.FromResult(true); }
+            releasedKeys.Add(key);
+            releasedUrls[key] = urls;
+            releasedPorts[key] = port;
+            try
+            {
+                if (await RestoreCurrentTabs(urls, Current, () => Task.FromResult(new List<string> { urls[0] }), Open) != 1 ||
+                    !opened.SequenceEqual(new[] { urls[1] })) throw new Exception("正常恢复应只补开缺少的网页");
+                opened.Clear();
+                var list = new TaskCompletionSource<List<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var restoring = RestoreCurrentTabs(urls, Current, () => list.Task, Open);
+                releasedPorts.Remove(key);
+                list.SetResult(new());
+                if (await restoring != 0 || opened.Count != 0) throw new Exception("收回期间旧的列表回执仍能补开网页");
+                releasedPorts[key] = port;
+                int count = await RestoreCurrentTabs(urls, Current, () => Task.FromResult(new List<string>()), url => {
+                    releasedUrls[key] = new(urls);
+                    return Open(url);
+                });
+                if (count != 1 || !opened.SequenceEqual(new[] { urls[0] })) throw new Exception("端口已被新窗口复用，旧任务仍继续补开网页");
+            }
+            finally { releasedKeys.Remove(key); releasedUrls.Remove(key); releasedPorts.Remove(key); }
+        }
+        Console.WriteLine("PASS AdsPower 与比特补开缺失标签，收回与端口复用后取消旧任务");
+    }
+
+    static async Task CheckReleaseHandoff()
+    {
+        const string key = "chrome:transfer-fixture";
+        var root = Directory.CreateTempSubdirectory("release-fixture-");
+        var prior = (config, profileListing, Js.UiSched, themeSyncBusy);
+        config = new Config { profilesRoot = root.FullName };
+        Js.UiSched = TaskScheduler.Default;
+        themeSyncBusy = true;
+        try
+        {
+            // 档案清单为空，关闭回执暂扣。只有真的进入了收回流程才会误删释放状态。
+            // 绝对路径指向新空目录内不存在的程序，失败回滚后同一个窗口必须还能重试。
+            for (int round = 0; round < 2; ++round)
+            {
+                var closing = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var t = new Tab { id = 8821, type = "chrome", key = key, dir = root.FullName,
+                    executable = Path.Combine(root.FullName, "missing.exe"), pipe = new Cdp(raw =>
+                    {
+                        var msg = J.Parse(raw);
+                        if (J.S(msg, "method") == "Browser.close") closing.TrySetResult((int)msg["id"]);
+                    }) };
+                tabs.Add(t);
+                try
+                {
+                    var moving = releaseWs(key);
+                    int id = await closing.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                    if (moving.IsCompleted || tabs.Contains(t) || !releasedKeys.Contains(key))
+                        throw new Exception("未进入等待关闭回执的释放阶段");
+                    if (round == 0) await reclaimWs(key);
+                    else if (openByKey(key) is Task click) await click;
+                    bool preserved = releasedKeys.Contains(key);
+                    t.pipe.Receive(J.Stringify(new { id, result = new { } }));
+                    try { await moving; throw new Exception("不存在的模拟程序不应启动成功"); }
+                    catch (Exception e) when (e.Message.Contains("没能在外面重新打开")) { }
+                    if (!preserved) throw new Exception("释放未完成，收回命令已提前消费独立窗口状态");
+                    if (releasedKeys.Contains(key)) throw new Exception("释放失败仍显示独立窗口");
+                }
+                finally { tabs.Remove(t); t.pipe.Close(); }
+            }
+        }
+        finally
+        {
+            releasedKeys.Remove(key);
+            (config, profileListing, Js.UiSched, themeSyncBusy) = prior;
+            root.Delete();
+        }
+        Console.WriteLine("PASS 释放期间的右键收回、侧栏点击、失败回滚与重试");
+    }
+
     static async Task CheckBrowserProfiles()
     {
+        CheckBitLoginPrompt();
+        await CheckReleaseHandoff();
+        await CheckTabRestoreOwnership();
         await CheckIndependentNavigation();
         await CheckStartingSelection();
         await CheckEarlyProcessExit();

@@ -1,0 +1,67 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {plan,checkResult} = require('./e2e/stability-run.cjs');
+
+test('historical regression references still resolve; P0 entries name an actual test location',()=>{
+  const lines = fs.readFileSync(path.join(__dirname,'fixtures/regressions.tsv'),'utf8').trimEnd().split(/\r?\n/);
+  const cases = new Map(), sources = new Map();
+  for(const line of lines.slice(1)) {
+    const fields = line.split('\t');
+    assert.equal(fields.length,5,line);
+    const [id,priority,title,file,anchor] = fields;
+    assert(id && !cases.has(id) && title && anchor,line);
+    assert.match(priority,/^(P[0-3]|重点复查|构建失败|回归)$/);
+    assert.match(file,/^(tests|src|installer)\/(?!.*\.\.)[\w./-]+$/);
+    if(!sources.has(file)) sources.set(file,fs.readFileSync(path.join(__dirname,'..',file),'utf8'));
+    if(priority==='P0') {
+      assert(file.startsWith('tests/'),id);
+      assert.notEqual(anchor,'-',id);
+      assert.equal(sources.get(file).split(anchor).length,2,id+' requires one specific reference');
+    }
+    if(anchor!=='-') assert(sources.get(file).includes(anchor),id+' case not found in '+file);
+    cases.set(id,priority);
+  }
+  // Historical IDs stay addressable when cases move or share a parameterized test.
+  const ids = (prefix,count,pad=1)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(pad,'0'));
+  for(const id of [
+    ...ids('746-',87),...ids('749-R',7),...ids('749-H',10),...ids('749-S',5),...ids('749-C',6),
+    ...'D1 D2 D3 T1 W2 W1 T2 F1 R8 Q1 Q2 Q3'.split(' ').map(k=>'755-'+k),
+    ...ids('761-S',8),...ids('761-D',13,2),...ids('761-W',7),...ids('761-T',4),
+    ...'edit async C1 WT1 WT2 ST1 CI1 U1 I1 M01 B1 B2 F1 BT1'.split(' ').map(k=>'761-'+k),
+    ...ids('R',12,2),...ids('UX',18,2)
+  ]) assert(cases.has(id),id+' missing');
+  for(const id of [
+    '746-23','746-24','746-25','746-33','746-35','749-R1','749-R2',...ids('749-C',3),
+    ...ids('755-D',3),...ids('761-S',4),'761-S7','761-S8',...ids('761-D',7,2),'761-D12',
+    '761-B1','761-B2','R01','R02','R08','R09','R10'
+  ]) assert.equal(cases.get(id),'P0',id);
+});
+
+test('stability selections are bounded, reproducible, and rotate daily',()=>{
+  const day='2026-12-27';
+  const nightly=plan('nightly',day);
+  assert.deepEqual(plan('nightly',day),nightly);
+  assert.equal(new Set(nightly).size,17);
+  assert.equal(nightly.at(-1),'--soak=60');
+  assert(!plan('weekly','2026-12-28').some(s=>s.startsWith('--seed=') && nightly.includes(s)));
+  assert.equal(plan('weekly',day).length,103);
+  assert.deepEqual(plan('weekly',day).slice(-2),['--soak=834','--load-full']);
+  assert.equal(plan('smoke',day).length,3);
+  assert.throws(()=>plan('weekly','2026-02-30'));
+  assert.throws(()=>plan('other',day));
+});
+
+test('truncated or unrelated output cannot pass a stress check',()=>{
+  for(const option of plan('weekly','2026-12-27')) assert.throws(()=>checkResult(option,''));
+  checkResult('--seed=10','PASS 10 130 operations 12 independent simulated submissions\n');
+  assert.throws(()=>checkResult('--seed=11','PASS 10 130 operations 12 independent simulated submissions\n'));
+  checkResult('--soak=1','PASS round 1 events 12 elapsedMs 90');
+  assert.throws(()=>checkResult('--soak=2','PASS round 1 events 12 elapsedMs 90'));
+  assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs '));
+  assert.throws(()=>checkResult('--fixed','PASS 12 pages, 60 selections,'));
+  assert.throws(()=>checkResult('--load-full',[1,5,10,20,25,30,50].map(p=>'LOAD '+JSON.stringify({pages:p})).join('\n')));
+  assert.throws(()=>checkResult('--load-full','LOAD {"pages":50}'));
+});

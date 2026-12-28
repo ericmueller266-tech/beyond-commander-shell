@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',route=>{
       const url=route.request().url();
-      const file=url.slice(base.length);
+      const file=url.slice(base.length).split('?')[0];
       if(!url.startsWith(base)||!['data.html','bt-pack.js','data.js'].includes(file))return route.abort();
       return route.fulfill({path:path.resolve(process.argv[2],'beyond-shell-v2',file)});
     });
@@ -21,7 +21,7 @@ const { chromium } = require('playwright');
       window.chrome ??= {};
       window.submitted=[];
       window.chrome.runtime={sendMessage(message,reply){
-        if(message.op==='snapshot')return reply({ok:true,storage:{},stagedImport:true});
+        if(message.op==='snapshot')return reply({ok:true,storage:location.search==='?damaged'?{'gm:crm:wa-crm-data':null}:{},stagedImport:true});
         if(message.op==='import')submitted.push(message.crm.data);
         reply({ok:true});
       }};
@@ -61,7 +61,13 @@ const { chromium } = require('playwright');
       await page.locator('#doImport').click();
       assert.deepEqual(await page.evaluate(()=>submitted),[pack('last').crm]);
     }
+    await page.goto(base+'data.html?damaged');
+    await page.locator('#exSummary').filter({hasText:'客户资料格式异常'}).waitFor();
+    assert.equal(await page.locator('#doExport').isDisabled(),true);
+    await page.locator('#exCrm').uncheck();
+    assert.equal(await page.locator('#doExport').isEnabled(),true);
     assert.deepEqual(errors,[]);
+    console.log('PASS 损坏客户表不导出空备份，仍可单独导出正常设置');
     console.log('PASS 文件读取和解锁乱序都只导入最终选择');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -111,7 +111,25 @@ internal sealed class ContactStore
         return Path.Combine(Directory, JsCompat.Sha256Hex(id) + ".json");
     }
 
-    static bool Valid(JsonNode v) => v is JsonObject && JsCompat.IsInteger(v["revision"]) && JsCompat.Truthy(v["fields"]) && v["records"] is JsonArray;
+    static string ReadContactFile(string path)
+    {
+        string raw = JsCompat.StrictUtf8.GetString(File.ReadAllBytes(path));
+        return raw.StartsWith('\ufeff') ? raw[1..] : raw;
+    }
+
+    // 旧资料允许缺字段。损坏的记录不能随下一次整表保存被清空，也不能迁移为新主本。
+    static bool Valid(JsonNode v)
+    {
+        if (v is not JsonObject || !JsCompat.IsInteger(v["revision"]) || !JsCompat.IsNumber(v["revision"], out double rev) ||
+            rev < 0 || rev > 9007199254740991 || v["fields"] is not JsonObject fields || v["records"] is not JsonArray records) return false;
+        foreach (string k in FieldNames)
+            if (fields[k] != null && !JsCompat.IsString(fields[k], out _)) return false;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in records)
+            if (row is not JsonObject || !JsCompat.IsString(row["id"], out string id) || !ids.Add(id) ||
+                !JsCompat.IsString(row["content"], out _) || !JsCompat.IsNumber(row["time"], out double time) || !double.IsFinite(time)) return false;
+        return true;
+    }
 
     // 跟进资料以前按 Signal 会话 id 存，现在按联系人的稳定标识存。第一次用时把旧文件复制成新的（旧文件原样留着做备份）
     public void Adopt(string key, string legacyId)
@@ -122,11 +140,12 @@ internal sealed class ContactStore
             string target = FileFor(key);
             if (File.Exists(target)) return;
             string raw;
-            try { raw = File.ReadAllText(FileFor(legacyId), JsCompat.Utf8); }
+            try { raw = ReadContactFile(FileFor(legacyId)); }
             catch (FileNotFoundException) { return; }
             catch (DirectoryNotFoundException) { return; }
+            catch (System.Text.DecoderFallbackException e) { throw new BridgeHttpException("旧跟进资料无法读取，已阻止迁移", 0, e); }
             var v = JsCompat.Parse(raw);
-            if (!(v is JsonObject && JsCompat.IsInteger(v["revision"]) && JsCompat.Truthy(v["fields"]) && v["records"] is JsonArray))
+            if (!Valid(v))
                 throw new BridgeHttpException("旧跟进资料无法读取，已阻止迁移");
             System.IO.Directory.CreateDirectory(Directory);
             // {...v, migratedFrom}：原来就有这个键时值换掉、位置不变；没有就加在最后
@@ -150,7 +169,7 @@ internal sealed class ContactStore
         {
             string raw;
             // Node 版 file(id) 也在 try 里：标识无效时报的是“无法读取”，不是“标识无效”
-            try { raw = File.ReadAllText(FileFor(id), JsCompat.Utf8); }
+            try { raw = ReadContactFile(FileFor(id)); }
             catch (FileNotFoundException) { return Empty(); }
             catch (DirectoryNotFoundException) { return Empty(); }
             catch (Exception e) { throw new BridgeHttpException("联系人资料无法读取，已阻止覆盖", 0, e); }
@@ -172,12 +191,13 @@ internal sealed class ContactStore
             if (input == null) throw BridgeHttpException.NullRead("revision");
             // JS 里对数组、字符串、数字取 .revision 都是 undefined：一律当作版本对不上
             var obj = input as JsonObject;
-            if (!(JsCompat.IsNumber(obj?["revision"], out double inRevision) && inRevision == oldRevision))
+            if (!(JsCompat.IsNumber(obj?["revision"], out double inRevision) && inRevision == oldRevision) || oldRevision >= 9007199254740991)
                 throw new BridgeHttpException("资料已被其他页面修改，请重新载入后合并", 409);
+            if (obj["fields"] is not JsonObject inputFields) throw new BridgeHttpException("资料字段过长或格式无效");
             var fields = new JsonObject();
             foreach (string k in FieldNames)
             {
-                var raw = obj["fields"] is JsonObject f ? f[k] : null;
+                var raw = inputFields[k];
                 string v;
                 if (raw == null) v = "";
                 else if (!JsCompat.IsString(raw, out v) || v.Length > FieldLimit) throw new BridgeHttpException("资料字段过长或格式无效");

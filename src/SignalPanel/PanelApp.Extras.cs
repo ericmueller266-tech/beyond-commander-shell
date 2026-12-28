@@ -125,7 +125,7 @@ internal sealed partial class PanelApp
                 }
                 break;
             case "stop":
-                if (account != null) Runner.StopOne(S(account["name"]));
+                if (account != null) StopByUser(S(account["name"]));
                 break;
             case "settings":
                 if (account == null || body["autoStart"] is not JsonValue av || !av.TryGetValue(out bool auto)) throw new PanelStoreException("账号设置无效。");

@@ -16,6 +16,7 @@ internal static partial class Core
         public long unreadRevision;
         public string key, name, type;
         public bool unreadInitialized;
+        public UnreadSources unreadSources;
         public (int count, Dictionary<int,int> signals, long at)? pendingDecrease;
         public Dictionary<int,int> signalCounts = new();
     }
@@ -177,15 +178,133 @@ internal static partial class Core
         Console.WriteLine("PASS Signal mute and mirrored sample ordering");
     }
 
+    static void CheckBalancedSources()
+    {
+        var tab = new Tab();
+        var pages = new UnreadSources();
+        var site = new Uri("https://voice.google.com/");
+        bool Sample(int a, int b, long at) {
+            pages.Begin();
+            if (a > 0) pages.Record("A", a, site);
+            if (b > 0) pages.Record("B", b, site);
+            return ApplyUnreadSample(tab, a + b, new(), at, pages);
+        }
+        if (!Sample(1, 0, 100) || Sample(0, 1, 200) ||
+            !Sample(1, 1, 300) || pages.Candidate != "A")
+            throw new Exception("Wrong page after an unchanged unread total");
+        if (Sample(1, 0, 400) || tab.pendingDecrease == null || Sample(0, 2, 500) ||
+            tab.pendingDecrease != null || !Sample(1, 2, 600) || pages.Candidate != "A")
+            throw new Exception("Wrong page after a rejected unread decrease");
+        Console.WriteLine("PASS unread preview follows per-page changes at a stable total");
+    }
+
+    static void CheckPreviewSource()
+    {
+        var pages = new UnreadSources();
+        var tab = new Tab { key = "source", name = "source", unreadSources = pages };
+        var site = new Uri("https://voice.google.com/");
+        void Sample(int a, int b, Func<Task<UnreadPreview>> read = null)
+        {
+            pages.Begin();
+            pages.Record("A", a, site);
+            pages.Record("B", b, site);
+            ApplyUnreadSample(tab, a + b, new(), 100, pages, read);
+        }
+        tabs.Add(tab);
+        try
+        {
+            Sample(0, 0);
+            Sample(1, 0, () => Task.FromResult(new UnreadPreview("甲", "第一页")));
+            var card = UnreadCard.Open.Single();
+            if (!card.AccessibleName.EndsWith("甲：第一页")) throw new Exception("未取得首个页面摘要");
+            Sample(1, 1, () => throw new TimeoutException());
+            if (!card.AccessibleName.EndsWith("共 2 条未读）· 点击切换")) throw new Exception("新页面读取失败沿用了旧页面的消息摘要");
+            Sample(1, 2, () => Task.FromResult(new UnreadPreview("乙", "第二页")));
+            Sample(1, 3, () => throw new TimeoutException());
+            if (!card.AccessibleName.EndsWith("乙：第二页")) throw new Exception("同一页面读取失败丢失已知摘要");
+            Sample(2, 4);
+            if (!card.AccessibleName.EndsWith("共 6 条未读）· 点击切换")) throw new Exception("多个页面同时增加未读时误用旧摘要");
+            Console.WriteLine("PASS unread cards retain previews only for the same source page");
+        }
+        finally { UnreadCard.Dismiss(tab); tabs.Remove(tab); }
+    }
+
+    sealed class PositionProbe : NativeWindow, IDisposable
+    {
+        public int Requests;
+        public PositionProbe(Form window) => AssignHandle(window.Handle);
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0046) Requests++; // WM_WINDOWPOSCHANGING
+            base.WndProc(ref m);
+        }
+        public void Dispose() => ReleaseHandle();
+    }
+
+    static void CheckStackMoves()
+    {
+        var tab = new Tab { key = "layout", name = "layout" };
+        tabs.Add(tab);
+        try {
+            ConfirmUnread(tab, 0, new());
+            ConfirmUnread(tab, 1, new());
+            ReplyCard.Update(new PatchPage(), tab, "layout", "fixture", false);
+            var reply = ReplyCard.Open.Single();
+            var previous = reply.Bounds;
+            using var fixedWindow = new PositionProbe(UnreadCard.Open.Single());
+            using var movedWindow = new PositionProbe(reply);
+            ReplyCard.Stack();
+            if (fixedWindow.Requests != 0 || movedWindow.Requests != 0)
+                throw new Exception("Repeated SetWindowPos for stationary cards");
+            reply.SetBoundsNoActivate(reply.Left - 5, reply.Top - 5, reply.Width, reply.Height);
+            if (reply.Bounds == previous) throw new Exception("Failed to offset the reply");
+            movedWindow.Requests = 0;
+            ReplyCard.Stack();
+            if (reply.Bounds != previous || movedWindow.Requests == 0 || fixedWindow.Requests != 0)
+                throw new Exception("Stack must move only the misplaced card");
+            Console.WriteLine("PASS only displaced cards receive native positioning requests");
+        }
+        finally {
+            foreach (var card in ReplyCard.Open.ToList()) card.Dispose();
+            UnreadCard.Dismiss(tab);
+            tabs.Remove(tab);
+        }
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
         if (args.Length > 0) { Preview(args[0]); return; }
+        RunOnUi(CheckCards);
+    }
+
+    static void RunOnUi(Action verify)
+    {
+        // 单独调用 DoEvents 会在退出最外层消息循环时卸载 WinForms 同步上下文，
+        // 让异步预览在线程池修改窗口。与宿主一样保留外层循环，测试失败也要传回入口。
+        Control.CheckForIllegalCrossThreadCalls = true;
+        var result = new TaskCompletionSource();
+        _ = mainWin.Handle;
+        mainWin.BeginInvoke(() => {
+            try { verify(); result.SetResult(); }
+            catch (Exception error) { result.SetException(error); }
+            finally { Application.ExitThread(); }
+        });
+        Application.Run();
+        if (!result.Task.IsCompleted) throw new Exception("Notification message loop exited early");
+        result.Task.GetAwaiter().GetResult();
+    }
+
+    static void CheckCards()
+    {
         BrandTheme.ModeSource = () => "light";
         BrandTheme.AppIcon = SystemIcons.Application;
         BrandTheme.Logger = Console.WriteLine;
         Check(UnreadCard.TakeChime(100) && !UnreadCard.TakeChime(2099) && UnreadCard.TakeChime(2100), "burst chime");
         CheckMutedMirrors();
+        CheckBalancedSources();
+        CheckPreviewSource();
+        CheckStackMoves();
         var cards = UnreadCard.Open;
         Tab Add(string key) {
             var t = new Tab { id = tabs.Count, key = key, name = key, type = "browser" };
@@ -216,6 +335,8 @@ internal static partial class Core
             Check(!lostFocus && W.GetForegroundWindow()==hostHwnd && W.GetFocus()==editor.Handle && editor.Focused, stage);
         }
         AssertFocus("host has foreground and editor focus");
+        Check(SynchronizationContext.Current is WindowsFormsSynchronizationContext,
+            "UI context survives foreground negotiation");
         var target = Add("focus");
         ConfirmUnread(target,0,new());
         var delayed = new TaskCompletionSource<UnreadPreview>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -241,6 +362,8 @@ internal static partial class Core
         delayed.SetResult(new UnreadPreview("陈",new string('新',100)));
         for(int i=0;i<50 && notice.Height==initialHeight;i++)Pump(10);
         Check(notice.Height>initialHeight && reply.Top<firstTop && reply.Bottom<notice.Top,"async two-line resize restacks reply");
+        Check(firstTop-reply.Top==notice.Height-initialHeight && notice.Top-reply.Bottom==10,
+            "reply follows full preview height change without a stale gap");
         AssertFocus("resize preserves typing");
         ConfirmUnread(target,2,new(),()=>Task.FromResult(new UnreadPreview("陈","收到")));
         Check(notice.Height==initialHeight && reply.Top==firstTop, "single-line preview restores stack");

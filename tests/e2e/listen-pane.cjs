@@ -11,8 +11,14 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
 <footer><div contenteditable="true" role="textbox" aria-label="Type a message" id="box" style="min-height:24px"></div>
 <button type="button" aria-label="Send" id="send">send</button></footer></div></div>`;
 const b64 = s => Buffer.from(s).toString('base64');
+const routes = [];
 hooks.fetch = async d => {
   const u = new URL(d.url);
+  if (u.host !== '127.0.0.1:7790') routes.push(u.host); // 独立的本机统一通道库
+  const ok = data => ({ status: 200, statusText: '', headers: { 'content-type': 'application/json' }, url: d.url, body: b64(JSON.stringify(data)) });
+  if (u.host === 'api.openai.com') return ok({choices:[{message:{content:'来自消息通道'}}]});
+  if (u.host === 'api-free.deepl.com') return ok({translations:[{text:'来自输入通道'}]});
+  if (u.host === 'edge.microsoft.com') return ok([{translations:[{text:'已同意微软翻译'}]}]);
   if (u.host === 'translate.googleapis.com') return { status: 200, statusText: '', headers: { 'content-type': 'application/json' }, url: d.url, body: b64(JSON.stringify([[['明天上午十点见', 'See you tomorrow at ten']]])) };
   return { status: 502, statusText: '', headers: {}, url: d.url, body: b64('no') };
 };
@@ -27,6 +33,7 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
+  await ctx.route('**/*', r => r.abort());
   await ctx.route('https://web.whatsapp.com/**', r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE }));
   const page = await ctx.newPage();
   const s = await ctx.newCDPSession(page); await attach(s, []);
@@ -118,6 +125,37 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   state = { state: 'error', run: 2, error: '没录到声音：先点「开始录制」，再在聊天里播放语音；电脑静音或音量为 0 时录不到。' };
   await page.getByText('没录到声音').waitFor({ timeout: 5000 });
   check(true, 'error explained');
+  // 主程序只回传合成文本。分别核对所选通道、输入通道回退和无通道时的请求去向。
+  async function transcript(bubble, draft, text = 'I will be there soon') {
+    store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'] = {
+      draft, bubble, reverse:'off', btFreeDefaultV4:true, btLaneFixV1:true, btLocalGoneV1:true,
+      profiles:{openai:{key:'mock',model:'gpt-4o-mini'},deepl:{key:'demo:fx'}}
+    };
+    state = {state:'idle',run:0};
+    await page.reload();
+    await rail.click();
+    await main.click();
+    await page.getByText('正在录：').waitFor();
+    routes.length = 0;
+    state = {state:'done',run:1,text};
+    const result = page.locator('.bt-listen-zh');
+    await result.filter({hasText:/^(?!翻译中).+/}).waitFor({timeout:8000});
+    const actual = await result.innerText();
+    console.log('mock routes', bubble, draft, routes, actual);
+    return actual;
+  }
+  check(await transcript('openai','google') === '来自消息通道' && routes.join() === 'api.openai.com', '录音转写只请求当前消息翻译通道');
+  check(await transcript('off','deepl') === '来自输入通道' && routes.join() === 'api-free.deepl.com', '消息通道关闭时按输入通道翻译');
+  check((await transcript('off','off')).includes('开启') && !routes.length, '两通道关闭时显示提示且不上传转写内容');
+  check((await transcript('openai','google','这是中文原文')).includes('原文就是中文') && !routes.length, '中文转写不请求翻译');
+  await transcript('hymt','google');
+  const consent = page.locator('#ct-consent');
+  await consent.waitFor({timeout:3000});
+  check(routes.join() === '127.0.0.1:8991', '本地混元不通时先征得同意');
+  await consent.getByRole('button',{name:'改用微软翻译'}).click();
+  await page.getByRole('button',{name:'重新翻译'}).click();
+  await page.locator('.bt-listen-zh',{hasText:'已同意微软翻译'}).waitFor({timeout:5000});
+  check(routes.at(-1) === 'edge.microsoft.com' && !routes.includes('translate.googleapis.com'), '同意后重试可用微软翻译');
   check(errors.length === 0, 'no page errors ' + errors.join(' | '));
   await browser.close();
   if (failures.length) { console.error('FAILED', failures); process.exit(1); }

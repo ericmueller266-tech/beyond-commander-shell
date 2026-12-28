@@ -438,7 +438,7 @@ internal sealed class MainForm : Form
     // ---- 无边框（照 frame:false）：把标题栏去掉，左右下保留系统的透明拖拽边（Aero 贴边照常）
     const int WM_NCCALCSIZE = 0x0083, WM_GETMINMAXINFO = 0x0024, WM_MOVING = 0x0216, WM_SIZING = 0x0214,
         WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016, WM_WTSSESSION_CHANGE = 0x02B1, WM_POWERBROADCAST = 0x0218,
-        WM_NCACTIVATE = 0x0086, WM_SETTINGCHANGE = 0x001A, WM_DISPLAYCHANGE = 0x007E, WM_DPICHANGED = 0x02E0;
+        WM_DISPLAYCHANGE = 0x007E, WM_DPICHANGED = 0x02E0;
 
     [StructLayout(LayoutKind.Sequential)]
     struct MINMAXINFO { public W.POINT reserved, maxSize, maxPosition, minTrackSize, maxTrackSize; }

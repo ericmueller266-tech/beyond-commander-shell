@@ -38,13 +38,20 @@ if (mode === 'signal') {
  ));
 edit(signal+'translation-productivity.js',trimReview);
 edit(signal+'translation-workbench-ui.js',trimReview);
-edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',tools,()=>productivity.open('review'));",'').replace("if(needsReview()||cfg.productivity.autoReview)productivity.open('review');",'').replace("productivity.open('review');return true;","toast('译文未通过发送检查，请检查输入框',true);return true;").replace('请核对原文和译文，确认后可继续发送','译文为空，请重新翻译'));
+// 关闭核对面板后仍保留原有核对提示，非空译文也可能需要确认。
+edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',tools,()=>productivity.open('review'));",'').replace("if(needsReview()||cfg.productivity.autoReview)productivity.open('review');",'').replace("productivity.open('review');return true;","toast('译文未通过发送检查，请检查输入框',true);return true;"));
  require('./signal-review-relax.cjs')(directory);
  require('./compact-channels.cjs').signal(signal);
  require('./draft-shortcut.cjs').signal(signal+'workspace-tools.js');
  require('./shared-replies.cjs')(directory);
  require('./signal-login-wording.cjs')(directory);   // 要在上面把核对面板换成提示之后
- edit(signal+'translation-workbench.js',s=>s.replace("['en', '英语'], ['ja', '日语']", "['en', '英语'], ['zh-CN', '中文'], ['ja', '日语']"));
+ edit(signal+'translation-workbench.js',s=>{
+   // 新增菜单语言也要能保存并重新读取人工修订，其他字段仍按网页桥原有规则校验。
+   const fixed="['en','zh-CN','ja','ko','es','fr','de','pt','ru'].includes(row.to)";
+   if(s.split(fixed).length!==2)throw Error('Signal correction language validation changed');
+   return s.replace(fixed,'BT_WB_LANGUAGES.some(([code])=>code===row.to)')
+     .replace("['en', '英语'], ['ja', '日语']", "['en', '英语'], ['zh-CN', '中文'], ['ja', '日语']");
+ });
  edit(signal+'workspace-tools.js',s=>{
    if(!s.includes('const chineseAllowed=()=>cfg.blockChinese===false;')||!s.includes('const problem=chineseProblem(out);if(problem)')) throw Error('Signal draft guard changed');
    const start=s.indexOf('const chineseAllowed=()=>cfg.blockChinese===false;');

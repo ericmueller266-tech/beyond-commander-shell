@@ -174,11 +174,13 @@ jobs:
           set -euxo pipefail
           case "$SUITE" in
             regression)
+              node --test tests/stability-registry.cjs
               python3 -B -X utf8 tests/test_eval_score.py
               node tests/e2e/bundle-references.cjs payload/resources/app
               node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject
               node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
               node tests/e2e/multi-page.cjs payload/resources/app/patch/inject
+              node tests/e2e/website-clock.cjs payload/resources/app/patch/inject
               ;;
             workspace)
               node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs

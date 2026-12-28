@@ -31,6 +31,38 @@
       send: b=>named(b,/^(?:send(?: (?:message|photos?|video|attachment|file|image))?|发送(?:图片|视频|文件)?|傳送|送信|enviar|envoyer|senden|отправить)$/i)
     };
   }
+  // Sites may reuse a preview and its wrapper when the original message
+  // changes. textContent alone misses image emoji and explicit line breaks.
+  function editPreviewKey(area,ref,ignore) {
+    const parts=[area.dataset.messageId,area.dataset.editMessageId];
+    if(ref){
+      const owner=ref.closest('[data-id],[data-message-id],[data-edit-message-id]');
+      parts.push(owner?.dataset.id,owner?.dataset.messageId,owner?.dataset.editMessageId,ref.dataset.mid);
+      const walker=document.createTreeWalker(ref,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,ignore ? {
+        acceptNode:n=>n.nodeType===1 && n.matches(ignore) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+      } : null);
+      // A single wrapper must not change the key. A paragraph containing
+      // only a placeholder BR still occupies a line between its neighbours.
+      const blocks=[];
+      let lastBlock;
+      for(let n=walker.nextNode();n;n=walker.nextNode()){
+        let fragment;
+        if(n.nodeType===3)fragment=n.data;
+        else{
+          if(n.matches('[data-id],[data-message-id]'))parts.push([n.dataset.id,n.dataset.messageId]);
+          if(n.matches('img'))fragment=n.alt || n.dataset.emoji || n.getAttribute('src');
+          else if(n.matches('br'))fragment='\n';
+        }
+        if(!fragment)continue;
+        const block=n.parentElement.closest('p,div,li,pre,blockquote');
+        if(block!==lastBlock)blocks.push('');
+        blocks[blocks.length-1]+=fragment;
+        lastBlock=block;
+      }
+      parts.push(blocks.map(text=>text==='\n'?'':text).join('\n'));
+    }
+    return JSON.stringify(parts);
+  }
   // The site owns the selectors. Both event worlds must resolve the same
   // field and action even if the main chat is still mounted behind a dialog.
   function attachSecondary(site, spec) {
@@ -62,10 +94,8 @@
         const area = editDialog(el);
         if (!area) return null;
         const ref = spec.reference?.(area);
-        const identity = () => JSON.stringify([area.dataset.messageId,ref?.dataset.messageId,ref?.dataset.editMessageId,
-          ref?.dataset.mid,ref?.textContent]);
-        const key = identity();
-        return () => area===editDialog(el) && ref===spec.reference?.(area) && key===identity();
+        const key = editPreviewKey(area,ref);
+        return () => area===editDialog(el) && ref===spec.reference?.(area) && key===editPreviewKey(area,ref);
       };
     }
     if (spec.caption) {
