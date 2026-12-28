@@ -281,6 +281,33 @@ internal static partial class Core
         const string sid="switch-test",key="chrome:switch-test";
         var saved=config;
         config=new Config();
+        try
+        {
+            void FailWrite(JsonObject change)
+            {
+                string before = config.Serialize();
+                try { SaveGreenMode(change, () => throw new IOException("disk full fixture")); }
+                catch (IOException)
+                {
+                    if (config.Serialize() != before || greenFor(key))
+                        throw new Exception("failed mode write changed protection on next open");
+                    return;
+                }
+                throw new Exception("mode write failure swallowed");
+            }
+            FailWrite(new JsonObject { ["global"] = true });
+            FailWrite(new JsonObject { ["key"] = key, ["value"] = true });
+            config.extra["greenMode"] = true;
+            config.extra["greenOverrides"] = new JsonObject { [key] = false };
+            FailWrite(new JsonObject { ["global"] = true });
+            FailWrite(new JsonObject { ["key"] = key, ["value"] = null });
+            string stored = null;
+            SaveGreenMode(new JsonObject { ["key"] = key, ["value"] = true }, () => stored = config.Serialize());
+            if (!greenFor(key) || stored != config.Serialize()) throw new Exception("green retry did not commit");
+            Console.WriteLine("PASS green mode persistence failure retained protection and retry succeeded");
+        }
+        finally { config = saved; }
+        config=new Config();
         var registrations=new HashSet<string>{"iso","main"};
         int reloads=0;
         string fail="Page.reload";
