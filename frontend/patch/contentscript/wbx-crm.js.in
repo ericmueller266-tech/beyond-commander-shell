@@ -1168,15 +1168,29 @@ const btRedact = btPrivacy.summary;
         s.saving=(async()=>{
             const updated=await mutateContact(s.key,c=>{for(const [k,v] of Object.entries(values))c[k]=v;},s.base);
             if(!updated){s.saveError='请点“立即保存”重试；也可先导出资料／草稿';return false;}
-            s.base=normalizeContact(updated);
-            for(const [k,v] of Object.entries(values))if(str(s.contact[k]).trim()===v)s.dirtyFields.delete(k);
-            s.dirty=!!s.dirtyFields.size;return true;
+            // 只确认本次写入，后台回执中未展示的其他修改不能成为新的编辑基线。
+            const base={...s.base};
+            for(const [k,v] of Object.entries(values)){
+                if(updated[k]!==v){s.saveError='其他页面已修改同一字段，请重新载入后合并';continue;}
+                base[k]=v;
+                if(str(s.contact[k]).trim()===v)s.dirtyFields.delete(k);
+            }
+            s.base=base;
+            s.dirty=!!s.dirtyFields.size;return !s.saveError;
         })();
         reportStatus();const ok=await s.saving;s.saving=null;reportStatus();
         if(ok&&s.dirty)s.saveTimer=setTimeout(()=>saveSession(s),700);
         return ok;
     }
-    function rememberContact(s,updated){const next=normalizeContact(updated);for(const k of s.dirtyFields)next[k]=s.base[k];s.base=next;}
+    function rememberRecord(s,updated,id){
+        // 其他记录可能还在编辑，保留旧版本用于存储层冲突检测。
+        const records=s.base.records.filter(r=>r.id!==id);
+        const row=updated.records.find(r=>r.id===id);
+        if(row)records.push(row);
+        records.sort((a,b)=>b.time-a.time);
+        s.base={...s.base,records};
+        s.contact.records=records;
+    }
     function flushSession(){return saveSession(session);}
     function touchField(s,key){s.dirtyFields.add(key);s.dirty=true;s.saveError='';reportStatus();clearTimeout(s.saveTimer);s.saveTimer=setTimeout(()=>saveSession(s),700);}
 
@@ -1455,7 +1469,7 @@ const btRedact = btPrivacy.summary;
             const rec = { time: Date.now(), content, id: newId() };
             const updated = await mutateContact(s.key, ct => { ct.records.unshift(rec); },s.base);
             if (!updated) return;
-            rememberContact(s,updated); s.contact.records = updated.records;
+            rememberRecord(s,updated,rec.id);
             if(draftBox.value.trim()===content){draftBox.value = ''; s.newRecord = ''; drafts.delete(s.key);}
             filter.value = '';
             renderRecords(); reportStatus();
@@ -1545,7 +1559,7 @@ const btRedact = btPrivacy.summary;
                             const x = ct.records.find(y => y.id === r.id);
                             if (x) { x.content = v; x.editedAt = Date.now(); }
                         },s.base);
-                        if (updated) { if (!Object.hasOwn(s.editing,r.id) || str(s.editing[r.id]).trim() === v) delete s.editing[r.id]; rememberContact(s,updated); s.contact.records = updated.records; renderRecords(); reportStatus(); }
+                        if (updated) { if (!Object.hasOwn(s.editing,r.id) || str(s.editing[r.id]).trim() === v) delete s.editing[r.id]; rememberRecord(s,updated,r.id); renderRecords(); reportStatus(); }
                     });
                     mk('取消', content, () => { delete s.editing[r.id]; renderRecords(); reportStatus(); });
                 };
@@ -1553,7 +1567,7 @@ const btRedact = btPrivacy.summary;
                 mk('删除', card, async () => {
                     if (!confirm('删除这条跟进记录？')) return;
                     const updated = await mutateContact(s.key, ct => { ct.records = ct.records.filter(y => y.id !== r.id); },s.base);
-                    if (updated) { delete s.editing[r.id]; rememberContact(s,updated); s.contact.records = updated.records; renderRecords(); reportStatus(); }
+                    if (updated) { delete s.editing[r.id]; rememberRecord(s,updated,r.id); renderRecords(); reportStatus(); }
                 });
                 if (Object.hasOwn(s.editing, r.id)) editRecord();
             }

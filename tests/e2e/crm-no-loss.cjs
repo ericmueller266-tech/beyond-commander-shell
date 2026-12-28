@@ -240,6 +240,34 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   const failed=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
   await singleFile({fields:{job:'ignored'},records:[null]});
   check((await failed).message().includes('失败') && JSON.stringify(store[CRM])===beforeSingle,'单客户导入遇到坏记录不落半份资料');
+  // 后台在另一个窗口提交，当前页仍在输入，不能拿后台新值当成已经展示过的基线。
+  const saveProfile=async()=>{
+    await page.getByRole('button',{name:'立即保存',exact:true}).click();
+    await page.waitForFunction(()=>/保存失败|已保存|草稿尚未/.test(document.querySelector('#wa-crm-status').textContent));
+  };
+  await legacy.getByRole('button',{name:'编辑',exact:true}).click();
+  await legacy.locator('textarea').fill('local revision');
+  const external=store[CRM]['msgr:777'].records.find(r=>r.id==='imported');
+  external.content='remote revision';
+  await page.getByLabel('职业',{exact:true}).fill('local job');
+  await saveProfile();
+  check(store[CRM]['msgr:777'].job==='local job' && versions().includes('remote revision'),'独立字段保存保留其他窗口的新跟进');
+  await legacy.getByRole('button',{name:'保存修改'}).click();
+  await page.waitForFunction(()=>document.querySelector('#wa-crm-status').textContent.includes('保存失败') ||
+    !document.querySelector('#wa-crm-body .crm-rec2 textarea'));
+  check(versions().includes('remote revision') && !versions().includes('local revision') &&
+    await legacy.locator('textarea').count()===1 && await legacy.locator('textarea').inputValue()==='local revision',
+    '保存其他字段不得让旧跟进草稿覆盖并发修改');
+  await openPanel('https://www.messenger.com/e2ee/t/777',MSGR);
+  store[CRM]['msgr:777'].city='remote city';
+  await text(page).fill('independent note');
+  await add(page).click();
+  await page.getByText('independent note',{exact:true}).waitFor();
+  const city=page.getByLabel('城市',{exact:true});
+  await city.fill('local city');
+  await saveProfile();
+  check(store[CRM]['msgr:777'].city==='remote city' && await city.inputValue()==='local city' &&
+    (await page.locator('#wa-crm-status').innerText()).includes('保存失败'),'添加跟进后旧字段不能覆盖并发修改');
   check(!errors.length, '页面没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await browser.close();
   if (failures.length) { console.error(failures.length + ' failed'); process.exit(1); }
