@@ -355,6 +355,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -368,12 +369,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "${{ contains(github.event.head_commit.message, '[same-editor-779]') }}" == true ]]; then
+            git diff --quiet 23bf31b54cc8cc29848f622422c1c6c05c0f2913 HEAD -- src frontend tools tests installer
+          fi
+          export NODE_V8_COVERAGE="$RUNNER_TEMP/v8-workspace"
           node --test tests/write-checks.cjs tests/send-gate.cjs
           node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject 2>&1 | tee "$RUNNER_TEMP/probe.log"
           grep -q '^PASS accepted paste times out' "$RUNNER_TEMP/probe.log"
       - name: Record only synthetic counters
         if: always()
         run: |
+          sed -nE '/^PASS /p' "$RUNNER_TEMP/probe.log" | cut -c1-95 | tail -6 | sed 's/^/::notice title=Last::/'
+          grep -Eo '(tests/(fixtures|e2e)/[a-z.-]+\.cjs:[0-9:]+|Timeout [0-9]+ms|[a-zA-Z]+Error: [a-zA-Z0-9_ .:-]{1,75}|"(focused|visible|busy|disabled|readOnly)":(true|false))' "$RUNNER_TEMP/probe.log" | tail -22 | paste -sd ' ' | sed 's/^/::notice title=Last::Trace /' || true
           grep -E '^accepted paste before release (Enter|button) \{"submits":[0-9]+,"writes":[0-9]+\}$|^PASS accepted paste times out' "$RUNNER_TEMP/probe.log" > counters.txt
           while read -r row; do echo "::notice title=Editor receipt::$row"; done < counters.txt
       - uses: actions/upload-artifact@v4
