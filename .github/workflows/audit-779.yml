@@ -209,19 +209,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import os, re, json, subprocess
+          import os, re, json, subprocess, io, zipfile
           def read(route):
-              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route]).decode('utf8','replace')
+              proc=subprocess.run(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route],capture_output=True)
+              if proc.returncode:
+                  print('::warning title=Run API::',route,re.findall(rb'HTTP \d+',proc.stderr)[:1])
+                  return b''
+              return proc.stdout
           jobdata=json.loads(read('runs/52387250361/jobs?per_page=100'))
           for job in jobdata['jobs']:
               assert job['head_sha']=='b09be46f100fa3db3cace407375d0af66e3ed8ec'
               print('::notice title=Prior job::',job['name'],job['id'],job['conclusion'])
               if job['conclusion']!='failure': continue
-              log=read('jobs/'+str(job['id'])+'/logs')
+              log=read('jobs/'+str(job['id'])+'/logs').decode('utf8','replace')
+              if not log:
+                  archive=zipfile.ZipFile(io.BytesIO(read('runs/52387250361/logs')))
+                  log='\n'.join(archive.read(p).decode('utf8','replace') for p in archive.namelist()
+                                if job['name'] in p and p.endswith('.txt'))
+              assert log
               commands=re.findall(r'\+ node (tests/[a-zA-Z0-9_./-]+\.cjs)',log)
               frames=re.findall(r'(?:tests|frontend|tools)/[a-zA-Z0-9_./-]+\.[cm]?js:\d+(?::\d+)?',log)
               signals=re.findall(r'AssertionError|TimeoutError|TypeError|SyntaxError|ReferenceError|ENOENT|ERR_[A-Z_]+|Timeout \d+ms exceeded|not ok \d+',log)
               print('::notice title=Prior failure::',job['id'],commands[-3:],frames[-10:],signals[-6:])
+              assert frames or signals or commands
           PY
   previous:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
