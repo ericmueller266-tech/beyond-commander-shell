@@ -370,6 +370,8 @@ internal sealed class BridgeAdultGifs
     async Task<(string Source, string Translated, string QueryWarning)> ResolveSearchTermsAsync(string raw, CancellationToken ct)
     {
         var (source, translated) = NormalizeAdultQuery(raw);
+        // Suggestions run concurrently with search, so reject the original before either path sends it for translation.
+        if (BlockedAdultText(source) || BlockedAdultText(translated)) return (source, "", "blocked-term");
         if (!HanChar.IsMatch(translated)) return (source, translated, null);
         if (translator == null) return (source, translated, "translation-unavailable");
         string key = translated;
@@ -393,7 +395,7 @@ internal sealed class BridgeAdultGifs
         try
         {
             string word = await task.WaitAsync(ct);
-            return (source, word, null);
+            return BlockedAdultText(word) ? (source, "", "blocked-term") : (source, word, null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch
@@ -507,7 +509,7 @@ internal sealed class BridgeAdultGifs
         {
             string name = (entry is JsonValue ? entry.ToString() : entry?["text"]?.ToString() ?? entry?["name"]?.ToString() ?? "").Trim();
             if (name.Length > 60) name = name[..60];
-            if (name.Length == 0 || !Regex.IsMatch(name, @"\A[a-z0-9][a-z0-9 '\-/&.]{1,59}\z", RegexOptions.IgnoreCase) || !unique.Add(name)) continue;
+            if (name.Length == 0 || !Regex.IsMatch(name, @"\A[a-z0-9][a-z0-9 '\-/&.]{1,59}\z", RegexOptions.IgnoreCase) || BlockedAdultText(name) || !unique.Add(name)) continue;
             double gifsNum = Num(entry is JsonObject o ? o["gifs"] : null, double.NaN);
             JsonNode count = double.IsFinite(gifsNum) ? Math.Max(0, (long)Math.Floor(gifsNum)) : null;
             outArr.Add(new JsonObject { ["name"] = name, ["count"] = count });
