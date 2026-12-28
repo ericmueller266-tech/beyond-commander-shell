@@ -112,10 +112,22 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = 13767995f1a9b1014e68a8ae7278143052b73b11
           git -c core.quotePath=false ls-tree -r FETCH_HEAD > evidence/payload-tree.txt
           git grep -nIE 'replyClock\?*\.sent|captureSend|installReplyClock|reply-clock\.cjs' "$BASE" -- frontend src installer tests tools > evidence/clock.txt
+          git grep -nIE 'scLoginPage\(|composerFont|Pictographs\.woff2|Icons\.ReadFont' HEAD -- frontend src tests tools > evidence/callers.txt
+          cp tests/fixtures/regressions.tsv evidence/candidate-registry.tsv
           git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
           git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
-          cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate every indexed bitmap and packaged font route
+        run: |
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          python3 .github/audit-779/font.py
+          cut -d: -f2-3 evidence/callers.txt | paste -sd ' ' | sed 's/^/::notice title=Callers::/'
+      - name: Seal source inventory
+        if: always()
+        run: cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
       - name: Inspect pinned bridge send boundaries
         run: |
           echo "::notice title=Clock caller::$(cut -d: -f2-3 evidence/clock.txt | paste -sd ' ')"
