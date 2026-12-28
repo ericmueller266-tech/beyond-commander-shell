@@ -5,13 +5,15 @@ const {attach, hooks, store} = require('./inject-host.cjs');
 module.exports = async function checkRecordingOwner(browser, pageBody) {
   let status = {state:'idle', run:10};
   const calls = [];
+  const inputs = [];
   hooks.listenStatus = async () => status;
   hooks.listenStart = async () => status = {state:'recording', run:status.run+1, heard:true};
   hooks.listenStop = async () => status = {state:'transcribing', run:status.run};
-  hooks.fetch = async ({url}) => {
+  hooks.fetch = async ({url,body}) => {
     const host = new URL(url).hostname;
     if (host==='127.0.0.1') return {status:503, url, body:''};
     calls.push(host);
+    inputs.push(host==='translate.googleapis.com' ? new URL(url).searchParams.get('q') : JSON.parse(body)[0]);
     const data = host==='translate.googleapis.com' ? [[['主页面译文']]] : [{translations:[{text:'另一页译文'}]}];
     return {status:200, url, headers:{'content-type':'application/json'}, body:Buffer.from(JSON.stringify(data)).toString('base64')};
   };
@@ -51,6 +53,32 @@ module.exports = async function checkRecordingOwner(browser, pageBody) {
     await other.getByRole('button',{name:'重新翻译'}).click();
     await other.locator('.bt-listen-zh',{hasText:'另一页译文'}).waitFor();
     assert.deepEqual(calls,['translate.googleapis.com','edge.microsoft.com']);
+    assert.deepEqual(inputs,[status.text,status.text]);
+    // 当前窗口保持不变，先切换通道，再在同一个编辑器上切换会话。
+    for (const change of ['channel','thread']) {
+      await first.getByRole('button',{name:'开始录制'}).click();
+      await first.getByRole('button',{name:'停止',exact:true}).click();
+      await first.getByText('正在转成文字').waitFor();
+      if (change==='channel') {
+        await first.locator('#bt-rail [data-bt-action="translate"]').click();
+        await first.getByLabel('消息翻译通道',{exact:true}).selectOption('edge');
+        await first.locator('#bt-rail [data-bt-action="listen"]').click();
+      } else {
+        await first.evaluate(()=>{
+          history.pushState({},'', '/?thread=second');
+          document.querySelector('#main header span').title='Second';
+        });
+      }
+      status={state:'done',run:status.run,text:'Synthetic voice after '+change};
+      const row=first.locator('.bt-listen-card',{hasText:status.text});
+      await row.getByText(/未自动翻译/).waitFor({timeout:8000});
+      assert.deepEqual(calls,['translate.googleapis.com','edge.microsoft.com']);
+      await row.getByRole('button',{name:'重新翻译'}).click();
+      await row.locator('.bt-listen-zh',{hasText:'另一页译文'}).waitFor({timeout:8000});
+      assert.equal(inputs.pop(),status.text);
+      assert.equal(calls.pop(),'edge.microsoft.com');
+    }
+    assert.equal(calls.length,2);
     console.log('PASS shared transcript uses only the recording page for automatic translation');
   } finally {
     for (const page of pages) await page.close();
