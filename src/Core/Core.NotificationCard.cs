@@ -106,6 +106,10 @@ internal static partial class Core
         }
 
         protected int S(int px) => (int)Math.Round(px * DeviceDpi / 96d);
+        // Path smoothing does not apply to glyphs. Use one renderer to measure and paint mixed Chinese and Latin text.
+        protected const System.Drawing.Text.TextRenderingHint CardHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        protected static StringFormat BodyFormat() => new(StringFormatFlags.LineLimit) { Trimming=StringTrimming.EllipsisCharacter };
+        protected int DetailWidth(int width) => width - S(28);
         Rectangle CloseBox => new(ClientSize.Width - S(36), 0, S(36), S(36));
         Point? press;
         bool dragged;
@@ -144,8 +148,9 @@ internal static partial class Core
             Text = string.IsNullOrEmpty(brand) ? kind : brand + " · " + kind;
             if (!reply) {
                 using var body = BrandTheme.UiFont(10);
-                bool needsWrap = TextRenderer.MeasureText(Detail, body, Size.Empty,
-                    TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > ClientSize.Width-S(26);
+                using var g = CreateGraphics();
+                g.TextRenderingHint = CardHint;
+                bool needsWrap = g.MeasureString(Detail, body).Width > DetailWidth(ClientSize.Width);
                 if (wrap != needsWrap) {
                     wrap = needsWrap;
                     SetBoundsNoActivate(Left, Top, Width, S(wrap ? 132 : 108));
@@ -192,11 +197,16 @@ internal static partial class Core
             g.DrawPath(border, edge);
             var icon = mainWin?.Icon ?? BrandTheme.AppIcon;
             if (icon != null) g.DrawIcon(icon, new Rectangle(S(16), S(10), S(20), S(20)));
+            g.TextRenderingHint = CardHint;
             using var small = BrandTheme.UiFont(9);
             using var title = BrandTheme.UiFont(11, FontStyle.Bold);
             using var body = BrandTheme.UiFont(10);
-            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine |
-                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+            using var line = new StringFormat(StringFormatFlags.NoWrap) {
+                Trimming=StringTrimming.EllipsisCharacter, LineAlignment=StringAlignment.Center
+            };
+            using var centered = new StringFormat(line) { Alignment=StringAlignment.Center };
+            using var textInk = new SolidBrush(p.Text);
+            using var titleInk = new SolidBrush(p.Title);
             var suffix = Text.LastIndexOf("（共 ", StringComparison.Ordinal);
             var label = UnreadTotal > 1 && suffix > 0 ? Text[..suffix] : Text;
             int badge = 0;
@@ -207,17 +217,15 @@ internal static partial class Core
                 using var pill = BrandTheme.Round(box, S(10));
                 using var ink = new SolidBrush(accent);
                 g.FillPath(ink,pill);
-                TextRenderer.DrawText(g,count,small,box,Color.White,flags|TextFormatFlags.HorizontalCenter);
+                g.DrawString(count,small,Brushes.White,box,centered);
             }
-            TextRenderer.DrawText(g, label, small, new Rectangle(S(41), S(2), Width-S(80)-badge, S(36)), p.Text, flags);
-            TextRenderer.DrawText(g, "×", title, CloseBox, overClose ? p.Hot : p.Title, flags | TextFormatFlags.HorizontalCenter);
-            TextRenderer.DrawText(g, Heading, title, new Rectangle(S(13), S(37), Width-S(26), S(32)), p.Title, flags);
-            var detailBox = new Rectangle(S(14), S(69), Width-S(28), Height-S(80));
-            if (wrap) {
-                using var format = new StringFormat(StringFormatFlags.LineLimit) { Trimming=StringTrimming.EllipsisCharacter };
-                using var ink = new SolidBrush(p.Text);
-                g.DrawString(Detail,body,ink,detailBox,format);
-            } else TextRenderer.DrawText(g, Detail, body, detailBox, p.Text, flags);
+            g.DrawString(label, small, textInk, new Rectangle(S(41), S(2), Width-S(80)-badge, S(36)), line);
+            using var closeInk = new SolidBrush(overClose ? p.Hot : p.Title);
+            g.DrawString("×", title, closeInk, CloseBox, centered);
+            g.DrawString(Heading, title, titleInk, new Rectangle(S(13), S(37), Width-S(26), S(32)), line);
+            var detailBox = new Rectangle(S(14), S(69), DetailWidth(Width), Height-S(80));
+            using var multiline = wrap ? BodyFormat() : null;
+            g.DrawString(Detail, body, textInk, detailBox, multiline ?? line);
         }
     }
 
@@ -307,8 +315,10 @@ internal static partial class Core
             if(area.Width<320||area.Height<180)area=work;
             int w=Math.Min(card.S(440),area.Width-20);
             using var font=BrandTheme.UiFont(10);
-            int lines=TextRenderer.MeasureText(text,font,new Size(w-card.S(26),int.MaxValue),
-                TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak).Height;
+            using var g=card.CreateGraphics();
+            g.TextRenderingHint=CardHint;
+            using var format=BodyFormat();
+            int lines=(int)Math.Ceiling(g.MeasureString(text,font,card.DetailWidth(w),format).Height);
             int h=Math.Min(area.Height-20,Math.Clamp(lines+card.S(88),card.S(118),card.S(300)));
             card.SetBoundsNoActivate(area.Left+(area.Width-w)/2,area.Top+Math.Min(card.S(54),area.Height-h-10),w,h);
             BrandTheme.RoundWindow(card,card.S(14));

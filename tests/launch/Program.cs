@@ -952,8 +952,41 @@ internal static partial class Core
 
     sealed partial class WarnCard
     {
+        static void CheckTextRendering()
+        {
+            var previous=BrandTheme.Mode;
+            try {
+                foreach(var mode in new[]{"light","dark"}) {
+                    BrandTheme.Mode=mode;
+                    using var card=new WarnCard { Text="出海指挥舱 · 操作提示", Detail="内存只剩 2.9 GB，请保存工作。\nSignal & 工作区 939 MB" };
+                    card.ClientSize=new Size(card.S(440),card.S(150));
+                    using var sample=new Bitmap(card.Width,card.Height);
+                    using var g=Graphics.FromImage(sample);
+                    g.Clear(BrandTheme.P.Top);
+                    using var paint=new PaintEventArgs(g,card.ClientRectangle);
+                    card.OnPaint(paint);
+                    // Compare with a local render, independent of Windows fonts and display scaling on the runner.
+                    using var reference=new Bitmap(card.Width,card.Height);
+                    using var expected=Graphics.FromImage(reference);
+                    expected.Clear(BrandTheme.P.Top);
+                    expected.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    using var body=BrandTheme.UiFont(10);
+                    var box=new Rectangle(card.S(14),card.S(69),card.Width-card.S(28),card.Height-card.S(80));
+                    using var ink=new SolidBrush(BrandTheme.P.Text);
+                    using var format=new StringFormat(StringFormatFlags.LineLimit){Trimming=StringTrimming.EllipsisCharacter};
+                    expected.DrawString(card.Detail,body,ink,box,format);
+                    for(int y=box.Top;y<box.Bottom;y++)
+                        for(int x=box.Left;x<box.Right;x++)
+                            if(reference.GetPixel(x,y)!=sample.GetPixel(x,y))
+                                throw new Exception("multiline notice layout or smoothing differs: "+mode);
+                }
+            } finally { BrandTheme.Mode=previous; }
+            Console.WriteLine("PASS multiline notification typography in light and dark");
+        }
+
         public static void CheckRouting()
         {
+            CheckTextRendering();
             var action=NoticeRoute.Action;
             var silent=NoticeRoute.Silent;
             if(RouteNotice("warn",true,false,false,false,true,false)!=action ||
