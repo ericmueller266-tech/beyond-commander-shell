@@ -775,7 +775,7 @@ jobs:
       - name: Locate resource prompts and confirmation choices
         shell: pwsh
         run: |
-          git grep -nE 'resourceOkToOpen|resourceAskedAt|MessageBoxButtons.YesNoCancel|Guard.Parse\(' -- src tests/launch | ForEach-Object {Write-Host "::notice title=Resource::$($_)"}
+          git grep -nE 'resourceOkToOpen|resourceApprovedAt|MessageBoxButtons.YesNoCancel|Guard.Parse\(' -- src | ForEach-Object {Write-Host "::notice title=Resource::$($_)"}
       - name: Exercise a visible background window with its message pump paused
         shell: pwsh
         run: |

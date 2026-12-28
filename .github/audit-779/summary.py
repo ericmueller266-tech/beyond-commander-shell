@@ -37,6 +37,8 @@ assert '::notice title=Window::Workspace oldAccepted=False currentAccepted=True'
 for text in ('independent taskbar window','WebView2 isolation'):
     assert sum(line.startswith('PASS Google mini '+text) for line in google)==1
 windows=(out/'window.txt').read_text().splitlines()
+assert windows.count('resource declined first=False second=False dialogs=2')==1
+assert windows.count('PASS resource decline never grants another open')==1
 assert windows.count('PASS concurrent tab close keeps the last page and retries rejected commands')==1
 assert windows.count('tab close attempts=1 firstHeld=True')==1
 for route in ('monitor','direct','dock','park','reveal','rapid','theme'):
@@ -164,6 +166,7 @@ if current['status']=='completed':
                            'PASS signal import','PASS native startup without Node or web',
                            'PASS responsive workspace through paused browser','PASS WhatsApp empty drawer',
                            'PASS concurrent tab close keeps the last page and retries rejected commands',
+                           'PASS resource decline never grants another open',
                            'PASS imports retain concurrent replies and terms without restoring removed rows'):
                 if anchor in line and '::notice' not in line and 'anchor' not in line:
                     marks.add(anchor)
