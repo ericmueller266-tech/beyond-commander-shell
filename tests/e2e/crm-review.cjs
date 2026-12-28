@@ -96,7 +96,8 @@ async function review(browser){
           await button(dialog,'关闭').click();
           await show();
           await act.click();
-          await dialog.waitFor({state:'detached'});
+          await row.waitFor({state:'detached'});
+          if(!merge)await button(dialog,'关闭').click();
           const after=await read();
           assert(!after[source]);
           if(merge)assert(after[current].records.some(r=>r.content==='new version'));
