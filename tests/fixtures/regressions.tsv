@@ -251,4 +251,6 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-P2	P2	长消息重复命中术语候选时只读取相邻字符，兼容扩展汉字及表情	tests/translate-core.test.cjs	repeated glossary candidates inspect bounded Unicode word boundaries
 769-U4	P2	切换会话时回车说明及快捷键编辑器跟随实际发送模式	tests/e2e/wa-language.cjs	chat changes refresh send mode help and shortcut editor
 769-U5	P2	录音复制被浏览器拒绝时明确提示失败并移除临时输入框	tests/e2e/listen-pane.cjs	denied recording copy reports failure
+769-U6	P2	原生弹窗标题、正文、菜单与编辑框抗锯齿，重建控件后仍可选字	tests/branddialog/Program.cs	native text quality after font change
+769-U7	P2	按显示比例缩放激活窗口，避免标题滚出视口、机器码与操作重叠	tests/launch/Program.cs	activation header scrolled away on normal desktop
 769-S7	P1	Signal 无缩略图文件弹窗必须核验已选文件，换件后重新确认，普通导入可用	tests/e2e/signal-desktop.cjs	Signal file-only dialog rechecks selection and permits an explicit retry

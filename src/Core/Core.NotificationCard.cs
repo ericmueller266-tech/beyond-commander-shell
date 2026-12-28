@@ -106,8 +106,7 @@ internal static partial class Core
         }
 
         protected int S(int px) => (int)Math.Round(px * DeviceDpi / 96d);
-        // Path smoothing does not apply to glyphs. Use one renderer to measure and paint mixed Chinese and Latin text.
-        protected const System.Drawing.Text.TextRenderingHint CardHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        protected const System.Drawing.Text.TextRenderingHint CardHint = BrandText.Hint;
         protected static StringFormat BodyFormat() => new(StringFormatFlags.LineLimit) { Trimming=StringTrimming.EllipsisCharacter };
         protected int DetailWidth(int width) => width - S(28);
         Rectangle CloseBox => new(ClientSize.Width - S(36), 0, S(36), S(36));

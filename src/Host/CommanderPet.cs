@@ -552,6 +552,7 @@ internal sealed class CommanderPet : Form
     void DrawPet(Graphics g)
     {
         g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         float scale=cockpit.DeviceDpi/96f;g.ScaleTransform(scale,scale);
         if(Now<speechUntil){
             // 一行放不下就换行（最多两行，再长用省略号），气泡跟着变高，贴着桌宠头顶
@@ -624,7 +625,6 @@ internal sealed class CommanderPet : Form
             using var edge=new Pen(Color.FromArgb(210,246,226,200),1.2f);g.DrawRoundedRectangleCompat(edge,pill,h/2);
             using var white=new SolidBrush(Color.White);
             using var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
-            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.DrawString(label,font,white,new RectangleF(x,y+.5f,w,h),center);
         }
     }

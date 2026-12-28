@@ -950,6 +950,54 @@ internal static partial class Core
         return result;
     }
 
+    static void CheckNativeTypography()
+    {
+        using (var activation = new ActivationForm("示例提示", "DEMO-1234-5678-0000") { ShowInTaskbar=false, Opacity=0 })
+        {
+            activation.Show();
+            Application.DoEvents();
+            var panel = activation.Controls.OfType<TableLayoutPanel>().Single();
+            var cards = panel.Controls.OfType<ActivationForm.CardPanel>().OrderBy(c => c.Top).ToArray();
+            var code = cards.First().Controls.OfType<Label>().Single();
+            var copy = cards.First().Controls.OfType<Button>().Single();
+            if (code.Bounds.IntersectsWith(copy.Bounds) || code.GetPreferredSize(new Size(code.Width,0)).Height > code.Height ||
+                code.Bottom > cards.First().Height || cards.First().Bottom > cards.Last().Top)
+                throw new Exception("activation text overlaps action or next card");
+            var area = Screen.FromControl(activation).WorkingArea;
+            if (area.Width >= activation.DeviceDpi * 6 && area.Height >= activation.DeviceDpi * 6 &&
+                (panel.VerticalScroll.Visible || panel.HorizontalScroll.Visible || panel.AutoScrollPosition != Point.Empty))
+                throw new Exception("activation header scrolled away on normal desktop");
+        }
+        // 无需访问机器码、创建 WebView 或查询实际托盘。只画未显示的控件。
+        using var owner = new Form();
+        using var mini = new GoogleTranslateWindow(owner);
+        if (!mini.Controls.OfType<Button>().Single(b => b.Text.Contains("正在打开")).UseCompatibleTextRendering)
+            throw new Exception("translation status text renderer");
+        using var activate = new ActivationForm.FlatBtn("确认 123", false) { Size = new Size(172, 54) };
+        using var badge = new SignalPanel.AccountTrayBadge(0, "12") { ClientSize = new Size(28, 18) };
+        foreach (var control in new Control[] { mini, activate, badge })
+        {
+            // 首次创建 HWND 可能按显示器 DPI 更新客户区，先等尺寸确定再分配位图。
+            _ = control.Handle;
+            using var shot = new Bitmap(control.Width, control.Height);
+            control.DrawToBitmap(shot, control.ClientRectangle);
+            var box = control == mini ? new Rectangle(mini.Padding.Top, 2, mini.Width / 3, mini.Padding.Top - 4)
+                : control == activate ? Rectangle.Inflate(activate.ClientRectangle, -24, -8) : badge.ClientRectangle;
+            if (!new Rectangle(Point.Empty, shot.Size).Contains(box))
+                throw new Exception($"text region moved during rendering: {control.GetType().Name} {shot.Size} {box}");
+            int midtones = 0;
+            for (int y = box.Top; y < box.Bottom; y++)
+                for (int x = box.Left; x < box.Right; x++)
+                {
+                    var c = shot.GetPixel(x, y);
+                    if (c.R > c.B + 12) throw new Exception("subpixel color fringe in " + control.GetType().Name);
+                    if (c.R is > 85 and < 190) midtones++;
+                }
+            if (midtones < 4) throw new Exception("missing smooth text in " + control.GetType().Name);
+        }
+        Console.WriteLine("PASS Google title, activation button and Signal tray text");
+    }
+
     sealed partial class WarnCard
     {
         static void CheckTextRendering()
@@ -1472,6 +1520,8 @@ internal static partial class Core
             catch (OperationCanceledException) { return 0; }
         }
         if(args is ["--notice-tiers"]){
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            CheckNativeTypography();
             WarnCard.CheckRouting();
             var leak = TR_KIND["leak"].text("WhatsApp");
             if(!leak.Contains("WhatsApp") || !leak.Contains("撤回") || leak.Contains("放中文"))
