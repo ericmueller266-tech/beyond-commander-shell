@@ -368,12 +368,19 @@ jobs:
           persist-credentials: false
           ref: 13767995f1a9b1014e68a8ae7278143052b73b11
           path: payload
-          sparse-checkout: Signal-web
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Signal-web/signalwebapp-main.zip
+            /Signal-web/SignalPanel.ps1
       - name: Compare prepared Node storage with native storage
         if: contains(github.event.head_commit.message, '[snapshots-779]')
         shell: pwsh
         run: |
           if ((git -C payload rev-parse HEAD) -ne '13767995f1a9b1014e68a8ae7278143052b73b11') {throw 'payload'}
+          $source = Get-Content -Raw -LiteralPath payload/Signal-web/SignalPanel.ps1 -Encoding UTF8
+          $function = [regex]::Match($source,'(?ms)^    function New-Account\(.*?^    }').Value
+          if (!$function) {throw 'missing creation entry'}
+          foreach ($line in ($function -split '\r?\n')) { Write-Host "::notice title=Account source::account $line" }
           $test = Join-Path $env:RUNNER_TEMP 'storage'
           Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $test
           $patch = Resolve-Path 'installer/signal-durable-writes.patch'
