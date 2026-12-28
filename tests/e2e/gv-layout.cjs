@@ -276,13 +276,32 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  assert.equal(await page.locator('[data-attachment-id="pending"]').count(),1);
  assert.equal(await page.evaluate(()=>sent.length),6,'an additional loading tile revokes media approval');
  await page.locator('[data-attachment-id="pending"]').evaluate(n=>n.remove());
+ // An upload tile stays visible while the site hides its image behind a spinner.
+ await warning.waitFor({state:'hidden',timeout:7500});
+ hooks.verifyDraft=async ({stage})=>{
+   assert.equal(stage,'media');
+   await page.locator('gv-attachment-preview').evaluate(n=>n.insertAdjacentHTML('afterend',
+     '<gv-attachment-preview data-attachment-id="spinner" style="display:inline-block;width:48px;height:48px"><img hidden></gv-attachment-preview>'));
+   return 'ok';
+ };
+ await mms.click();
+ await Promise.race([warning.waitFor({timeout:3500}),page.waitForFunction(()=>sent.length>6,null,{timeout:3500})]);
+ delete hooks.verifyDraft;
+ assert.equal(await page.evaluate(()=>sent.length),6,'a spinner with a hidden image cannot join an approved MMS');
+ await page.locator('[data-attachment-id="spinner"]').evaluate(n=>n.remove());
  const thumb=page.locator('gv-attachment-preview img');
  const src=await thumb.getAttribute('src');
  await thumb.evaluate(async n=>{n.src='data:image/png,bad';await n.decode().catch(()=>{});});
  await mms.click();
  await page.getByText('图片尚未加载完成，请核对附件后重试',{exact:true}).waitFor({timeout:3500});
  assert.equal(await page.evaluate(()=>sent.length),6);
- await thumb.evaluate(async(n,src)=>{n.src=src;await n.decode();},src);
+ await thumb.evaluate(async(n,src)=>{
+   n.src=src;
+   await n.decode();
+   const wrapper=document.createElement('gv-message-attachment');
+   n.replaceWith(wrapper);
+   wrapper.append(n);
+ },src);
  // Let the site request native focus. Record the real key target after any
  // synchronous handoff instead of clicking the overlay to manufacture focus.
  await editor.evaluate(el=>{

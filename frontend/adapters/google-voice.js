@@ -8,16 +8,20 @@ function googleVoice() {
   const preview='gv-attachment-preview,gv-message-attachment,[class*=attachment-preview i],[class*=media-preview i],[class*=thumbnail i]';
   function thumbnails(area) {
     if (!area) return [];
-    return [...area.querySelectorAll('img,'+preview+',[style*="background-image"]')].filter(n=>{
+    const tiles=new Set();
+    const images=[...area.querySelectorAll('img,'+preview+',[style*="background-image"]')].filter(n=>{
       if(n.closest('gv-message-list,gv-avatar,gv-message-actions,[data-tr-owned],[data-emoji],.emoji,[hidden]'))return false;
       const wrapped=n.closest(preview);
       if(!wrapped && n.closest('button,[role=button]'))return false;
       if(!n.getClientRects().length || getComputedStyle(n).visibility!=='visible')return false;
-      // A newly selected tile can have dimensions before its image has a URL.
       if(n.matches('img'))return !!(wrapped || n.currentSrc || n.getAttribute('src'));
-      return !!wrapped && (getComputedStyle(n).backgroundImage.startsWith('url(') ||
-        n.matches('gv-attachment-preview,gv-message-attachment') && !n.querySelector('img,[style*="background-image"]'));
+      if(n.matches('gv-attachment-preview,gv-message-attachment'))tiles.add(n);
+      return !!wrapped && getComputedStyle(n).backgroundImage.startsWith('url(');
     });
+    // Only a visible preview accounts for a tile. A hidden img behind a spinner
+    // must not make a new upload disappear from the approved attachment list.
+    for(const tile of tiles)if(images.some(image=>tile.contains(image)))tiles.delete(tile);
+    return tiles.size ? images.concat([...tiles]) : images;
   }
   const loaded=n=>n.matches('img') ? n.complete && n.naturalWidth>0 :
     getComputedStyle(n).backgroundImage.startsWith('url(');

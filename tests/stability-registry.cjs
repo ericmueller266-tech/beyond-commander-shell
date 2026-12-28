@@ -32,12 +32,12 @@ test('historical regression references still resolve; P0 entries name an actual 
     ...ids('761-S',8),...ids('761-D',13,2),...ids('761-W',7),...ids('761-T',4),
     ...'edit async C1 WT1 WT2 ST1 CI1 U1 I1 M01 B1 B2 F1 BT1'.split(' ').map(k=>'761-'+k),
     ...ids('R',12,2),...ids('UX',23,2),
-    ...'G1 G2 D1 F1 D2 M1 L1 S1 Q1 Q2 W1'.split(' ').map(k=>'769-'+k)
+    ...'G1 G2 G3 D1 F1 D2 M1 L1 S1 Q1 Q2 W1'.split(' ').map(k=>'769-'+k)
   ]) assert(cases.has(id),id+' missing');
   for(const id of [
     '746-23','746-24','746-25','746-33','746-35','749-R1','749-R2',...ids('749-C',3),
     ...ids('755-D',3),...ids('761-S',4),'761-S7','761-S8',...ids('761-D',7,2),'761-D12',
-    '761-B1','761-B2','R01','R02','R08','R09','R10','769-G1','769-G2','769-D1','769-S1'
+    '761-B1','761-B2','R01','R02','R08','R09','R10','769-G1','769-G2','769-G3','769-D1','769-S1'
   ]) assert.equal(cases.get(id),'P0',id);
 });
 
