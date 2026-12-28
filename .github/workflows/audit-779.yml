@@ -177,3 +177,27 @@ jobs:
           node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Check observations, partial removals, moves and remounts
         run: node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
+  nightly:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
+    uses: ./.github/workflows/stability.yml
+    with:
+      level: nightly
+      audit_stage: nightly
+  weekly:
+    needs: nightly
+    uses: ./.github/workflows/stability.yml
+    with:
+      level: weekly
+      audit_stage: weekly
+  ab:
+    needs: weekly
+    uses: ./.github/workflows/stability.yml
+    with:
+      level: load
+      audit_stage: ab
+  ba:
+    needs: ab
+    uses: ./.github/workflows/stability.yml
+    with:
+      level: load
+      audit_stage: ba

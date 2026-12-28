@@ -13,6 +13,17 @@ async function run(browser,seed,count,rounds){
    try{
      const {processInfo}=await cdp.send('SystemInfo.getProcessInfo');
      const result={processes:processInfo.length,cpuMs:Math.round(processInfo.reduce((sum,p)=>sum+p.cpuTime,0)*1000)};
+     if(process.platform==='linux'){
+       // Sum process RSS at the sampling point. Shared pages may be counted
+       // more than once. Omit the sum if a child has already exited.
+       const rows=processInfo.map(({id})=>{
+         try{
+           const status=require('node:fs').readFileSync('/proc/'+Number(id)+'/status','utf8');
+           return Number(/^VmRSS:\s+(\d+) kB$/m.exec(status)?.[1]);
+         }catch{return NaN;}
+       });
+       if(rows.every(Number.isFinite))result.rssMiB=Math.round(rows.reduce((a,b)=>a+b,0)/1024);
+     }
      if(process.platform==='win32'){
        const ids=processInfo.map(p=>Number(p.id));
        const script='Get-Process -Id '+ids.join(',')+' -ErrorAction Stop | Select-Object WorkingSet64,HandleCount | ConvertTo-Json -Compress';
@@ -72,8 +83,16 @@ async function run(browser,seed,count,rounds){
  const ready=performance.now(), timings=[];
  for(const t of tabs)await t.page.evaluate(()=>{
    const n=document.querySelector('#conversation-message-list');
-   let i=0;
-   function move(){if(window.loadFinished)return;n.scrollTop=(i*17)%16000;if(++i<900)requestAnimationFrame(move)}
+   let i=0,last;
+   // Measure frame spacing during synthetic scrolling, separately from input latency.
+   window.scrollFrames=[];
+   function move(now){
+     if(window.loadFinished)return;
+     if(last!=null)window.scrollFrames.push(now-last);
+     last=now;
+     n.scrollTop=(i*17)%16000;
+     if(++i<900)requestAnimationFrame(move);
+   }
    requestAnimationFrame(move);
  });
  if(seed!==null)return stress(tabs,errors,seed);
@@ -154,7 +173,7 @@ async function run(browser,seed,count,rounds){
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
        window.loadFinished=true;
-       return {longTasks,sendMs};
+       return {longTasks,sendMs,scrollFrames};
      })};
    }));
    const resources=await resourceSample();
@@ -168,10 +187,23 @@ async function run(browser,seed,count,rounds){
      }));
      retained+=batch.reduce((a,b)=>a+b,0);
    }
-   const p95=values=>+values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1].toFixed(2);
+   function distribution(values){
+     assert(values.length && values.every(n=>Number.isFinite(n) && n>=0));
+     const sorted=values.slice().sort((a,b)=>a-b),n=sorted.length;
+     const round=x=>+x.toFixed(2);
+     return {n,mean:round(sorted.reduce((a,b)=>a+b,0)/n),
+       median:round((sorted[(n-1)>>1]+sorted[n>>1])/2),
+       p95:round(sorted[Math.ceil(n*.95)-1]),max:round(sorted[n-1]),
+       over500:sorted.filter(value=>value>500).length};
+   }
+   const sends=samples.map(s=>s.sendMs);
+   const latency={fill:distribution(timings),send:distribution(sends),switch:distribution(switches)};
+   const frames=samples.flatMap(s=>s.scrollFrames);
+   if(frames.length)latency.scrollFrame=distribution(frames);
+   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,send:sends,switch:switches}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
-     fillP95Ms:p95(timings),sendP95Ms:p95(samples.map(s=>s.sendMs)),
+     latency,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
      switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
      fillMs:Math.round(timings.reduce((a,b)=>a+b,0)/timings.length),maxFillMs:Math.round(Math.max(...timings)),
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
