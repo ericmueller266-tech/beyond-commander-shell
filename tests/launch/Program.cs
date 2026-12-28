@@ -457,16 +457,38 @@ internal static partial class Core
         Cdp c=null;
         var switching=new List<string>();
         JsonNode earlyRegistration=null;
+        bool rejectLock=false,changeScope=false;
+        int covered=0;
         c=new Cdp(raw=>{
             var msg=JsonNode.Parse(raw);
             var method=J.S(msg,"method");
+            if(method=="Page.getFrameTree"){
+                c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{frameTree=new{frame=new{id="top",url="https://web.whatsapp.com/"}}}}));
+                return;
+            }
+            if(method=="Page.createIsolatedWorld"){
+                if(J.S(msg["params"],"worldName")!=WORLD || J.S(msg["params"],"frameId")!="top")
+                    throw new Exception("wrong fallback world");
+                if(changeScope)config.extra["greenMode"]=true;
+                c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{executionContextId=87}}));
+                return;
+            }
             if(method.StartsWith("Page.")||method=="Fetch.enable"){
                 switching.Add(method);
                 if(method=="Page.addScriptToEvaluateOnNewDocument")earlyRegistration=msg["params"];
+                if(rejectLock && method=="Page.addScriptToEvaluateOnNewDocument"){
+                    c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{}}));
+                    return;
+                }
                 c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{identifier=Guid.NewGuid().ToString()}}));
                 return;
             }
             var expr=J.S(msg["params"],"expression");
+            if(expr==inputLockSource.Value && J.N0(msg["params"],"contextId")==87){
+                covered++;
+                c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{result=new{type="undefined"}}}));
+                return;
+            }
             object value=expr switch {
                 "typeof __btPump"=>"function",
                 GUARD_PING_JS=>runs>0,
@@ -508,7 +530,7 @@ internal static partial class Core
                 config.ordinaryChrome.Clear();
                 await registerInputLock(c,sid,key);
                 await registerInputLock(c,sid,key);
-                if(!switching.SequenceEqual(new[]{"Page.enable","Page.addScriptToEvaluateOnNewDocument"}) ||
+                if(covered!=2 || !switching.SequenceEqual(new[]{"Page.enable","Page.addScriptToEvaluateOnNewDocument"}) ||
                     J.S(earlyRegistration,"worldName")!=WORLD ||
                     !J.IsTrue(earlyRegistration["runImmediately"]) ||
                     !J.S(earlyRegistration,"source").Contains("__btEarlySendLock"))
@@ -516,6 +538,19 @@ internal static partial class Core
                 await removeInputLock(c,sid,false);
                 if(switching.Count!=3 || switching.Last()!="Page.removeScriptToEvaluateOnNewDocument")
                     throw new Exception("startup lock recovery must not reload the document");
+                rejectLock=true;
+                await registerInputLock(c,sid,key);
+                if(covered!=3)throw new Exception("rejected registration left the live document unlocked");
+                rejectLock=false;
+                await registerInputLock(c,sid,key);
+                if(covered!=4 || switching.Count(m=>m=="Page.addScriptToEvaluateOnNewDocument")!=3)
+                    throw new Exception("failed lock registration not retried");
+                changeScope=true;
+                await registerInputLock(c,sid,key);
+                if(covered!=4)throw new Exception("late input lock crossed a green-mode change");
+                await removeInputLock(c,sid,true);
+                if(switching.Last()!="Page.reload")throw new Exception("live lock not cleared on green mode");
+                Console.WriteLine("PASS current document lock, registration retry and green-mode handoff");
                 switching.Clear();
                 config.extra["greenMode"]=true;
                 await registerInputLock(c,sid,key);
@@ -954,10 +989,33 @@ internal static partial class Core
     {
         using var font = BrandTheme.UiFont(10);
         using var format = new StringFormat(StringFormatFlags.LineLimit) {Trimming=StringTrimming.EllipsisCharacter};
-        using var stream = typeof(NotificationText).Assembly.GetManifestResourceStream("Beyond.Pictographs");
-        using var archive = new System.IO.Compression.ZipArchive(stream);
-        if (archive.Entries.Count != 3963 || archive.Entries.Any(entry=>entry.Length==0))
+        var fontBytes = NotificationText.Icons.Font.GetAwaiter().GetResult();
+        var index = NotificationText.Icons.Index;
+        if (fontBytes == null || index.Count != 3963 || index.Values.Any(g=>g.Length<8 || g.Offset<0 ||
+                g.Offset>fontBytes.Length-g.Length || !fontBytes.AsSpan(g.Offset,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})))
             throw new Exception("incomplete Unicode 18 notification assets");
+        if (NotificationText.Icons.ReadFont(Path.Combine(AppContext.BaseDirectory,"absent-bridge.zip")) != null)
+            throw new Exception("missing bridge must keep system rendering");
+        // A same-size replacement must not be decoded with stale glyph offsets.
+        string altered = Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
+        try {
+            using (var archive=ZipFile.Open(altered,ZipArchiveMode.Create))
+            using (var data=archive.CreateEntry("signalwebapp-main/public/fonts/NotoColorEmoji.ttf").Open()) {
+                data.WriteByte((byte)(fontBytes[0]^1));
+                data.Write(fontBytes,1,fontBytes.Length-1);
+            }
+            if (NotificationText.Icons.ReadFont(altered)!=null)
+                throw new Exception("unverified replacement font passed verification");
+        } finally { File.Delete(altered); }
+        foreach (string key in index.Keys) {
+            // The index strips VS16. Symbols such as © or ↗ must remain ordinary text without it.
+            string sample = key.Length == 1 ? key + "\uFE0F" : key;
+            using var label = new NotificationText(sample);
+            if (label.Layout != "〇" || label.Original != sample)
+                throw new Exception("unrecognized notification emoji " + key);
+        }
+        using var plainSymbols = new NotificationText("© ↗");
+        if (plainSymbols.Layout != plainSymbols.Original) throw new Exception("plain text symbols became emoji");
         var seen = new HashSet<string>();
         foreach (string glyph in new[]{"🥹","😁","😄","🫠","👩‍💻","🇩🇪","👍🏽","1️⃣","❤️","❤‍🔥","👨‍👩‍👧‍👦"})
         {

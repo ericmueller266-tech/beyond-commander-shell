@@ -122,10 +122,28 @@ async function checkReload(browser){
     return {status:ok?200:429,url:d.url,headers:{'content-type':'application/json','retry-after':calls.length===1?'60':'45'},
       body:Buffer.from(JSON.stringify(ok?{choices:[{message:{content:'Hello'}}]}:{error:{code:'rate_limit_exceeded',message:'private-fixture'}})).toString('base64')};
  };
+ // Hold the preview response until the shortcut joins it. On a busy worker
+ // the preview could otherwise consume the first 429 before the shortcut.
+ const answer=hooks.fetch;
+ let respond;
+ const pending429=new Promise(resolve=>{respond=resolve;});
+ hooks.fetch=async d=>{
+   const result=answer(d);
+   if(new URL(d.url).hostname!=='127.0.0.1')await pending429;
+   return result;
+ };
  await page.reload();
  await sel.waitFor({state:'attached'});
- const send=async text=>{await editor.fill(text);await page.waitForTimeout(350);await editor.press('Alt+t');};
- await send('你好');
+ const ready=()=>page.locator('#ct-toast').filter({hasText:/已翻译|已替换|请核对输入框/}).waitFor();
+ const send=async text=>{
+   await editor.fill(text);
+   await editor.press('Alt+t');
+   // The DOM can already show the translation while the final draft check still owns the editor.
+   await ready();
+ };
+ await editor.fill('你好');
+ await page.locator('.bt-preview[data-state=wait]:not([hidden])').waitFor({state:'attached'});
+ try { await editor.press('Alt+t'); } finally { respond();hooks.fetch=answer; }
  // 手动操作的错误必须显示在提示条中，隐藏的自动预览可能同时保留相同的限流信息。
  const failure=page.locator('#ct-toast');
  await failure.filter({hasText:/翻译失败，原文保留.*OpenAI HTTP 429.*请求过于频繁，60 秒后再试/}).waitFor();
@@ -161,8 +179,6 @@ async function checkReload(browser){
  await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
  assert.deepEqual(calls,['Bearer fake-old','Bearer fake-old','Bearer fake-new','Bearer fake-new']);
  console.log('PASS stale Signal library cannot replace active homepage credential on focus');
- const ready=()=>page.locator('#ct-toast').filter({hasText:/已翻译|已替换|请核对输入框/}).waitFor();
- await ready();
  const preview=page.locator('.bt-preview[data-state=ok]:not([hidden])');
  await editor.fill('编辑时预览');
  await preview.waitFor({state:'attached'});

@@ -31,7 +31,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="frontend/adapters/registry.json" LogicalName="Beyond.ChatAdapters" />
-    <EmbeddedResource Include="frontend/fonts/notification-emoji.zip" LogicalName="Beyond.Pictographs" />
+    <EmbeddedResource Include="frontend/fonts/notification-emoji.idx" LogicalName="Beyond.Pictographs" />
     <!-- 安装程序是单独的项目；payload / stage / out 是编译流程里临时放文件的地方 -->
     <Compile Remove="src/NativeGuard/**" />
     <None Remove="src/NativeGuard/**" />

@@ -1422,7 +1422,6 @@ async function startupRoutes(browser){
     const source=require('node:fs').readFileSync(path.resolve(process.argv[2],'../contentscript/wbx-input-lock.js'),'utf8');
     const session=await page.context().newCDPSession(page);
     await session.send('Page.enable');
-    await session.send('Page.addScriptToEvaluateOnNewDocument',{source,worldName:'bt_patch',runImmediately:true});
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>{
@@ -1435,6 +1434,34 @@ async function startupRoutes(browser){
       return r.fulfill({contentType:'text/html',body:body+
         '<div role="dialog"><form id="choice"><footer><button type="submit">确认</button></footer></form></div><input id="find" type="search">'});
     });
+    // A client that ignores runImmediately registers for future navigation
+    // but needs the isolated-world fallback for the already open document.
+    await page.goto('https://web.whatsapp.com/');
+    const {identifier}=await session.send('Page.addScriptToEvaluateOnNewDocument',{source,worldName:'bt_patch'});
+    const {frameTree}=await session.send('Page.getFrameTree');
+    const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+    const evaluate=async expression=>{
+      const result=await session.send('Runtime.evaluate',{expression,contextId:executionContextId,returnByValue:true});
+      assert(!result.exceptionDetails,result.exceptionDetails?.exception?.description);
+      return result.result.value;
+    };
+    assert.equal(await evaluate('typeof globalThis.__btEarlySendLock'),'undefined');
+    await evaluate(source);
+    await evaluate(source);
+    assert.equal(await evaluate('globalThis.__btEarlySendLock'),true);
+    assert.equal(await page.evaluate(()=>typeof globalThis.__btEarlySendLock),'undefined');
+    await page.locator('#entry').focus();
+    await page.keyboard.insertText('中文测试');
+    assert.equal(await page.locator('#entry').textContent(),'');
+    await page.locator('#entry').evaluate(el=>el.textContent='🥹');
+    await page.keyboard.press('Enter');
+    await page.locator('#go').click();
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
+    await page.locator('#find').fill('联系人');
+    assert.equal(await page.locator('#find').inputValue(),'联系人');
+    await session.send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+    await session.send('Page.addScriptToEvaluateOnNewDocument',{source,worldName:'bt_patch',runImmediately:true});
+    console.log('PASS existing chat locked after ignored runImmediately, native emoji cannot submit');
     for(const site of [...sites,'web.telegram.org/a/','web.telegram.org/k/']){
       await page.goto('https://'+site);
       await page.evaluate(()=>{

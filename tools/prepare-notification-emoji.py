@@ -3,11 +3,12 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import sys
-from zipfile import ZipFile, ZipInfo
+from zipfile import ZipFile
+import struct
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+
 import uharfbuzz as hb
 
 OUT = Path(__file__).resolve().parents[1] / 'frontend' / 'fonts'
@@ -66,29 +67,31 @@ def notifications(source, catalog):
         glyphs[text.replace('\ufe0f', '')] = font.getGlyphName(shapes[0])
     if len(glyphs) != 3963:
         raise ValueError('Unexpected Emoji 18 catalog size')
-    # The temporary cmap lets FreeType draw the already shaped sequence even
-    # when the local Python distribution has no complex-text layout support.
-    for table in font['cmap'].tables:
-        if table.format == 12:
-            table.cmap.update({0xF0000 + i: name for i, name in enumerate(glyphs.values())})
-    buffer = BytesIO()
-    font.save(buffer)
-    face = ImageFont.truetype(BytesIO(buffer.getvalue()), 32, layout_engine=ImageFont.Layout.BASIC)
-    with ZipFile(OUT / 'notification-emoji.zip', 'w') as archive:
-        archive.comment = NOTICE.encode()
-        for i, text in enumerate(glyphs):
-            image = Image.new('RGBA', (52, 52))
-            ImageDraw.Draw(image).text((26, 27), chr(0xF0000 + i), font=face, anchor='mm', embedded_color=True)
-            bounds = image.getbbox()
-            if not bounds or min(bounds[:2]) <= 0 or max(bounds[2:]) >= 52:
-                raise ValueError('Empty or clipped glyph: ' + text.encode().hex())
-            output = BytesIO()
-            image.save(output, format='PNG')
-            archive.writestr(ZipInfo(text.encode().hex().upper() + '.png'), output.getvalue())
+    # CBDT format 17 stores a PNG after five metric bytes and its size.
+    # Store offsets only. Any replacement font must be re-indexed explicitly.
+    start = font.reader.tables['CBDT'].offset
+    locations = {name: pair for table in font['CBLC'].strikes[0].indexSubTables
+                 if table.imageFormat == 17 for name, pair in zip(table.names, table.locations)}
+    index = BytesIO()
+    index.write(sha256(source).digest())
+    index.write(struct.pack('<IH', len(source), len(glyphs)))
+    for key, name in glyphs.items():
+        first, end = locations[name]
+        offset = start + first + 9
+        length = start + end - offset
+        label = key.encode()
+        if (source[offset:offset+8] != b'\x89PNG\r\n\x1a\n' or len(label) >= 128 or
+                length != int.from_bytes(source[offset-4:offset], 'big') or not 0 < length < 65536):
+            raise ValueError('Unexpected color bitmap: ' + name)
+        # All keys fit the one-byte form of BinaryReader.ReadString.
+        index.write(bytes([len(label)]) + label + struct.pack('<IH', offset, length))
+    (OUT / 'notification-emoji.idx').write_bytes(index.getvalue())
 
 
 if __name__ == '__main__':
     data = read(sys.argv[1], '444981badd85c15a42560be31a6d03df5006b012bc3c5756f60dd590a6f49ae1')
     lines = read(sys.argv[2], '8f3735cda1f92a779d78af67cf86066bb1f07143dc22f2ac29394d9bc57ab21a')
-    notifications(data, lines.decode('utf8'))
+    with ZipFile(sys.argv[3]) as package:
+        font = package.read('signalwebapp-main/public/fonts/NotoColorEmoji.ttf')
+    notifications(font, lines.decode('utf8'))
     browser(data)

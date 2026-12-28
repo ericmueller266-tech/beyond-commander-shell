@@ -12,7 +12,8 @@
     <Compile Include="../../src/Core/Core.UnreadSample.cs" />
     <Compile Include="../../src/Core/Core.NotificationCard.cs" />
     <Compile Include="../../src/Core/NotificationText.cs" />
-    <EmbeddedResource Include="../../frontend/fonts/notification-emoji.zip" LogicalName="Beyond.Pictographs" />
+    <EmbeddedResource Include="../../frontend/fonts/notification-emoji.idx" LogicalName="Beyond.Pictographs" />
+    <None Include="../../payload/Signal-web/signalwebapp-main.zip" Link="Signal-web/signalwebapp-main.zip" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../payload/Signal-web/signalwebapp-main.zip')" />
     <Compile Include="../../src/Host/BrandDialog.cs" />
   </ItemGroup>
 </Project>

@@ -28,7 +28,15 @@ function ensureComposerPictographs(value,layout){
     if(pictographsRequested || !/[\ud83c-\ud83e]/.test(value))return;
     pictographsRequested=true;
     try{
-        const bytes=Uint8Array.from(atob(composerPictographs()),c=>c.charCodeAt(0));
+        // Avoid allocating an intermediate array of individual characters on the first emoji.
+        const encoded=composerPictographs();
+        let bytes;
+        if(typeof Uint8Array.fromBase64==='function')bytes=Uint8Array.fromBase64(encoded);
+        else{
+            const raw=atob(encoded);
+            bytes=new Uint8Array(raw.length);
+            for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+        }
         const face=new FontFace('Commander Pictographs',bytes);
         face.load().then(()=>{document.fonts.add(face);layout();}).catch(()=>{});
     }catch{ /* A font error must never disable the safe composer. */ }

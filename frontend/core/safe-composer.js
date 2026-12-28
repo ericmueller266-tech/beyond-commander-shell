@@ -414,12 +414,16 @@ function createSafeComposer(parent) {
         bg ||= style.colorScheme==='dark'?'rgb(36, 38, 38)':'rgb(255, 255, 255)';
         const [r0,g,b0]=bg.match(/\d+/g).map(Number);
         const dark=(r0*299+g*587+b0*114)<145000;
-        host.style.setProperty('--composer-bg',bg);
-        host.style.setProperty('--composer-fg',dark?'#f7f8f8':'#111b21');
-        host.style.setProperty('--composer-font',style.fontFamily);
+        // Reassigning an unchanged custom property still notifies page observers.
+        const theme=(name,value)=>{
+            if(host.style.getPropertyValue(name)!==value)host.style.setProperty(name,value);
+        };
+        theme('--composer-bg',bg);
+        theme('--composer-fg',dark?'#f7f8f8':'#111b21');
+        theme('--composer-font',style.fontFamily);
         ensureComposerPictographs(field.value,layout);
-        host.style.setProperty('--accent',dark?'#5bc993':'#087456');
-        host.style.setProperty('--warning',dark?'#ffb4a8':'#ae2920');
+        theme('--accent',dark?'#5bc993':'#087456');
+        theme('--warning',dark?'#ffb4a8':'#ae2920');
         host.hidden=false;
         const following=flight?.caption && flight.canType;
         field.placeholder=following?'输入下一条消息':parts.editing?'编辑消息':parts.caption?'添加配文':'输入消息';
