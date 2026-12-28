@@ -66,6 +66,52 @@ test('every manifest content script is in the right bundle', () => {
   assert.ok(!/beyond-patch|sourceURL|\[bt\]/.test(main.replace(src('contentscript/wbx-main-send-guard.js'), '').replace(src('contentscript/bt-contact-key.js'), '')));
 });
 
+test('Signal scope is stable across simultaneous first opens and failed storage writes', async () => {
+  const script = fs.readFileSync(path.join(tmp, 'background/worker.js'), 'utf8');
+  const profile = 'bt:chrome:profile-id';
+  let fail=false, saved, writes = 0, ids = 0;
+  const local = {
+    async get(key) { return key === profile ? { [key]: saved } : {}; },
+    async set(items) {
+      writes++;
+      if (fail) throw Error('disk busy');
+      saved = items[profile];
+    }
+  };
+  function openWorker(host) {
+    const messages = [], event = { addListener() {} };
+    const chrome = {
+      runtime: { id:'extension', getManifest:()=>({content_scripts:[]}), onConnect:event,
+        onMessage:{addListener:fn=>messages.push(fn)} },
+      storage:{local}, tabs:{query:async()=>[],onActivated:event,onRemoved:event,onUpdated:event}
+    };
+    vm.runInNewContext(script, {chrome, URL, __btRuntime:host && {host}, crypto:{randomUUID:()=> 'id-'+(++ids)},
+      BTStorage:{create:()=>({})}, importScripts(){}, handleDrawerRequest(){}, setInterval(){}});
+    return id => new Promise((resolve,reject) => {
+      const req = {channel:'__bt_signal_scope_v49',action:'scope'};
+      const sender = {id:'extension',frameId:0,tab:{id},url:'http://127.0.0.1:7790/'};
+      if (!messages.some(fn=>fn(req,sender,resolve))) reject(Error('missing Signal scope handler'));
+    });
+  }
+  const scope = openWorker();
+  const first = await Promise.all([scope(1),scope(2)]);
+  assert.ok(first.every(r=>r.ok && r.workspace.profileId===saved), 'new tabs must share a durable identity');
+  saved = undefined;
+  fail=true;
+  const retry = openWorker();
+  const failed = await Promise.all([retry(1),retry(2)]);
+  assert.ok(failed.every(r=>!r.ok), 'a failed write must not publish a second profile');
+  fail=false;
+  const ready = await Promise.all([retry(1),retry(2),retry(3)]);
+  assert.equal(writes,3);
+  assert.ok(ready.every(r=>r.ok && r.workspace.scope==='bt49:'+saved+':'));
+  assert.equal((await openWorker()(4)).workspace.profileId, saved);
+  const host = async op => { assert.equal(op,'workspaceProfile'); return 'shared-profile'; };
+  const injected = await Promise.all([openWorker(host)(5),openWorker(host)(6)]);
+  assert.ok(injected.every(r=>r.ok && r.workspace.scope==='bt49:shared-profile:'));
+  assert.equal(writes,3);
+});
+
 test('background modules run with the proxied fetch', () => {
   for (const f of ['background/worker.js', 'background/drawer-service.js', 'background/bt-store.js', 'background/bt-remote-host.js'])
     assert.ok(iso.includes('//# sourceURL=beyond-patch/' + f), f);

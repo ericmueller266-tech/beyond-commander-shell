@@ -2,15 +2,25 @@
    原 Wavebox 后台里属于 Beyond 的部分原样搬过来；Wavebox 专有接口在这里补上等价实现。 */
 (() => {
   const PROFILE_KEY = 'bt:chrome:profile-id';
-  let cached = null;
+  // 注入页各有独立的后台，标识由共享宿主分配。兼容扩展的所有标签共用一个 worker。
+  let pending;
+  async function loadProfile() {
+    const host = globalThis.__btRuntime?.host;
+    let id;
+    if (host) id = await host('workspaceProfile', {});
+    else {
+      id = (await chrome.storage.local.get(PROFILE_KEY))[PROFILE_KEY];
+      if (id == null || id === '') {
+        id = crypto.randomUUID();
+        await chrome.storage.local.set({ [PROFILE_KEY]: id });
+      }
+    }
+    if (typeof id !== 'string' || !id) throw Error('无法确认分身标识，请重试');
+    return { id, isOmitted: false };
+  }
   if (!chrome.waveboxProfilesPrivate) chrome.waveboxProfilesPrivate = {
-    async getCurrentProfile() {
-      if (cached) return cached;
-      const got = await chrome.storage.local.get(PROFILE_KEY);
-      let id = got[PROFILE_KEY];
-      if (typeof id !== 'string' || !id) { id = crypto.randomUUID(); await chrome.storage.local.set({ [PROFILE_KEY]: id }); }
-      cached = { id, isOmitted: false };
-      return cached;
+    getCurrentProfile() {
+      return pending ??= loadProfile().finally(() => { pending = null; });
     }
   };
   if (!chrome.waveboxPrivate) chrome.waveboxPrivate = {

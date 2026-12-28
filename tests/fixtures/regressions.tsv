@@ -235,3 +235,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-H2	P1	退出时不接管用户重新打开的同名客户端	tests/launch/BrowserProfiles.cs	只结束本次启动的客户端，不接管同名进程
 769-G4	P1	绿色模式保存失败时，随后打开的网页仍沿用上次成功保存的发送保护设置	tests/launch/Program.cs	green mode persistence failure retained protection and retry succeeded
 769-S3	P1	Signal 更新等待期间保留手动启动的默认客户端	tests/signal-panel-store/BackgroundTests.cs	update: manual launch during installer wait stays open
+769-S4	P1	同一分身首次并发打开 Signal 只分配一个绑定标识	tests/patch-inject.cjs	Signal scope is stable across simultaneous first opens

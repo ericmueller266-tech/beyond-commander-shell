@@ -938,6 +938,18 @@ internal static partial class Core
                     if(page.ctx!=ctx||!page.chat||page.green||string.IsNullOrEmpty(key))throw new Exception("聊天窗口未就绪");
                     v=ExchangeReplies("patch:"+key+"\n"+page.origin,d);
                     break;
+                case "workspaceProfile":
+                    {
+                        bool Current() => page.ctx == ctx && !page.cdp.Closed && envKeyFor(page.cdp) == key && !quitting;
+                        if (!Current()) throw new Exception("页面已切换，请重新操作。");
+                        var envStore = store(key);
+                        var profile = envStore.GetOrCreateProfile();
+                        if (!await envStore.ConfirmSaved() || !Current() ||
+                            J.S(envStore.Get(false, [PatchStore.ProfileKey]), PatchStore.ProfileKey) != profile)
+                            throw new Exception("无法确认分身标识，请重试。");
+                        v = JsonValue.Create(profile);
+                        break;
+                    }
                 case "storage.get":
                     {
                         var envStore = store(key);
