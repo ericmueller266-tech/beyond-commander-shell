@@ -332,6 +332,15 @@ function createSafeComposer(parent) {
         if(document.hidden){pickerReturn=null;pauseTyping();stop();generation++;finishComposition?.();preview='';notice='';}
         layout();
     });
+    // A menu or a second keystroke can arrive before the scheduled paint.
+    // Sync the action in the input event without reading native layout twice.
+    let nativeActions=true;
+    function refreshSend(){
+        const reviewMode=original!==null;
+        const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
+        send.title=send.ariaLabel=action;
+        send.hidden=nativeActions || (busy ? !flight || flight.dispatching : !field.value.trim());
+    }
     function draw(){
         releaseFocusLocks();
         focusClaimed=false;
@@ -427,10 +436,9 @@ function createSafeComposer(parent) {
         const label=reviewMode?'核对 · '+lang:'';
         ui.shield.ariaLabel=label || '安全输入';
         ui.shield.title=reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
-        const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
-        send.title=send.ariaLabel=action;
         const ownToolbar=parts.caption || parts.editing;
-        send.hidden=!!ownToolbar || (busy ? !flight || flight.dispatching : !field.value.trim());
+        nativeActions=!!ownToolbar;
+        refreshSend();
         send.disabled=field.readOnly=!!editSession?.complete || !!flight && !flight.canType;
         ui.swap.hidden=busy || !held;
         ui.back.hidden=!reviewMode || busy || !notice;
@@ -685,6 +693,7 @@ function createSafeComposer(parent) {
         if(!field.value){original=null;initialTranslation='';edited=false;recoveredEdit=null;}
         else if(original!==null)edited=!(e.inputType==='historyUndo' && field.value===initialTranslation);
         stop();preview='';say('');
+        if(!busy && !host.hidden && !nativeActions)refreshSend();
         cancelReverse();scheduleReverse();
         if(!busy && original===null && previewAllowed())timer=setTimeout(()=>translate(true),450);
     };

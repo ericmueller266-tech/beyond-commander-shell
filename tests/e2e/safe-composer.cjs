@@ -59,7 +59,20 @@ const panel=require('../fixtures/safe-panel.cjs');
     // The message menu owns the keyboard until it closes. Closing it may
     // focus Lexical before the portal has been removed from the document.
     await load();
+    const {root}=await session.send('DOM.getDocument');
+    const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#bt-safe-composer'});
+    const {node}=await session.send('DOM.describeNode',{nodeId,pierce:true});
+    const {object}=await session.send('DOM.resolveNode',{backendNodeId:node.shadowRoots[0].backendNodeId});
+    const observe=async functionDeclaration=>{
+      const {result,exceptionDetails}=await session.send('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration,returnByValue:true});
+      assert(!exceptionDetails,exceptionDetails?.exception?.description);
+      return result.value;
+    };
+    // An immediate reply action may start before the next animation frame.
+    // Sample after the real input handler, not after a wait for the button.
+    await observe('function(){const field=this.querySelector("textarea"),send=this.querySelector("[data-safe=send]");field.addEventListener("input",()=>{this.firstAction=[send.hidden,send.ariaLabel];},{once:true});}');
     await fill('草稿😎');
+    assert.deepEqual(await observe('function(){return this.firstAction;}'),[false,'翻译'],'first input immediately exposes the correct action');
     await page.evaluate(()=>{
       const message=document.querySelector('#message');
       message.className='message-in';
@@ -103,15 +116,6 @@ const panel=require('../fixtures/safe-panel.cjs');
     });
     const menuTrigger=page.getByRole('button',{name:'消息菜单'});
     const menuReply=page.getByRole('menuitem',{name:'回复'});
-    const {root}=await session.send('DOM.getDocument');
-    const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#bt-safe-composer'});
-    const {node}=await session.send('DOM.describeNode',{nodeId,pierce:true});
-    const {object}=await session.send('DOM.resolveNode',{backendNodeId:node.shadowRoots[0].backendNodeId});
-    const observe=async functionDeclaration=>{
-      const {result,exceptionDetails}=await session.send('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration,returnByValue:true});
-      assert(!exceptionDetails,exceptionDetails?.exception?.description);
-      return result.value;
-    };
     await page.keyboard.press('Shift+ArrowLeft');
     await observe(`function(){
       const nodes=['field','shield','send'].map(k=>this.querySelector('[data-safe="'+k+'"]'));

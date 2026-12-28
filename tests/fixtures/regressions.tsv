@@ -257,3 +257,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-U8	P2	Signal 原生表情插入安全框后字形可区分且仅提交原文一次	tests/e2e/signal-picker-focus.cjs	Signal native emoji use offline fallback and submit original text once
 769-U9	P2	通知按完整表情绘制，长串换行后继续显示	tests/launch/Program.cs	notification emoji, joined sequences, flags, keycaps and 54-glyph wrapping
 769-U10	P2	未读预览长度上限不能拆散组合表情	tests/unread-card/Program.cs	no partial emoji in truncated preview
+769-U11	P2	安全框首字输入后立即显示正确操作，回复菜单不闪动	tests/e2e/safe-composer.cjs	first input immediately exposes the correct action
