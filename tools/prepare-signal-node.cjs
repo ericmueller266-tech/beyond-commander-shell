@@ -266,6 +266,19 @@ if(!s.includes('$retiredImport =')) {
                 }
 `+check);
 }
+// 恢复较早的账号表不能把目录里仍有资料的编号分给新账号。旧面板也可能已补过 LAN 检查。
+if (!s.includes('function Test-SignalBridgeData(')) {
+  const entry = '    function New-Account($workspace = $null, [switch]$DesktopOnly, [string]$ExistingDir = \'\') {';
+  once(entry, String.raw`    function Test-SignalBridgeData([int]$number) {
+        foreach ($folder in 'lan-data','signalwebapp-main\contacts-v1','signalwebapp-main\notes-v2','translation-vault','transcription-data\results') {
+            if (Test-Path -LiteralPath (Join-Path $Root "$folder\$number") -ErrorAction Stop) { return $true }
+        }
+        return $false
+    }
+` + entry);
+  once("while ($cdp -le 65535 -and (($used -contains $cdp) -or (Test-Path -LiteralPath (Join-Path $Root ('lan-data\\' + $cdp))))) { $cdp++ }",
+       "while ($cdp -le 65535 -and (($used -contains $cdp) -or (Test-SignalBridgeData $cdp))) { $cdp++ }");
+}
 prepareStore('storage-migrate.mjs','账户主文件缺失',[
   [`    if (a?.imported === true) continue;`,String.raw`    if (a?.imported === true) {
       const dir = a.dataDir;

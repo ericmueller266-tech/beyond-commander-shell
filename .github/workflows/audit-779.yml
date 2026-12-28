@@ -372,15 +372,31 @@ jobs:
           sparse-checkout: |
             /Signal-web/signalwebapp-main.zip
             /Signal-web/SignalPanel.ps1
-      - name: Compare prepared Node storage with native storage
+            /Signal-web/bundled/node/node.exe
+            /Signal-web/storage-migrate.mjs
+            /Signal-web/bt-channel-library.cjs
+      - name: Check the prepared PowerShell account allocator
         if: contains(github.event.head_commit.message, '[snapshots-779]')
         shell: pwsh
         run: |
+          $panel = 'payload/Signal-web/SignalPanel.ps1'
+          $source = Get-Content -Raw -LiteralPath $panel -Encoding UTF8
+          $allocator = [regex]::Match($source,'(?ms)^    function New-Account\(.*?^    }').Value
+          if (!$allocator) {throw 'missing creation entry'}
+          Write-Host "::notice title=Account source::account $(($allocator -split '\r?\n' | Select-Object -Skip 10) -join ' ')"
+          ./installer/Update-SignalTrayTiming.ps1 -PanelPath $panel
+          node tools/prepare-signal-node.cjs payload/Signal-web
+          if ($LASTEXITCODE) {throw 'prepare panel'}
+          powershell.exe -NoProfile -NonInteractive -File tests/signal-panel-store.ps1 -PreparedPanel $panel 2>&1 | Tee-Object -FilePath prepared.txt
+          $code = $LASTEXITCODE
+          Get-Content prepared.txt | Select-String -Pattern 'prepared panel|^FAIL |^ALL PASS|not recognized|cannot find|^At .*ps1:' | Select-Object -First 9 | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" }
+          if ($code -ne 0) {exit $code}
+          if (!(Select-String -Quiet -Path prepared.txt -SimpleMatch 'PASS prepared panel excludes retained bridge data')) {throw 'missing profile'}
+      - name: Compare prepared Node storage with native storage
+        if: always() && contains(github.event.head_commit.message, '[snapshots-779]')
+        shell: pwsh
+        run: |
           if ((git -C payload rev-parse HEAD) -ne '13767995f1a9b1014e68a8ae7278143052b73b11') {throw 'payload'}
-          $source = Get-Content -Raw -LiteralPath payload/Signal-web/SignalPanel.ps1 -Encoding UTF8
-          $function = [regex]::Match($source,'(?ms)^    function New-Account\(.*?^    }').Value
-          if (!$function) {throw 'missing creation entry'}
-          foreach ($line in ($function -split '\r?\n')) { Write-Host "::notice title=Account source::account $line" }
           $test = Join-Path $env:RUNNER_TEMP 'storage'
           Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $test
           $patch = Resolve-Path 'installer/signal-durable-writes.patch'

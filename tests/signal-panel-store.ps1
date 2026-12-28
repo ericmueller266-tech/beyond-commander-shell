@@ -7,7 +7,7 @@ $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($panel, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ('SignalPanel.ps1 has syntax errors: ' + (($parseErrors | ForEach-Object { $_.Message }) -join '; ')) }
 $names = 'Write-Log', 'Read-JsonList', 'Read-LastGoodAccounts', 'Restore-Accounts', 'Write-AtomicText', 'Write-JsonList', 'Acquire-AccountsLock', 'Save-Accounts', 'Get-Accounts', 'Get-Runtime'
-if ($PreparedPanel) { $names += 'Test-SignalProfileDir' }
+if ($PreparedPanel) { $names += 'Test-SignalProfileDir', 'Test-SignalBridgeData', 'New-Account', 'As-Int' }
 $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $n.Name }, $true))
 foreach ($name in $names) { if (-not ($defs | Where-Object { $_.Name -eq $name })) { throw "SignalPanel.ps1 no longer defines $name" } }
 foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }
@@ -84,6 +84,19 @@ try {
         Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) 'duplicate identities in a backup stop recovery'
         Save-Accounts @()
         Check (@(Get-Accounts).Count -eq 0) 'intentional empty account list is still readable'
+        $Root = $storage
+        $PanelPort = 7790
+        $number = 9223
+        foreach ($folder in 'signalwebapp-main\contacts-v1','signalwebapp-main\notes-v2','translation-vault','transcription-data\results','lan-data') {
+            $location = Join-Path $Root "$folder\$number"
+            New-Item -ItemType Directory -Force -Path $location | Out-Null
+            Check (Test-SignalBridgeData $number) "prepared panel reserves $folder"
+            $number++
+        }
+        Check (!(Test-SignalBridgeData $number)) 'unclaimed account number remains available'
+        $newName = New-Account -DesktopOnly
+        $added = @(Get-Accounts)
+        Check ($added.Count -eq 1 -and $added[0].name -eq $newName -and $added[0].cdpPort -ge $number) 'prepared panel excludes retained bridge data'
     }
 
     # 6. 只有一个账号：保存、弄坏、恢复后仍是一个账号（PowerShell 会把单元素数组拆开）
