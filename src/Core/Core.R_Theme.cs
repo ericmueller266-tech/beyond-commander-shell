@@ -708,6 +708,14 @@ internal static partial class Core
         lastThemeTransition = new JsonObject { ["scheme"] = mode, ["stage"] = "complete", ["nativeFailures"] = result["failures"]?.DeepClone(), ["pageFailures"] = result["pageFailures"]?.DeepClone(), ["paintConfirmed"] = result["paintConfirmed"]?.DeepClone(), ["captionConfirmed"] = !J.IsFalse(result["captionConfirmed"]) };
     }
 
+    static void prepareThemeWindow(Tab t)
+    {
+        if (!t.lifted || t.liftBusy || W.IsHungAppWindow(t.hwnd)) return;
+        handoffForegroundToHost(t.hwnd);
+        if (W.IsWindowVisible(t.hwnd)) W.ShowWindow(t.hwnd, W.SW.HIDE);
+        lowerNow(t, "theme");
+    }
+
     static ThemeCurtain themeCurtain;
     static ThemeCoordinator _themeCoordinator;
     static ThemeCoordinator themeCoordinator => _themeCoordinator ??= new ThemeCoordinator(
@@ -721,11 +729,7 @@ internal static partial class Core
             themeCurtain ??= new ThemeCurtain(mainWin);
             await themeCurtain.begin(themeValue(), options);
             options.check();
-            foreach (var t in tabs) if (t.lifted && !t.liftBusy && !W.IsHungAppWindow(t.hwnd)) {
-                handoffForegroundToHost(t.hwnd);
-                if (W.IsWindowVisible(t.hwnd)) W.ShowWindow(t.hwnd, W.SW.HIDE);
-                lowerNow(t, "theme");
-            }
+            foreach (var t in tabs) prepareThemeWindow(t);
             // R25：只有正在看的那个浏览器在遮罩下面换主题，只给它加“不抢焦点”保护
             var front = activeTab();
             foreach (var t in tabs.ToList()) { if ((t.type is "chrome" or "ads" or "bit") && validThemeWindow(t)) { if (t == front) guardThemeActivation(t); showTab(t, false); parkTab(t); } }

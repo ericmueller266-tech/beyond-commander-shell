@@ -668,14 +668,17 @@ jobs:
           dotnet build tests/launch/LaunchSmoke.csproj -p:StartupObject=BeyondShell.AuditEntry -c Release -o proof
           if ($LASTEXITCODE) {throw 'Compilation failed'}
           $bad=0
-          foreach ($mode in 'False monitor','True monitor','False direct','True direct','False dock','True dock','False park','True park','False reveal','True reveal','False rapid','True rapid') {
+          foreach ($mode in 'False theme','True theme','False reveal','True reveal','False rapid','True rapid','False monitor','True monitor','False direct','True direct','False dock','True dock','False park','True park') {
             $proc=Start-Process dotnet -ArgumentList "proof/LaunchSmoke.dll $mode" -PassThru -WindowStyle Hidden -Wait -RedirectStandardOutput "$mode.txt"
             Get-Content "$mode.txt" | Where-Object {$_ -match '^(background tick download=(True|False) route=[a-z]+ elapsed=\d+ watchdog=(True|False) foreground=(True|False)|window failure \w+ line \d+|PASS responsive workspace through paused browser download=(True|False) route=[a-z]+|window state [a-z0-9= ]+)$'} | ForEach-Object {
-              if ($_ -match '^(background tick|window failure)') { Write-Host "::notice title=Background window::$_" }
               Add-Content window.txt $_
             }
             $expected=$mode.Replace(' ',' route=')
             if ($proc.ExitCode -ne 0 -or !(Select-String -LiteralPath "$mode.txt" -SimpleMatch "PASS responsive workspace through paused browser download=$expected")) { $bad++ }
+          }
+          foreach ($condition in 'False','True') {
+            $timing = Get-Content window.txt | Where-Object { $_ -match "^background tick download=$condition " }
+            Write-Host "::notice title=Timing::timing $($timing -join ' / ')"
           }
           if ($bad) {throw "$bad background window cases failed"}
       - uses: actions/upload-artifact@v4

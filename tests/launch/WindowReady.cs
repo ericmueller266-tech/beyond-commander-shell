@@ -142,6 +142,29 @@ internal static partial class Core
             }
             if (!Floating() || responsive(tab.hwnd, 50)) throw new Exception("未建立停泵的浮起窗口");
             nint foreground = W.GetForegroundWindow();
+            if (route == "theme")
+            {
+                tab.pipe = background;
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                prepareThemeWindow(tab);
+                elapsed.Stop();
+                Console.WriteLine($"background tick download={background.newDownload} route={route} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || !DockOwner() ||
+                    W.GetForegroundWindow() != foreground) throw new Exception("切换主题时等待了停泵的浏览器");
+                bool DockOwner() => tab.OwnsWindow && tab.lifted && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
+                resume.Set();
+                if (!SpinWait.SpinUntil(() => {
+                    Application.DoEvents();
+                    return resumed.Task.IsCompletedSuccessfully && !W.IsWindowVisible(tab.hwnd);
+                }, 3000) || !DockOwner()) throw new Exception("恢复后没有隐藏主题遮罩下的窗口");
+                showTab(tab, true);
+                if (!SpinWait.SpinUntil(() => { Application.DoEvents(); return Floating(); }, 1000))
+                    throw new Exception("主题窗口没有重新显示");
+                prepareThemeWindow(tab);
+                if (!tab.OwnsWindow || tab.lifted || W.IsWindowVisible(tab.hwnd) || W.GetParent(tab.hwnd) != hostHwnd ||
+                    W.GetForegroundWindow() != foreground) throw new Exception("恢复后主题切换未正常收回窗口");
+                return;
+            }
             if (background != null)
             {
                 // The workspace switched away while this browser was still visible.
@@ -256,7 +279,7 @@ internal static partial class Core
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
         CheckGestureWhenBusy();
-        foreach (string route in new[] { "monitor", "direct", "park", "dock", "reveal", "rapid" })
+        foreach (string route in new[] { "monitor", "direct", "park", "dock", "reveal", "rapid", "theme" })
         {
             CheckBackgroundAfterDownload(false, route);
             CheckBackgroundAfterDownload(true, route);
