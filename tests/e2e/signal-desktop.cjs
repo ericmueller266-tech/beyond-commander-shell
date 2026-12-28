@@ -574,6 +574,11 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
  await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
  assert.equal(await page.evaluate(()=>sent),4);
+ // Read synchronously so the next clock tick cannot repair a lost pressed state.
+ assert.deepEqual(await timerButton.evaluate(button=>{
+   document.dispatchEvent(new CustomEvent('bt-crm-state',{detail:''}));
+   return [button.ariaPressed,document.querySelector('#bt-reply-clock').hidden];
+ }),['true',false],'closing customer details preserves the active timer during confirmation');
  assert.equal(await timerButton.getAttribute('aria-pressed'),'true');
  await editor.press('Enter');
  await page.waitForFunction(()=>sent===5);

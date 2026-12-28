@@ -202,6 +202,13 @@ const panel=require('../fixtures/safe-panel.cjs');
       await trigger.click();
       await clock.getByText('开始',{exact:true}).click();
       await page.waitForFunction(()=>typing.some(([action])=>action==='on'));
+      assert.deepEqual(await trigger.evaluate(button=>{
+        const toggle=document.querySelector('#bt-rail [data-bt-action="translate"]');
+        toggle.click();
+        const open=button.ariaPressed;
+        toggle.click();
+        return [open,button.ariaPressed];
+      }),['true','true'],'opening and closing translation settings preserves the active timer');
       await fill('你好');await enter();await wait('Hello');
       assert.equal(await trigger.getAttribute('aria-pressed'),'true','translation is not a send');
       assert.deepEqual(await sent(),[]);
