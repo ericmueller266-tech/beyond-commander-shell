@@ -737,6 +737,51 @@ jobs:
           path: import.txt
           retention-days: 14
           if-no-files-found: error
+  diagnose:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[diagnose-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    permissions:
+      actions: read
+    steps:
+      - name: Report only commands, failure classes, assertion locations and synthetic state
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os,time,re,io,zipfile,subprocess,json
+          run='52402170217'
+          path='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
+          def api(route): return subprocess.check_output(['gh','api',path+route])
+          seen=set()
+          def report(job,log):
+              text=re.sub(r'\x1b\[[0-9;]+m','',log.decode('utf8','replace')).replace('\\','/')
+              traces=re.findall(r'(?:tests|tools|installer|src)/[a-zA-Z0-9_./-]+\.(?:c?js|mjs|cs|ps1)(?::(?:line )?\d+){0,2}',text)
+              failures=re.findall(r'(?:\w*Error|Exception|[a-zA-Z]+\.[a-zA-Z]+): [a-zA-Z0-9_ ./():#=-]{1,120}|not ok \d+ [a-zA-Z0-9_ .,/-]{0,98}|error CS\d+|ERR_[A-Z_]+|Timeout \d+ms exceeded|[+-] (?:true|false|undefined|[0-9]+)',text)
+              passes=re.findall(r'PASS [a-zA-Z0-9_ .,/-]{4,80}',text)
+              flags=re.findall(r'"(?:hidden|smooth|compat|reduced|hasVideo|blob|paused|ready|error|network|busy|clickable|focused)":(?:true|false|\d+)',text)
+              print('::notice title=Fault::job',job['id'],job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],flush=True)
+              for label,rows in [('trace',traces),('fault',failures),('pass',passes),('flags',flags)]:
+                  print('::notice title=Assertion::',label,rows[-10:][-6:] if label=='pass' else rows[-10:],flush=True)
+              assert traces or failures
+          for _ in range(34):
+              info=json.loads(api('runs/'+run))
+              assert info['head_sha']=='23bf31b54cc8cc29848f622422c1c6c05c0f2913' and info['head_branch']=='codex/full-audit-779'
+              jobs=json.loads(api('runs/'+run+'/jobs?per_page=100'))['jobs']
+              for j in jobs:
+                  if j['conclusion']!='failure' or j['id'] in seen:continue
+                  single=subprocess.run(['gh','api',path+'jobs/'+str(j['id'])+'/logs'],capture_output=True)
+                  if single.returncode==0 and b'tests/' in single.stdout: log=single.stdout
+                  elif info['status']=='completed':
+                      with zipfile.ZipFile(io.BytesIO(api('runs/'+run+'/logs'))) as z:
+                          log=b'\n'.join(z.read(p) for p in z.namelist() if j['name'] in p and p.endswith('.txt'))
+                  else:continue
+                  report(j,log)
+                  seen.add(j['id'])
+              if seen or info['status']=='completed':break
+              time.sleep(30)
+          assert seen
+          PY
   recover:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[recover-779]')
     permissions:
