@@ -38,6 +38,7 @@ async function check(browser, scale) {
     const initial=await state();
     console.log('::notice title=Empty drawer::',scale,JSON.stringify(initial));
     assert.equal(initial.border,0);
+    assert.equal(initial.edge,244);
     assert.equal(initial.handle,initial.edge);
     assert.ok(initial.transparent);
     // Text separators in a remounted placeholder are invisible, but break the CSS :empty selector.
@@ -49,12 +50,32 @@ async function check(browser, scale) {
     assert.equal(await drawer.getByLabel('Contact').inputValue(),'fixture');
     assert.equal((await state()).border,1);
     assert.equal(blank.border,0,'blank drawer left a line in the welcome pane');
+    await drawer.evaluate(n=>{n.innerHTML='<div role="dialog"><textarea aria-label="Caption"></textarea></div>';});
+    await drawer.getByLabel('Caption').fill('caption');
+    assert.equal(await drawer.getByLabel('Caption').inputValue(),'caption');
+    assert.equal((await state()).border,1);
+    await drawer.evaluate(n=>n.replaceChildren(document.createTextNode('  ')));
+    assert.equal((await state()).border,0);
+    const box=await handle.boundingBox();
+    await page.mouse.move(box.x+5,box.y+60);
+    await page.mouse.down();
+    await page.mouse.move(box.x+55,box.y+60);
+    await page.mouse.up();
+    const dragged=await state();
+    assert.equal(dragged.edge,294);
+    assert.equal(dragged.edge,dragged.handle);
+    assert.equal(dragged.border,0);
+    console.log('PASS WhatsApp empty drawer, form, caption and sidebar drag',scale);
   } finally { await ctx.close(); }
 }
 
-(async()=>{
+async function checkSidebar(browser) {
+  for(const scale of [1,1.2,1.5]) await check(browser,scale);
+}
+module.exports = checkSidebar;
+if (require.main===module) (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   try {
-    for(const scale of [1,1.2,1.5]) await check(browser,scale);
+    await checkSidebar(browser);
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

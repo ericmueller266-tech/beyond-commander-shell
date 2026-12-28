@@ -27,7 +27,7 @@ test('historical regression references still resolve; P0 entries name an actual 
   // Historical IDs stay addressable when cases move or share a parameterized test.
   const ids = (prefix,count,pad=1)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(pad,'0'));
   for(const id of [
-    '775-GV','775-UI','775-EM','779-F1','779-P1',
+    '775-GV','775-UI','775-EM','779-F1','779-P1','779-U1',
     '779-D1','779-S1','779-S2','779-M1','779-W1','779-W2','779-T1','779-S3','779-S4',
     ...ids('746-',87),...ids('749-R',7),...ids('749-H',10),...ids('749-S',5),...ids('749-C',6),
     ...'D1 D2 D3 T1 W2 W1 T2 F1 R8 Q1 Q2 Q3'.split(' ').map(k=>'755-'+k),
