@@ -35,7 +35,9 @@ namespace BeyondShell.SignalBridge
             string path = Path.Combine(root, "worker.lock");
             using (var held = File.OpenRead(path))
             {
-                var release = Task.Run(lease.Dispose);
+                // 同步重试会占住单核环境的线程池，不能让解锁计时也排在它后面。
+                var release = Task.Factory.StartNew(lease.Dispose, CancellationToken.None,
+                    TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 await Task.Delay(100);
                 if (release.IsCompleted) throw new Exception("lease did not retry");
                 held.Dispose();
