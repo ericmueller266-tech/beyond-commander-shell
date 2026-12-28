@@ -17,7 +17,11 @@
       !displayMenu?.(n,input));
 }
     function watchComposer(input, allowIdleMenu = false) {
-  const area = input.closest('footer,.CompositionArea,.module-composition-area,[data-testid="conversation-compose-box"],[class*="composer" i],form') || input.parentElement;
+  // The reply can be a sibling of a nested form. Capture and recheck the same
+  // outer composer so a stable quote is allowed and even a reverted change is observed.
+  const scope = () => input.closest('footer,.CompositionArea') ||
+    input.closest('.module-composition-area,[data-testid="conversation-compose-box"],[class*="composer" i],form') || input.parentElement;
+  const area = scope();
   const selector = '.module-quote,[data-testid*="quoted" i],[data-testid*="reply-context" i],[data-testid*="reply-preview" i],[data-quoted-message-id],[data-reply-to],[class*="reply-preview" i],[aria-label^="Replying to" i],[aria-label^="正在回复"]';
   const quote = () => area?.querySelector(selector) || null;
   const signature = node => node && JSON.stringify([node.dataset.quotedMessageId,node.dataset.replyTo,node.dataset.id,node.dataset.messageId,node.textContent]);
@@ -47,15 +51,13 @@
   const edit=messageRules.watchEdit?.(input);
   const header=messageRules.fallbackHeader(input);
   function plainSurface(nativePlain) {
-    // A restored editor may be nested below a sibling quote or attachment tray.
-    const scope=input.closest('footer,.CompositionArea') || area;
-    const quoted=scope.querySelector(selector);
-    return (!original && !quoted || nativePlain && quoted===original && !input.contains(quoted)) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
-      !composerAdapter.hasPreview(scope) && ![...scope.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
+    // sameQuote has already checked identity, content and intervening mutations.
+    return (!original || nativePlain && !input.contains(original)) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
+      !composerAdapter.hasPreview(area) && ![...area.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
   }
   // 原生输入区可在宿主核验期间被新会话复用。即使正文相同，也不能把授权交给新收件人。
   const recipient=messageRules.sendRecipient(input);
-  const sameQuote=() => version===entry?.read() && original === quote() && signature(original) === before;
+  const sameQuote=() => area===scope() && version===entry?.read() && original === quote() && signature(original) === before;
   const body=(plainOnly=false,nativePlain=allowIdleMenu) => recipient===messageRules.sendRecipient(input) &&
     sameQuote() && (!caption || caption()) && (!edit || edit()) && !modalBlocks(input,false,nativePlain) &&
     (!plainOnly || plainSurface(nativePlain));

@@ -1199,6 +1199,39 @@ async function checkBackgroundRefresh(page, session, ui) {
 
 // Exercise the overlay at normal widths and the guarded native editor
 // on the same hosts in the compact fixtures below.
+async function checkSiblingReply(page,ui,site,event){
+  await ui.fill('field','Hello there 😊');
+  await ui.click('send');
+  await ui.until(s=>!s.field.busy && !s.field.value);
+  // The site places its reply beside the form, not inside the editor row.
+  await ui.fill('field','OK');
+  await page.locator('#main footer').evaluate(n=>n.insertAdjacentHTML('afterbegin',
+    '<div data-reply-to="first">中文引用</div>'));
+  await ui.until(s=>s.field.focused && s.shield.visible && s.field.value==='OK');
+  let switched=false;
+  hooks.verifyDraft=async ({stage})=>{
+    if(stage==='send'){
+      await page.locator('[data-reply-to]').evaluate(n=>{
+        n.dataset.replyTo='second';
+        n.dataset.replyTo='first';
+      });
+      switched=true;
+    }
+    return 'ok';
+  };
+  try{
+    await page.keyboard.press('Enter');
+    await ui.until(s=>switched && !s.field.busy && s.field.value==='OK');
+    assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊']],site+' transient sibling reply cancels approval');
+  }finally{delete hooks.verifyDraft;}
+  await ui.click('field');
+  await page.keyboard.press('Enter');
+  await ui.until(s=>!s.field.busy && s.field.value==='');
+  assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']],site+' stable sibling reply sends only the confirmed text');
+  await page.locator('[data-reply-to]').evaluate(n=>n.remove());
+  console.log('PASS nested composer with a sibling reply',site);
+}
+
 async function safeRoutes(browser){
   const panel=require('../fixtures/safe-panel.cjs');
   const page=await browser.newPage();
@@ -1279,6 +1312,11 @@ async function safeRoutes(browser){
       }
       assert.deepEqual(errors,[]);
       console.log('PASS safe input, IME, replacement, manual edits, emoji, click and Enter',site);
+      await page.goto(url);
+      await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+      await page.locator('#entry').evaluate(mountEditor,editorKind(site));
+      await checkSiblingReply(page,await panel(page,session),site,event);
+      assert.deepEqual(errors,[]);
     }
   }finally{hooks.fetch=old;await page.close();}
 }
