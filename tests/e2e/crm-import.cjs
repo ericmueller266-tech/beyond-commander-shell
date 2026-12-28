@@ -91,6 +91,17 @@ const { chromium } = require('playwright');
       assert.ok(!Object.hasOwn(exported,'crm'));
     }
     console.log('PASS 导出等待快照期间改选范围或修改密码不影响已确认的资料包');
+    await page.goto(base+'data.html');
+    await page.locator('#stats .stat').first().waitFor();
+    const duplicate='{"format":"beyond-translator-pack","version":1,"crm":{"x":{"name":"first","na\\u006de":"last"}}}';
+    await page.locator('#imFile').setInputFiles({name:'ambiguous.btpack',mimeType:'application/json',buffer:Buffer.from(duplicate)});
+    await page.waitForFunction(()=>document.querySelector('#imNote').textContent);
+    assert.equal(await page.locator('#doImport').isVisible(),false,'duplicate pack member must block preview');
+    assert.deepEqual(await page.evaluate(()=>submitted),[]);
+    await select(pack('valid'));
+    await page.locator('#doImport').click();
+    assert.deepEqual(await page.evaluate(()=>submitted),[pack('valid').crm]);
+    console.log('PASS ambiguous pack rejected before preview, clean re-selection allowed');
     await page.goto(base+'data.html?damaged');
     await page.locator('#exSummary').filter({hasText:'客户资料格式异常'}).waitFor();
     assert.equal(await page.locator('#doExport').isDisabled(),true);

@@ -572,7 +572,7 @@ jobs:
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
   sidebar:
-    if: contains(github.event.head_commit.message, '[sidebar-779]') || contains(github.event.head_commit.message, '[imports-779]')
+    if: contains(github.event.head_commit.message, '[sidebar-779]') || contains(github.event.head_commit.message, '[imports-779]') || contains(github.event.head_commit.message, '[records-779]')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -587,6 +587,16 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Cross-check contacts and package import against the built scripts
+        if: contains(github.event.head_commit.message, '[records-779]')
+        run: |
+          set -uo pipefail
+          code=0
+          for suite in crm-review crm-import; do
+            node tests/e2e/$suite.cjs payload/resources/app/patch/inject 2>&1 | tee "$suite.log" || code=1
+            grep -E '^CRM review |^PASS (ambiguous pack|CRM stale)|^.*(TimeoutError|AssertionError|crm-review.cjs:|crm-import.cjs:)' "$suite.log" | cut -c1-120 | paste -sd ' ' | sed 's/^/::notice title=Contact::/' || true
+          done
+          exit "$code"
       - name: Inspect library writes during file imports
         if: contains(github.event.head_commit.message, '[imports-779]')
         run: node tests/e2e/replies-import.cjs payload/resources/app/patch/inject

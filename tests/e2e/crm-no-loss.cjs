@@ -269,6 +269,7 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   check(store[CRM]['msgr:777'].city==='remote city' && await city.inputValue()==='local city' &&
     (await page.locator('#wa-crm-status').innerText()).includes('保存失败'),'添加跟进后旧字段不能覆盖并发修改');
   check(!errors.length, '页面没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await require('./crm-review.cjs')(browser);
   await browser.close();
   if (failures.length) { console.error(failures.length + ' failed'); process.exit(1); }
   console.log('PASS CRM no-loss on pages');
