@@ -121,9 +121,7 @@ test('no extension is loaded once a profile is migrated', () => {
   assert.match(cs, /if \(!patchMigrated\(key\) && !greenFor\(key\)\) args\.AddRange\(/);
 });
 
-test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1:<port>)', () => {
-  // 原来 http://127.0.0.1/* 不匹配 http://127.0.0.1:7790/…：Signal 页面上的补丁脚本从来没运行，
-  // 从工作台打开 Signal 一直停在“连不上指挥舱。请从工作台的 Signal 入口重新打开这一页。”
+function loadCompatRuntime() {
   const noop = () => {};
   function Document() {} Document.prototype.createElement = noop;
   const win = { location: { href: 'http://127.0.0.1:7790/?workspace=1', origin: 'http://127.0.0.1:7790' }, Document,
@@ -131,7 +129,30 @@ test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1
     MutationObserver: class { observe() {} }, addEventListener: noop, setInterval: noop, setTimeout, clearTimeout, crypto: require('node:crypto').webcrypto, console };
   win.top = win; win.window = win;
   const ctx = vm.createContext(win);
-  vm.runInContext(fs.readFileSync(path.join(patch, 'inject/bt-runtime.js'), 'utf8'), ctx);
+  Object.assign(ctx, {Request, Response, Headers, URL, DOMException, atob});
+  vm.runInContext(fs.readFileSync(path.join(tmp, 'inject/bt-runtime.js'), 'utf8'), ctx);
+  return ctx;
+}
+
+test('compat fetch releases abort listeners after success, host failure and cancellation', async () => {
+  const {getEventListeners} = require('node:events');
+  const ctx = loadCompatRuntime();
+  const controller = new AbortController();
+  const {signal} = controller;
+  for (const outcome of ['success', 'failure', 'success', 'abort']) {
+    const result = ctx.__btRuntime.bgFetch('https://fixture.invalid/request', {signal});
+    const request = (await ctx.__btPump()).find(m => m.op === 'fetch');
+    if (outcome === 'abort') controller.abort();
+    ctx.__btReply(request.id, outcome !== 'failure', outcome === 'failure' ? 'offline' : {status:200, body:'b2s='});
+    if (outcome === 'success') assert.equal(await (await result).text(), 'ok');
+    else await assert.rejects(result, outcome === 'failure' ? /offline/ : {name:'AbortError'});
+    assert.equal(getEventListeners(signal, 'abort').length, 0, outcome);
+  }
+});
+
+test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1:<port>)', () => {
+  // Signal 面板的端口由本机分配，匹配时只对显式指定的端口作约束。
+  const ctx = loadCompatRuntime();
   const { matches } = ctx.__btRuntime;
   const signal = manifest.content_scripts.find(g => g.js.includes('contentscript/bt-signal-integration.js')).matches;
   for (const url of ['http://127.0.0.1:7790/?workspace=1', 'http://127.0.0.1:7790/?workspace=1&settings=1', 'http://127.0.0.1:43127/?panel=x'])
