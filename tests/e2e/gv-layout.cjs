@@ -165,7 +165,7 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
      sent.push(field.value);
      field.value='';
      field.dispatchEvent(new Event('input',{bubbles:true}));
-     entry.querySelector('gv-attachment-preview')?.remove();
+     entry.querySelectorAll('gv-attachment-preview').forEach(tile=>tile.remove());
    };
  });
  const image=async (wrapped=false,id='sample')=>{
@@ -344,6 +344,45 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await mediaPanel.until(s=>!s.field.busy && s.field.value==='First' && !s.swap.visible);
  assert.deepEqual(await page.evaluate(()=>[sent.length,sent.at(-1),sentIds.at(-1)]),[8,'Second',['retry']]);
  console.log('PASS GV staged rejection preserves both drafts and retries only the selected caption');
+ // Keep the natural focus from the first send. No focus(), field clicks or
+ // keyboard targeting between the two images, even after a layout change.
+ await mediaPanel.fill('field','');
+ await image(false,'click-first');
+ await mms.click();
+ await page.waitForFunction(()=>sent.length===9,null,{timeout:3500});
+ await image(true,'enter-second');
+ await page.evaluate(()=>{window.keyTarget=null;});
+ await page.keyboard.press('Enter');
+ const natural=await page.evaluate(()=>window.keyTarget);
+ console.log('::notice title=GV natural target::',natural);
+ await page.waitForFunction(()=>sent.length===10,null,{timeout:3500});
+ assert(['TEXTAREA','bt-safe-composer','mms'].includes(natural),natural);
+ assert.deepEqual(await page.evaluate(()=>[sent.slice(8),sentIds.slice(8)]),[['',''],[['click-first'],['enter-second']]]);
+ await image(false,'a');
+ await image(false,'b');
+ for(const mode of ['reorder','replace']){
+   await warning.waitFor({state:'hidden',timeout:7500});
+   let changed=false;
+   hooks.verifyDraft=async ({stage})=>{
+     assert.equal(stage,'media');
+     await page.locator('gv-attachment-preview').first().evaluate((tile,mode)=>{
+       if(mode==='reorder')tile.nextElementSibling.after(tile);
+       else tile.dataset.attachmentId='replacement';
+     },mode);
+     changed=true;
+     return 'ok';
+   };
+   try{
+     await mms.click();
+     await warning.waitFor({timeout:3500});
+     assert(changed);
+     assert.equal(await page.evaluate(()=>sent.length),10,'attachment identity changed before approval');
+   }finally{delete hooks.verifyDraft;}
+ }
+ await mms.click();
+ await page.waitForFunction(()=>sent.length===11,null,{timeout:3500});
+ assert.deepEqual(await page.evaluate(()=>[sent.length,sent.at(-1),sentIds.at(-1)]),[11,'',['replacement','b']]);
+ console.log('PASS GV natural Enter after click, reorder, changed attachment identity and explicit retry');
  await page.locator('#mms').evaluate(b=>b.remove());
  console.log('PASS GV image click / Enter, unchanged attachment, stale draft and caption');
  assert.deepEqual(errors,[]);

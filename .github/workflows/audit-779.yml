@@ -374,7 +374,7 @@ jobs:
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
   fonts:
-    if: contains(github.event.head_commit.message, '[font-779]')
+    if: contains(github.event.head_commit.message, '[font-779]') || contains(github.event.head_commit.message, '[gv-779]')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -390,8 +390,14 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1 esbuild@0.25.12 lexical@0.28.0
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if [[ "$CHECK_GV" == true ]]; then
+            node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject | tee "$RUNNER_TEMP/gv.log"
+            grep '^PASS GV natural' "$RUNNER_TEMP/gv.log" | sed 's/^/::notice title=GV attachment::/'
+          fi
           node tests/e2e/composer-render.cjs payload/resources/app/patch/inject | tee "$RUNNER_TEMP/glyph.log"
           grep -E '^PASS composer font fallback (offline|corrupt|timeout)$' "$RUNNER_TEMP/glyph.log" | sed 's/^/::notice title=Font fallback::/'
+        env:
+          CHECK_GV: ${{ contains(github.event.head_commit.message, '[gv-779]') }}
   clock:
     if: contains(github.event.head_commit.message, '[clock-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
