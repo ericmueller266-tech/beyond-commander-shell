@@ -307,6 +307,26 @@ jobs:
           path: installer.txt
           retention-days: 14
           if-no-files-found: error
+  rollback:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[rollback-779]') || contains(github.event.head_commit.message, '[soak-779]'))
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise rollback when the panel selector cannot be removed
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $lines = [Collections.Generic.List[string]]::new()
+          ./tests/upgrade-panel-flag.ps1 | ForEach-Object {
+            if ($_ -match '^(PASS |locked panel marker )') {
+              $lines.Add($_)
+              Write-Host "::notice title=Rollback::$_"
+            }
+          }
+          if ($lines -notcontains 'PASS locked panel marker stops rollback before copying, retry succeeds') { throw 'no rollback result' }
   workbench:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[size-779]') || contains(github.event.head_commit.message, '[voice-779]') || contains(github.event.head_commit.message, '[soak-779]'))
     runs-on: ubuntu-latest
