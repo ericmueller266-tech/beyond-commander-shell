@@ -266,3 +266,8 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-T1	P2	发送回执只关闭发起时的提醒，重开、失败和回执会话不符均保留	tests/reply-clock.test.cjs	Signal generated send callbacks keep new timers through a delayed receipt
 779-S3	P0	登录表单不能让相邻会话的启动保护失效，主机和旧扩展均应零提交	tests/e2e/startup-forms.cjs	independent login must not disable the inbox lock
 779-S4	P1	独立登录表单已隐藏时允许接管已打开的聊天页，只发送用户的新输入	tests/e2e/startup-forms.cjs	startup retry
+775-GV	回归	Google Voice 连续两图之间不重新聚焦，重排或更换附件后必须重新确认	tests/e2e/gv-layout.cjs	GV natural Enter after click
+775-UI	回归	缩放后多行安全框、绿盾和发送控件仍然对齐	tests/e2e/composer-render.cjs	CSS zoom aligns composer, shield and send control
+775-EM	回归	原生框只有旧表情时，回车不提交且清理后重新核验	tests/fixtures/safe-panel.cjs	native emoji residue must not be submitted by Enter
+779-F1	回归	离线、损坏字库或首次取字库超时后仍可保持安全框输入	tests/e2e/composer-render.cjs	PASS composer font fallback
+779-P1	回归	多页提交各自只允许一次，采集输入、滚动、切换和提交分布	tests/e2e/multi-page.cjs	exactly one approved local event
