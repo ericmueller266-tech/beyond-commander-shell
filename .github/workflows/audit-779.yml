@@ -348,6 +348,28 @@ jobs:
           name: startup-779
           path: startup.txt
           retention-days: 14
+  snapshots:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[snapshots-779]')
+    runs-on: windows-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify ambiguous storage and recovery in a temporary directory
+        shell: pwsh
+        run: |
+          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-stability 2>&1 | Tee-Object -FilePath check.txt
+          $code = $LASTEXITCODE
+          Get-Content check.txt | Select-String -Pattern 'Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 4 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
+          if ($code -ne 0) { exit $code }
+          if (!(Select-String -Quiet -Path check.txt -SimpleMatch 'PASS ambiguous contact')) { throw 'snapshot check missing' }
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')
     runs-on: ubuntu-latest

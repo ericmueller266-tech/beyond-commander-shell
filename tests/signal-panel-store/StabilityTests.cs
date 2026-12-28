@@ -234,8 +234,56 @@ internal static class StabilityTests
         finally { root.Delete(true); }
     }
 
+    static void CheckAmbiguousSnapshots()
+    {
+        var root = Directory.CreateTempSubdirectory("bridge-snapshots-");
+        try
+        {
+            var contacts = new ContactStore(root.FullName);
+            string path = contacts.FileFor("legacy"), target = contacts.FileFor("aci:current");
+            var failures = new List<string>();
+            void Reject(string label, string file, string raw, Action operation, string created = null)
+            {
+                byte[] before = Encoding.UTF8.GetBytes(raw);
+                File.WriteAllBytes(file, before);
+                bool refused = false;
+                try { operation(); } catch (BridgeHttpException) { refused = true; }
+                bool changed = !File.ReadAllBytes(file).SequenceEqual(before);
+                bool copied = created != null && File.Exists(created);
+                if (!refused || changed || copied)
+                    failures.Add($"{label} refused={refused} changed={changed} copied={copied}");
+            }
+            const string row = """{"revision":1,"fields":{},"records":[{"id":"a","time":1,"content":"keep"}],"rec\u006frds":[]}""";
+            const string field = """{"revision":1,"fields":{"name":"keep","name":""},"records":[]}""";
+            const string valid = """{"revision":1,"fields":{"name":"ok"},"records":[{"id":"a","time":1,"content":"a"},{"id":"b","time":2,"content":"b"}]}""";
+            Reject("records", path, row, () => contacts.Write("legacy", contacts.Read("legacy")));
+            Reject("field", path, field, () => contacts.Write("legacy", contacts.Read("legacy")));
+            Reject("adopt", path, row, () => contacts.Adopt("aci:current", "legacy"), target);
+            string legacy = Path.Combine(root.FullName, "notes.json");
+            var notes = new LocalNotesStore(legacy, root.FullName);
+            Reject("notes", legacy, """{"a":"keep","a":""}""", () => notes.Set("a", "new"), notes.FileFor("a"));
+            Reject("header", notes.FileFor("b"), "{\"version\":2,\"version\":1,\"preview\":\"\"}\nkeep", () => notes.Set("b", "new"));
+            if (failures.Count > 0) throw new Exception("Ambiguous snapshots: " + string.Join(", ", failures));
+            File.WriteAllText(path, valid);
+            contacts.Adopt("aci:current", "legacy");
+            var saved = contacts.Write("aci:current", contacts.Read("aci:current"));
+            if (saved["records"].AsArray().Count != 2 || (string)saved["fields"]["name"] != "ok" ||
+                (double)saved["revision"] != 2 || File.ReadAllText(path) != valid)
+                throw new Exception("Valid contact recovery failed");
+            File.WriteAllText(legacy, """{"a":"restored"}""");
+            string text = new string('a', 79) + "😀";
+            if (!notes.TrySet("a", text, true, "restored") || notes.Read("a") != text ||
+                notes.Read("a", true) != LocalNotesStore.NotePreview(text) ||
+                (string)JsCompat.Parse("""{"a":"old","a":"last"}""")["a"] != "last")
+                throw new Exception("Valid note recovery or JS compatibility failed");
+            Console.WriteLine("PASS ambiguous contact and note snapshots keep original bytes, valid recovery and JS semantics");
+        }
+        finally { root.Delete(true); }
+    }
+
     public static void Run()
     {
+        CheckAmbiguousSnapshots();
         CheckNestedAccountDelete();
         CheckProfileOwnership();
         CheckQueueCancellation().GetAwaiter().GetResult();
