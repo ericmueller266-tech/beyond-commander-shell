@@ -15,14 +15,32 @@ function normalizeWorkbench(value={}){
  if(!btObject(value)||(value.version!==undefined&&value.version!==1))throw Error('聊天设置格式错误');
  for(const key of ['defaultsByScope','chats','labels'])if(value[key]!==undefined&&!btObject(value[key]))throw Error('聊天设置字典格式错误');
  const out={version:1,defaults:normalizeChatPreferences(value.defaults),defaultsByScope:{},chats:{},labels:{},memory:[],sharedIds:[],sharedVersions:{},pendingShared:{},sharedRevision:Number.isSafeInteger(value.sharedRevision)&&value.sharedRevision>=0?value.sharedRevision:0};
- for(const [key,prefs]of Object.entries(value.defaultsByScope||{})){if(!key||key.length>2048||['__proto__','constructor','prototype'].includes(key)||Object.keys(out.defaultsByScope).length>=1000)throw Error('工作区设置过多');out.defaultsByScope[key]=normalizeChatPreferences(prefs,out.defaults);}
- for(const [key,row]of Object.entries(value.chats||{})){if(!key||key.length>4096||['__proto__','constructor','prototype'].includes(key)||Object.keys(out.chats).length>=2000)throw Error('聊天设置过多或标识无效');out.chats[key]={...normalizeChatPreferences(row,out.defaults),updated:Number.isFinite(row?.updated)?row.updated:0};}
- for(const [key,row]of Object.entries(value.labels||{})){if(!key||key.length>2048||['__proto__','constructor','prototype'].includes(key)||Object.keys(out.labels).length>=1000||!btObject(row)||typeof row.title!=='string'||row.title.length>40||/[\u0000-\u001f\u007f]/u.test(row.title)||!BT_COLORS.some(([id])=>id===row.color))throw Error('账号标记格式错误');out.labels[key]={title:row.title.trim(),color:row.color};}
+ // Object.entries 不会重复返回键。按遍历次序计数，避免每写一项就重扫整个字典。
+ let scopes=0, chats=0, labels=0;
+ for(const [key,prefs]of Object.entries(value.defaultsByScope||{})){
+  if(!key||key.length>2048||['__proto__','constructor','prototype'].includes(key)||++scopes>1000)throw Error('工作区设置过多');
+  out.defaultsByScope[key]=normalizeChatPreferences(prefs,out.defaults);
+ }
+ for(const [key,row]of Object.entries(value.chats||{})){
+  if(!key||key.length>4096||['__proto__','constructor','prototype'].includes(key)||++chats>2000)throw Error('聊天设置过多或标识无效');
+  out.chats[key]={...normalizeChatPreferences(row,out.defaults),updated:Number.isFinite(row?.updated)?row.updated:0};
+ }
+ for(const [key,row]of Object.entries(value.labels||{})){
+  if(!key||key.length>2048||['__proto__','constructor','prototype'].includes(key)||++labels>1000||!btObject(row)||typeof row.title!=='string'||row.title.length>40||/[\u0000-\u001f\u007f]/u.test(row.title)||!BT_COLORS.some(([id])=>id===row.color))throw Error('账号标记格式错误');
+  out.labels[key]={title:row.title.trim(),color:row.color};
+ }
  if(!Array.isArray(value.memory??[])||(value.memory?.length||0)>200)throw Error('最多保存 200 条人工修订');const ids=new Set();
  for(const row of value.memory||[]){if(!btObject(row)||typeof row.id!=='string'||!/^[\w-]{1,100}$/.test(row.id)||ids.has(row.id)||typeof row.scope!=='string'||!row.scope||row.scope.length>4096||typeof row.variant!=='string'||row.variant.length>8192||!['draft','bubble','reverse'].includes(row.lane)||!BT_WB_LANGUAGES.some(([code])=>code===row.to)||typeof row.source!=='string'||!row.source.trim()||row.source.length>16000||typeof row.text!=='string'||!row.text.trim()||row.text.length>20000||/[\u0000]/u.test(row.source+row.text))throw Error('人工修订格式错误');ids.add(row.id);out.memory.push({id:row.id,scope:row.scope,lane:row.lane,to:row.to,source:row.source,text:row.text.trim(),variant:row.variant,updated:Number.isFinite(row.updated)?row.updated:0});}
  out.sharedIds=Array.isArray(value.sharedIds)?[...new Set(value.sharedIds.filter(btProvider))].slice(0,200):[];
- for(const [id,revision]of Object.entries(value.sharedVersions||{})){if(!btProvider(id)||!Number.isSafeInteger(revision)||revision<1||Object.keys(out.sharedVersions).length>=200)throw Error('统一库版本记录无效');out.sharedVersions[id]=revision;}
- for(const [id,row]of Object.entries(value.pendingShared||{})){if(!btProvider(id)||!row||!Number.isSafeInteger(row.baseRevision)||row.baseRevision<0||Object.keys(out.pendingShared).length>=200)throw Error('待同步通道记录无效');out.pendingShared[id]={baseRevision:row.baseRevision};}
+ let versions=0, pending=0;
+ for(const [id,revision]of Object.entries(value.sharedVersions||{})){
+  if(!btProvider(id)||!Number.isSafeInteger(revision)||revision<1||++versions>200)throw Error('统一库版本记录无效');
+  out.sharedVersions[id]=revision;
+ }
+ for(const [id,row]of Object.entries(value.pendingShared||{})){
+  if(!btProvider(id)||!row||!Number.isSafeInteger(row.baseRevision)||row.baseRevision<0||++pending>200)throw Error('待同步通道记录无效');
+  out.pendingShared[id]={baseRevision:row.baseRevision};
+ }
  // 对接草稿和气泡：以前默认不带上下文（0 条）。升级时把存着的 0 条统一改成 4 条，只改这一次（之后改回 0 就是 0）
  if(value.contextV2!==true){const bump=p=>{if(p&&p.translationContext===0)p.translationContext=4;};bump(out.defaults);Object.values(out.defaultsByScope).forEach(bump);Object.values(out.chats).forEach(bump);}
  out.contextV2=true;
