@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','26f2c0f12698ba578a0e5fa64621c8c5e43b3d2f')
+          revised=read_notes('candidate-review.tsv','e4e51cffdf17a7ae882ad970210d934be4dc3258')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -735,6 +735,54 @@ jobs:
         with:
           name: import-779
           path: import.txt
+          retention-days: 14
+          if-no-files-found: error
+  recover:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[recover-779]')
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ARCHIVED_SHA: 2ea034491cb48a8c925b542bcbf22b461a9088da
+      ARCHIVED_RUN: '52394716786'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Recover the archived samples with a second digest check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEVEL: load
+          AUDIT_STAGE: ba
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          test "$(gh api "$api/runs/$ARCHIVED_RUN" --jq .head_sha)" = "$ARCHIVED_SHA"
+          gh api "$api/artifacts/18093039312/zip" > "$RUNNER_TEMP/ba.zip"
+          echo "87cf6312f6215940a40061013da85df18d2c7052f42e2efa9683af2c442a49aa  $RUNNER_TEMP/ba.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/ba.zip" -d replay-proof
+          node .github/audit-779/receipt.cjs
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.ARCHIVED_RUN }}
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Cross-check archived build and raw sample tables
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$ARCHIVED_SHA"
+          git show "$ARCHIVED_SHA:.github/audit-779/summary.py" | sed 's/GITHUB_RUN_ID/ARCHIVED_RUN/g;s/GITHUB_SHA/ARCHIVED_SHA/g' > "$RUNNER_TEMP/prior.py"
+          python3 "$RUNNER_TEMP/prior.py"
+          cd handoff && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovered-52394716786
+          path: handoff/
           retention-days: 14
           if-no-files-found: error
   previous:
