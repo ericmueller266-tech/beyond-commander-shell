@@ -439,6 +439,7 @@ internal static partial class Core
         {
             ["tabId"] = t.id, ["supported"] = true, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["active"] = active,
             ["url"] = cur != null ? J.S(cur, "url") : "", ["canBack"] = canBack, ["canFwd"] = canFwd,
+            ["downloadStatus"] = conn.downloads.Count>0 ? "busy" : conn.newDownload ? "new" : "",
             ["tabs"] = new JsonArray(displayTabs.Select(x => (JsonNode)x.DeepClone()).ToArray()),
         };
     }
@@ -720,6 +721,7 @@ internal static partial class Core
         var t = activeTab(); if (!navWanted(t)) return false;
         bool scoped = arg is JsonObject;
         if (scoped && (J.Num(J.Get(arg, "tabId")) != t.id || (J.Get(arg, "epoch") != null && J.Num(J.Get(arg, "epoch")) != hostLayoutEpoch))) return false;
+        if (kind == "downloads") return scoped && await ShowDownloads(t,arg);
         if (kind == "addressFocus")
         {
             if (!scoped || mainWin == null || mainWin.IsDestroyed) return false;

@@ -500,6 +500,7 @@ internal static partial class Core
         var chosen = id == null ? null : tabs.FirstOrDefault(t => t.id == id);
         if (chosen != null && (byUser || chosen.id != activeId)) UnreadCard.Dismiss(chosen);
         int? nextId = chosen?.id;
+        if (nextId != activeId && downloadMenu != null) finishMenu(null);
         if (byUser && chosen != null && nextId == activeId)
         {
             // 正在摆放的那次显示完会给焦点

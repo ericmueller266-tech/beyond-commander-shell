@@ -241,4 +241,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-M2	P1	WhatsApp 媒体栏只打开原输入栏的附件菜单，拒绝误点发送和复用旧菜单	tests/e2e/sites-send-safety.cjs	WhatsApp attachment handoff only clicks the original composer action
 769-S5	P1	停止网页桥时核对账号和工作目录，避免运行表错配关闭其他账号	tests/signal-panel-store/AccountTests.cs	stop bridge: stale runtime row cannot terminate another panel worker
 769-U2	P2	桌宠入库失败不抢回新选择，能够找回生成的形象再保存	tests/e2e/personalization.cjs	late pet storage failure preserves newer selection
-769-H3	P1	下载提示不锁住主窗口，锁屏后恢复同名文件询问队列	tests/launch/Program.cs	PASS nonmodal download queue
+769-H3	P1	下载完成无阻塞弹窗，顶栏进度与同名文件按连接隔离，锁屏不能打开文件位置	tests/launch/Program.cs	PASS nonmodal download list

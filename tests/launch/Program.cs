@@ -1335,65 +1335,74 @@ internal static partial class Core
         finally { File.Delete(file); }
     }
 
-    static void CheckDownloadPrompts(MainForm owner)
+    static void CheckDownloadList(MainForm owner)
     {
-        var dir=Directory.CreateTempSubdirectory("download-prompts-");
+        var dir=Directory.CreateTempSubdirectory("download-list-");
+        var conn=new Cdp(_=>{}){downloadFolder=dir.FullName};
+        var tab=new Tab {id=12,pipe=conn,type="chrome"};
+        var oldId=activeId;
+        tabs.Add(tab);
+        activeId=tab.id;
         try {
-            string MakeFile(string name) {
-                var id=Guid.NewGuid().ToString("D");
-                File.WriteAllText(Path.Combine(dir.FullName,id),"fixture");
-                return FinishDownload(dir.FullName,id,name);
+            string Begin() {
+                string guid=Guid.NewGuid().ToString();
+                DownloadEvent(conn,"Browser.downloadWillBegin",J.Node(new {guid,suggestedFilename="fixture.txt"})).GetAwaiter().GetResult();
+                return guid;
             }
-            var first=MakeFile("fixture.txt");
-            var second=MakeFile("fixture.txt");
-            bool disabled=false;
-            using var escape=new System.Windows.Forms.Timer{Interval=30};
-            escape.Tick+=(_,_)=>{
-                foreach(var prompt in Application.OpenForms.OfType<BrandDialog>().ToArray()){
-                    if(W.IsWindowEnabled(owner.Handle)&&!prompt.Modal)continue;
-                    disabled=true;
-                    prompt.DialogResult=DialogResult.No;
-                    prompt.Close();
-                }
-            };
-            escape.Start();
-            var pending=OfferDownloadLocation(first);
-            if(disabled || !W.IsWindowEnabled(owner.Handle) || pending.IsCompleted)
-                throw new Exception("download prompt blocked the main window");
-            _=OfferDownloadLocation(second);
-            void PumpUntil(Func<bool> ready) {
+            void Progress(string guid,string state) {
+                var pending=DownloadEvent(conn,"Browser.downloadProgress",J.Node(new {guid,state,receivedBytes=4,totalBytes=8}));
                 long limit=Environment.TickCount64+4000;
-                while(!ready()){
+                while(!pending.IsCompleted){
                     Application.DoEvents();
-                    if(Environment.TickCount64>=limit)throw new Exception("download queue stalled");
+                    if(Environment.TickCount64>=limit)throw new Exception("download stalled");
                     Thread.Sleep(1);
                 }
+                pending.GetAwaiter().GetResult();
+                Application.DoEvents();
+                if(!W.IsWindowEnabled(owner.Handle)||owner.OwnedForms.OfType<BrandDialog>().Any())
+                    throw new Exception("download completion must not open a prompt or disable the main window");
             }
-            BrandDialog Current(string file) {
-                var prompt=owner.OwnedForms.OfType<BrandDialog>().Single();
-                if(prompt.Modal||!prompt.Visible||!prompt.BodyControl.Text.StartsWith(Path.GetFileName(file)+"\r\n")||
-                   !W.IsWindowEnabled(owner.Handle)||prompt.AcceptButton!=prompt.ButtonsUi[1])
-                    throw new Exception("download prompt order, owner or default action");
-                return prompt;
-            }
-            var prompt=Current(first);
-            modalOverlay=true;
-            SuspendDownloadPrompt();
-            Application.DoEvents();
-            if(!prompt.IsDisposed||owner.OwnedForms.OfType<BrandDialog>().Any()||completedDownloads.Count!=2)
-                throw new Exception("lock must hide download name without losing queued prompts");
-            modalOverlay=false;
-            PumpUntil(()=>owner.OwnedForms.OfType<BrandDialog>().Any());
-            prompt=Current(first);
-            prompt.ButtonsUi[1].PerformClick();
-            PumpUntil(()=>prompt.IsDisposed&&owner.OwnedForms.OfType<BrandDialog>().Any());
-            Current(second).Close();
-            PumpUntil(()=>pending.IsCompleted);
-            pending.GetAwaiter().GetResult();
-            if(disabled||!W.IsWindowEnabled(owner.Handle)||promptingDownload||completedDownloads.Count!=0)
-                throw new Exception("download dismissal left the main window disabled");
-            Console.WriteLine("PASS nonmodal download queue, same name, lock, resume, decline and close");
-        } finally { dir.Delete(true); }
+            var first=Begin();
+            var second=Begin();
+            File.WriteAllText(Path.Combine(dir.FullName,first),"one");
+            File.WriteAllText(Path.Combine(dir.FullName,second),"two");
+            Progress(second,"inProgress");
+            var status=DownloadRows(conn)[0];
+            if(J.S(status,"state")!="inProgress" || J.N0(status,"received")!=4 || J.N0(status,"total")!=8)
+                throw new Exception("download progress");
+            Progress(first,"completed");
+            Progress(second,"completed");
+            Progress(second,"completed");
+            var rows=DownloadRows(conn).AsArray();
+            if(rows.Count!=2||J.S(rows[0],"name")!="fixture (1).txt"||J.S(rows[1],"name")!="fixture.txt"||
+                rows.Any(r=>J.S(r,"state")!="completed")||!conn.newDownload||conn.downloads.Count!=0||
+                rows.ToJsonString().Contains(dir.Name)||File.ReadAllText(conn.recentDownloads[0].Path)!="two")
+                throw new Exception("download completion, names, duplicate or disclosure");
+            var other=new Cdp(_=>{});
+            if(!CanShowDownloads(conn)||CanShowDownloads(other)||DownloadRows(other).AsArray().Count!=0)
+                throw new Exception("download scope");
+            using var popup=new MenuWindow(owner);
+            menuWin=popup;
+            var pendingMenu=showMenuAt(null,-16000,-16000,"light",conn);
+            if(!W.IsWindowEnabled(owner.Handle)||menuDone==null||downloadMenu!=conn)
+                throw new Exception("opening list must leave owner enabled");
+            overlay=true;
+            handleMenuReply(popup,J.Node(new {k="pick",request=menuRequest,id=first}));
+            if(!pendingMenu.IsCompleted||pendingMenu.Result!=null||menuDone!=null||downloadMenu!=null)
+                throw new Exception("locked menu may not reveal files");
+            overlay=false;
+            menuWin=null;
+            if(!CanShowDownloads(conn)||DownloadRows(conn).AsArray().Count!=2)
+                throw new Exception("missing files after unlock");
+            string live=Begin();
+            for(int i=0;i<32;i++)Progress(Begin(),"canceled");
+            if(conn.recentDownloads.Count!=31||conn.downloads.Count!=1||conn.downloads[live].State!="inProgress")
+                throw new Exception("history must be bounded without losing active downloads");
+            Console.WriteLine("PASS nonmodal download list, progress, same name, scope, lock, resume, cancel and retention");
+        } finally {
+            overlay=false; menuWin=null; finishMenu(null);
+            tabs.Remove(tab);activeId=oldId;dir.Delete(true);
+        }
     }
 
     [STAThread]
@@ -1438,7 +1447,7 @@ internal static partial class Core
             using var owner=new MainForm(800,560,false){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
             mainWin=owner;
             owner.Show();
-            CheckDownloadPrompts(owner);
+            CheckDownloadList(owner);
             int shown=0;
             using var close=new System.Windows.Forms.Timer{Interval=50};
             close.Tick+=(_,_)=>{

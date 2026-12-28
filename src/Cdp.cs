@@ -30,7 +30,16 @@ internal sealed class Cdp
     public readonly HashSet<string> checkedGeminiPins = new();
     public Dictionary<string, Task<string>> navSess;          // 网页 id → 会话（顶栏用）
     public string downloadFolder;
-    public readonly Dictionary<string,(string Folder,string Name)> downloads = new();
+    // 下载记录只属于这个连接。切换环境不共享，连接释放后不保留路径。
+    public sealed class Download(string id,string folder,string name)
+    {
+        public readonly string Id=id, Folder=folder, Name=name;
+        public string State="inProgress", Path;
+        public double Received, Total;
+    }
+    public readonly Dictionary<string,Download> downloads = new();
+    public readonly List<Download> recentDownloads = new();
+    public bool newDownload;
     public bool themeFollowing;
     public bool guardLockLogged;                              // 补丁兜底锁装不上（只记一次日志）
     public bool schemeFixLogged;                              // R50：深浅色被清掉、重设过一次（只记一次日志）

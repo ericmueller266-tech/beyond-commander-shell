@@ -943,6 +943,9 @@ body.navmode .titlebar .pill { display: none; }   /* 省地方：环境类型的
 .nav-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .nav-btn:active:not(:disabled) { background: var(--press); }
 .nav-btn:disabled { color: var(--ink-4); }
+#navDownloads { position:relative; }
+#navDownloads:is([data-state="busy"],[aria-expanded="true"]) { color:var(--primary); background:var(--brass-soft); }
+#navDownloads[data-state="new"]::after { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--primary); }
 
 /* 顶栏时间：两行「时 / 分」，和世界时钟插件一样 */
 .nav-btn.nav-clock { width: 30px; display: grid; place-items: center; padding: 0; font: 650 10.5px/1 var(--font-ui, inherit); font-variant-numeric: tabular-nums; letter-spacing: -.1px; color: var(--ink); }

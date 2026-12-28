@@ -22,6 +22,9 @@ internal static partial class Core
         // 先把“这次菜单的结果”拿走再藏窗口：藏起正在用的窗口时，WinForms 当场就发“失去焦点”（Deactivate），
         // 那边又调一次 finishMenu(null)。以前结果还没拿走，就被那一次抢先填成“没选”——点哪一项都像没点（Electron 的 blur 是之后才到的）
         var r = menuDone; menuDone = null; menuAt = null;
+        downloadMenu = null;
+        clearTimeout(downloadRefresh);
+        downloadRefresh = null;
         clearTimeout(menuWatch);
         if (menuSend != null && menuWin != null && !menuWin.IsDisposed) menuWin.OffLoaded(menuSend);
         menuSend = null;
@@ -75,8 +78,12 @@ internal static partial class Core
     static void handleMenuReply(MenuWindow window, JsonNode message)
     {
         if (window != menuWin || !currentMenuReply(message)) return;
+        if (downloadMenu != null && !CanShowDownloads(downloadMenu)) { finishMenu(null); return; }
         string k = J.S(message, "k");
-        if (k == "size") menuSize(message);
+        if (k == "size") {
+            menuSize(message);
+            if (downloadMenu != null && window.Visible) downloadMenu.newDownload = false;
+        }
         else if (k == "pick") finishMenu(J.Str(J.Get(message, "id")));
     }
 
@@ -86,12 +93,13 @@ internal static partial class Core
         if (menuWin == null || menuWin.IsDisposed || menuAt == null || sz == null) return;
         double dpr = J.N0(sz, "dpr"); if (dpr <= 0) dpr = 1;
         double cw = Math.Max(60, Math.Min(600, Math.Round(J.N0(sz, "w")))), ch = Math.Max(30, Math.Min(1200, Math.Round(J.N0(sz, "h"))));
+        if (downloadMenu != null) ch = Math.Min(460, ch);
         int w = R(cw * dpr), hgt = R(ch * dpr);
         var at = menuAt.Value;
         var wa = Screen.FromPoint(new Point(at.x, at.y)).WorkingArea; double PAD = 10 * dpr;      // 菜单在小窗口里左上留了 10 的阴影边
         hgt = Math.Min(hgt, wa.Height); w = Math.Min(w, wa.Width);
         double x = at.x - PAD + 2 * dpr, y = at.y - PAD + 2 * dpr;
-        if (x + w > wa.Right) x = Math.Max(wa.X, at.x - w + PAD);           // 右边放不下：往左翻
+        if (downloadMenu != null || x + w > wa.Right) x = Math.Max(wa.X, at.x - w + PAD);
         if (y + hgt > wa.Bottom) y = Math.Max(wa.Y, wa.Bottom - hgt);       // 下面放不下：往上挪
         x = Math.Clamp(x, wa.Left, wa.Right - w); y = Math.Clamp(y, wa.Top, wa.Bottom - hgt);
         W.SetWindowPos(menuWin.Handle, 0 /* HWND_TOP */, R(x), R(y), w, hgt, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER);
@@ -122,7 +130,7 @@ internal static partial class Core
     }
 
     // 在屏幕上的某一点弹出指挥舱的菜单（界面里的右键菜单、桌宠的右键菜单共用这一套样式），返回点中的那一项的 id（没选是 null）
-    static Task<object> showMenuAt(JsonNode itemList, int screenX, int screenY, string theme)
+    static Task<object> showMenuAt(JsonNode itemList, int screenX, int screenY, string theme, Cdp downloads = null)
     {
         {
             finishMenu(null);
@@ -131,6 +139,7 @@ internal static partial class Core
             menuAt = (screenX, screenY);
             var done = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);   // 回复界面排到之后做，不在藏窗口的半路上
             menuDone = done;
+            downloadMenu = downloads;
             long request = ++menuRequest;
             var items = itemList?.DeepClone();
             w.BackColor = theme == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
@@ -139,7 +148,12 @@ internal static partial class Core
             send = () =>
             {
                 if (menuSend == send) menuSend = null;
-                if (!w.IsDisposed && menuDone == done) { w.Post(new JsonObject { ["k"] = "menu", ["request"] = request, ["v"] = new JsonObject { ["items"] = items, ["theme"] = theme } }); watch(1500); }
+                if (w.IsDisposed || menuDone != done) return;
+                if (downloads != null) {
+                    if (!CanShowDownloads(downloads)) { finishMenu(null); return; }
+                    PostDownloads(downloads, false);
+                } else w.Post(new JsonObject { ["k"] = "menu", ["request"] = request, ["v"] = new JsonObject { ["items"] = items, ["theme"] = theme } });
+                watch(1500);
             };
             if (w.Loading) { menuSend = send; w.OnceLoaded(send); watch(6000); } else send();
             return done.Task;

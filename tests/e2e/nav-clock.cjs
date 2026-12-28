@@ -21,6 +21,7 @@ const UI = path.resolve(process.argv[2]);
     };
     window.__ls = {}; window.__S = S; window.__menus = []; window.__picks = [];
     const fn = (name) => (...args) => {
+      if (name === 'nav') window.__navCall=args;
       if (name === 'popupMenu') { window.__menus.push(args[0]); return Promise.resolve(window.__picks.shift() ?? null); }
       return Promise.resolve(name === 'state' ? S : null);
     };
@@ -30,6 +31,48 @@ const UI = path.resolve(process.argv[2]);
   await page.waitForTimeout(400);
   const nav = (tabId) => page.evaluate((id) => { window.__ls.state({ ...window.__S, activeId: id }); window.__ls.navbar({ tabId: id, url: 'https://web.whatsapp.com/', supported: true, active: true, tabs: [] }); }, tabId);
   await nav(1);
+  const downloads=page.locator('#navDownloads');
+  await downloads.click();
+  const [kind,action]=await page.evaluate(()=>window.__navCall);
+  assert.equal(kind,'downloads');
+  assert.equal(action.tabId,1);
+  assert.equal(action.epoch,1);
+  assert.ok(action.x>0 && action.y>0);
+  await page.evaluate(()=>window.__ls.navbar({tabId:1,active:true,supported:true,tabs:[],downloadStatus:'new'}));
+  assert.equal(await downloads.getAttribute('data-state'),'new');
+  await nav(2);
+  assert.equal(await downloads.getAttribute('data-state'),'');
+  await nav(1);
+  const panel=await browser.newPage({viewport:{width:372,height:320}});
+  panel.on('pageerror',e=>errors.push(e.message));
+  await panel.addInitScript(()=>{
+    window.menuApi={on:fn=>window.feed=fn,size:(w,h)=>window.menuSize=[w,h],pick:id=>window.chosen=id};
+  });
+  await panel.goto(require('node:url').pathToFileURL(path.join(UI,'menu.html')).href);
+  const row={state:'completed',id:'done',name:'<img src=x> (1).txt',total:8192,received:8192};
+  for(const theme of ['light','dark']){
+    await panel.evaluate(theme=>window.feed({downloads:[],theme,available:true}),theme);
+    assert.match(await panel.locator('#root').innerText(),/暂无下载/);
+    const data={theme,downloads:[{...row,state:'inProgress',id:'busy',received:4096},{...row,state:'canceled',id:'cancel'},row]};
+    await panel.evaluate(v=>window.feed(v),data);
+    const buttons=panel.locator('.download-row');
+    assert.equal(await buttons.count(),3);
+    assert.ok(await buttons.first().isDisabled() && await buttons.nth(1).isDisabled());
+    assert.equal(await panel.locator('progress').evaluate(el=>el.position),0.5);
+    assert.equal(await panel.locator('img').count(),0);
+    await buttons.last().focus();
+    data.downloads[0].received=6144;
+    await panel.evaluate(v=>window.feed({...v,update:true}),data);
+    assert.equal(await panel.locator('progress').evaluate(el=>el.position),0.75);
+    assert.equal(await panel.evaluate(()=>document.activeElement.dataset.id),'done');
+    await panel.keyboard.press('Enter');
+    assert.equal(await panel.evaluate(()=>window.chosen),'done');
+    await panel.evaluate(v=>window.feed(v),data);
+    await panel.keyboard.press('Escape');
+    assert.equal(await panel.evaluate(()=>window.chosen),null);
+  }
+  await panel.close();
+  console.log('PASS downloads button and menu, workspace switch, progress, keyboard and themes');
   const clock = page.locator('#navClock');
   assert.equal(await clock.isVisible(), true, '顶栏要有时间');
   // 每次比对时现算预期时间（测试跑的过程中可能刚好跨过一分钟）
