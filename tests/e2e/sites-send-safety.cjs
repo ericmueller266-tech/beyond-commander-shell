@@ -747,7 +747,16 @@ async function checkSubmission(page,site) {
   await photo.click();
   await page.evaluate(()=>document.querySelector('#draft').requestSubmit(document.querySelector('#photo')));
   assert.deepEqual(await take(),[],site+' external form with stale hidden caption');
-  await page.evaluate(()=>document.querySelector('[name=caption]').value='');
+  await page.evaluate(()=>{
+    document.querySelector('[name=caption]').value='';
+    const canvas=document.querySelector('#portal canvas');
+    canvas.dataset.attachmentId='first';
+    document.addEventListener('bt-final-click',()=>{canvas.dataset.attachmentId='second';},{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(()=>document.querySelector('#portal canvas').dataset.attachmentId==='second');
+  assert.deepEqual(await take(),[],site+' no permission for a replaced captionless attachment');
+  assert.deepEqual(reads.splice(0),[['media','']]);
   await photo.click();
   await page.waitForFunction(()=>deliveries.length===2);
   assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');

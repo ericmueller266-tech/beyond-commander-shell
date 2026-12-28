@@ -102,10 +102,11 @@ function guardExtraEvents(e) {
     const submit=e.type==='submit';
     const action=adapter.nativeAction(submit?e.submitter:target,submit?target:null);
     if (action!==null) {
+        const sameMedia=action && adapter.watchMedia(action.button);
         if (action && translatorReady() && (e.type==='click' || submit) &&
             !action.button.dispatchEvent(new Event('bt-final-'+e.type,{bubbles:true,cancelable:true}))) {
             const final=adapter.nativeAction(action.button,submit?target:null);
-            if (final?.editor===action.editor && final.button===action.button && final.text===action.text &&
+            if (final?.editor===action.editor && final.button===action.button && final.text===action.text && sameMedia() &&
                 readSendEditor(final.editor,'media',final.button)===(action.text ?? '')) {
                 acceptedEvents.add(e);
                 return;

@@ -532,11 +532,12 @@ function installSendGate() {
       }
       const safe = watchComposer(el,true).body;
       const form = button.form;
+      const sameMedia = composerAdapter.watchMedia(button);
       void machine.releaseMedia(el, button, () => {
         const surface = composerAdapter.nativeAction(button);
         return surface?.editor === el && surface.button === button && button.form === form && !button.disabled &&
           surface.text === native.text && surface.voice===native.voice &&
-          !safeComposer?.hasCaption(el) && !document.hidden && strictGuardReady() && !offline() && safe();
+          !safeComposer?.hasCaption(el) && !document.hidden && strictGuardReady() && !offline() && safe() && sameMedia();
       }, native.text);
       return true;
     }
