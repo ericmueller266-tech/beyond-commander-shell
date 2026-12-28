@@ -22,7 +22,7 @@ frontend/core/translation-render.js	all	缓存代次、历史消息复用、请�
 frontend/ui/menu.js	all	按 ID 选择，进度更新保留按钮，Esc 关闭。
 frontend/ui/menu.html	all	菜单资源和 CSP。
 frontend/ui/menu.css	all	下载列表可滚动，顶部关闭按钮。
-frontend/ui/app.js	2355-3479	翻译、设置、备份预检、遮罩与主题回执。窗口控制、菜单、键盘拖放、地址、下载、更新与时区。关闭按钮与中键均直接请求宿主。
+frontend/ui/app.js	all	输入和界面焦点、锁定、列表搜索、主页罗盘、显示和通道、账号及批量操作、体检、主题、更新、窗口和时区。关闭及中键同走顶栏。批量导入计数、极多分组和迟到状态需边界复核。
 src/Core/Core.NotificationCard.cs	all	提示路由、异步图标和窗口释放。
 src/Core/Core.T_Menu.cs	all	失焦交接、菜单请求归属和延迟回调，实际无响应仍需现场复核。
 src/Core/Core.R_Theme.cs	all	下载完成事件无直接模态窗，梳理主题准备合并、界面遮罩、并发与超时，浮起窗同步隐藏后改父窗有卡顿风险。

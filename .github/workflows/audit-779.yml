@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','75e85d9952b1ef8785ef4864bb768583222c667e')
+          revised=read_notes('candidate-review.tsv','b5ce98a9aaf1f4cc46e67515d667614486ef3823')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -167,6 +167,9 @@ jobs:
           echo "::notice title=Diagnostics::health $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/health.txt | paste -sd ' ')"
       - name: Map native stacking, minimization, shutdown and desktop test entry points
         run: |
+          git grep -nIE 'bitAll|adsAll|addBit\b|addAds\b|tidyAdsTabs|Target\.closeTarget' HEAD -- frontend src tests tools | cut -d: -f2- | cut -c1-195 > evidence/profiles.txt
+          echo "::notice title=Profiles::batch $(grep -E 'bitAll|adsAll' evidence/profiles.txt | grep '^src/' | paste -sd ' ')"
+          echo "::notice title=Profiles::remaining $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/profiles.txt | paste -sd ' ')"
           git grep -nIE 'Bridge\.Shim|__btPost|OnWebMessage\(|\.PostWebMessageAsJson|\.WebMessageReceived|CheckGoogleMini' HEAD -- src frontend tests | cut -d: -f2- | cut -c1-150 > evidence/workspace.txt
           echo "::notice title=Workspace refs::ipc $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/workspace.txt | paste -sd ' ')"
           git grep -nIE 'WorkspaceAnchor\(|googleWindow|GoogleTranslateWindow|CheckGoogleMini|google-mini|google-window|[Gg]oogle[Mm]ini|HWND_TOPMOST|SetWinEventHook|EVENT_SYSTEM_FOREGROUND|googl(e|e翻译).*(置顶|窗口)' "$BASE" -- src tests .github | cut -d: -f2- | cut -c1-240 > evidence/stack.txt
