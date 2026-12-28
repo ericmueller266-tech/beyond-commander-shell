@@ -178,6 +178,9 @@
         } catch {}
         if(handoff){await Promise.resolve();handoff.restore();}
         if (await waitForPaste(el,target,check,sitePasted,handoff?.confirmCommit)) return true;
+        // The site can still commit a cancelled paste after the last poll.
+        // Retrying here can dispatch once and restore the body after sending.
+        if (sitePasted) throw Object.assign(Error('网页尚未确认粘贴，请核对草稿后重试'), {unconfirmed:true});
         // Some editors drop a single programmatic insert; retry a couple of times before giving up so a
         // transient failure doesn't force the "译文未稳定写入" copy fallback.
         for (let attempt = 0; attempt < 3; attempt++) {
