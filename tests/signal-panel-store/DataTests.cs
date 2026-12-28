@@ -295,7 +295,14 @@ static class DataTests
             File.WriteAllText(marker, "{\"original\":true}");
             var imported = new JsonObject { ["name"]="Account4", ["imported"]=true, ["dataDir"]=ext, ["cdpPort"]=9444, ["webPort"]=7888 };
             var store = new PanelStore(r,d);
-            store.MutateAccounts(items => items.Add(imported));
+            if (overlap)
+            {
+                // 旧版本遗留的重叠目录仍须在迁移入口拒绝，不能依赖新面板的写入校验。
+                var legacy = store.GetAccounts();
+                legacy.Add(imported);
+                PanelStore.WriteJsonList(store.ConfigPath, legacy);
+            }
+            else store.MutateAccounts(items => items.Add(imported));
             var before = File.ReadAllBytes(store.ConfigPath);
             try
             {
