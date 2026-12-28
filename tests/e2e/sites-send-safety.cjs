@@ -1526,6 +1526,74 @@ async function checkDrawerReconnect(browser) {
     console.log('PASS media reconnect keeps selection or requires explicit choice');
   } finally { await page.close(); }
 }
+async function checkWhatsAppAttachmentMenu(browser) {
+  const page=await browser.newPage();
+  try {
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:
+      '<main id="main"><header><span title="+12025550112"></span></header><footer><div contenteditable="true">Draft</div></footer></main><section id="ui"></section>'}));
+    await page.goto('https://web.whatsapp.com/');
+    await page.addScriptTag({path:require('node:path').resolve(process.argv[2],'..','contentscript','wbx-media-draft.js')});
+    await page.evaluate(()=>{
+      const replies={connect:{accounts:['fixture']},list:{items:[{id:1,title:'test'}]},
+        preview:{contentType:'image/gif',base64:'R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='},
+        file:{contentType:'video/mp4',base64:'AQI='}};
+      window.chrome??={};
+      window.chrome.runtime={sendMessage:async ({action})=>({ok:true,value:replies[action]})};
+      const delay=window.setTimeout,footer=document.querySelector('footer'),header=document.querySelector('header span');
+      window.setTimeout=(fn,ms,...args)=>delay(()=>{
+        if(ms===100&&window.switchPending){
+          window.switchPending=false;header.title='+12025550113';
+          footer.querySelector('button').ariaLabel='Attach';
+        }
+        fn(...args);
+      },ms===100||ms===70?0:ms);
+      window.begin=mode=>{
+        closeBeyondMediaDraft();
+        document.querySelectorAll('.fixture').forEach(n=>n.remove());
+        window.events=[];window.done=false;window.switchPending=mode==='switch';
+        header.title='+12025550112';
+        const add=(parent,label,action)=>{
+          const button=document.createElement('button');
+          button.className='fixture';button.ariaLabel=label;
+          button.onclick=()=>{events.push(label);action?.();};
+          parent.append(button);return button;
+        };
+        const menu=()=>add(document.body,'Photos & videos',()=>{
+          const input=document.createElement('input');
+          input.type='file';input.accept='video/*';input.className='fixture';
+          input.onchange=()=>{
+            events.push(input.files[0].name);
+            const video=document.createElement('video');
+            video.className='fixture';video.src=URL.createObjectURL(input.files[0]);document.querySelector('main').append(video);
+            add(document.querySelector('main'),'Send');
+          };
+          document.body.append(input);input.click();
+        }).setAttribute('role','menuitem');
+        if(mode==='outside')add(document.querySelector('header'),'Profile');
+        if(mode==='send')add(footer,'Send file');
+        if(mode==='unknown'||mode==='switch')add(footer,mode==='switch'?'Emoji':'Unknown');
+        if(mode==='ambiguous')add(footer,'Attach');
+        if(['ok','ambiguous','stale-menu'].includes(mode)){
+          add(footer,'附加',menu).innerHTML='<span data-icon="wds-ic-plus-rounded"></span>';
+          if(mode==='stale-menu')menu();
+        }
+        openBeyondMediaDraft({ui:document.querySelector('#ui'),guardReady:()=>true,notify:()=>window.done=true,onClose(){}});
+      };
+    });
+    const results={};
+    for(const mode of ['outside','send','unknown','switch','ambiguous','stale-menu','ok']){
+      await page.evaluate(mode=>begin(mode),mode);
+      await page.locator('.bt-media-tile').click();
+      await page.getByRole('button',{name:'作为视频加入草稿'}).click();
+      await page.waitForFunction(()=>done||/菜单|原聊天/.test(document.querySelector('#bt-media-drawer [role=status]')?.textContent),null,{timeout:5000});
+      results[mode]=await page.evaluate(()=>[done,events]);
+    }
+    assert.deepEqual(results,{outside:[false,[]],send:[false,[]],unknown:[false,[]],switch:[false,[]],
+      ambiguous:[false,[]],'stale-menu':[false,[]],ok:[true,['附加','Photos & videos','clip.mp4']]},
+      'WhatsApp attachment handoff only clicks the original composer action');
+    console.log('PASS WhatsApp scoped attachment menu, stale chat and file handoff');
+  } finally { await page.close(); }
+}
 async function checkAttachmentHandoff(browser) {
   const page=await browser.newPage();
   const errors=[];
@@ -1595,6 +1663,7 @@ async function main(){
   const browser=await chromium.launch();
   try{
     await checkDrawerReconnect(browser);
+    await checkWhatsAppAttachmentMenu(browser);
     await checkAttachmentHandoff(browser);
     await startupRoutes(browser);
     const page=await browser.newPage();

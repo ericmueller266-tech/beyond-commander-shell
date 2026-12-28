@@ -235,30 +235,39 @@
    const documentFile=file.type==='image/gif', before=nativeDraftEvidence(main,file);
    if(before.size)throw Error('请先处理当前的 WhatsApp 附件草稿。');
    const transfer=new DataTransfer();transfer.items.add(file);
-   const buttonLabel=n=>[n.getAttribute('aria-label'),n.getAttribute('title'),n.getAttribute('data-testid'),n.getAttribute('data-icon'),n.textContent].filter(Boolean).join(' ').trim();
-   // 中文版 WhatsApp 的“+”标签是“附加”，图标名也会换（plus-rounded / wds-ic-plus…），只要沾边就算
-   const isAttach=n=>{const label=buttonLabel(n);return /(attach|attachment|clip|paperclip|media|photo|file|plus|附件|附加|添加|加号|媒体|照片|文件|相片|파일|adjuntar|pièce jointe)/i.test(label)||!!n.querySelector?.('[data-icon*="clip" i],[data-icon*="plus" i],[data-icon*="attach" i],[data-testid*="attach" i],[data-testid*="media" i]');};
-   const notAttach=n=>/(emoji|sticker|gif|voice|ptt|mic|send|表情|贴纸|语音|发送|录音)/i.test(buttonLabel(n)+' '+[...(n.querySelectorAll?.('[data-icon]')||[])].map(x=>x.getAttribute('data-icon')).join(' '));
-   const visibleNode=n=>typeof n.getClientRects==='function'&&n.getClientRects().length;
+   // 附件入口必须是原输入栏中唯一的已知按钮。未知按钮可能是发送，页面其余位置也可能有同名控件。
+   const label=/^(?:attach(?:ment| files?)?|paperclip|plus|附件|附加|添加附件|加号|파일|adjuntar|pièce jointe)$/i;
+   const icon=/^(?:wds-ic-)?(?:clip|paperclip|plus|attach(?:ment)?)(?:[-_](?:rounded|filled|outline|button))*$/i;
+   const usable=n=>n.getClientRects().length&&!n.disabled&&!n.closest('[data-tr-owned],[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]')&&getComputedStyle(n).visibility==='visible';
    const findAttach=()=>{
-     const roots=[footer,main,...document.querySelectorAll('[role="dialog"],[data-testid*="drawer" i]')].filter(Boolean);
-     for(const root of roots){if(typeof root.querySelectorAll!=='function')continue;const found=[...root.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>visibleNode(n)&&!n.disabled&&!n.closest?.('[data-tr-owned]')&&isAttach(n));if(found)return found;}
-     const any=[...document.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>visibleNode(n)&&!n.disabled&&!n.closest?.('[data-tr-owned]')&&isAttach(n));
-     if(any)return any;
-     // 认不出标签：取输入栏里第一个不是表情 / 贴纸 / 语音 / 发送的按钮（WhatsApp 的“+”排第一）。点错也只会打不开下面要核对的菜单
-     return [...footer.querySelectorAll('button,[role="button"]')].find(n=>visibleNode(n)&&!n.disabled&&!n.closest?.('[data-tr-owned]')&&!notAttach(n));
+     if(!current()||resolveEditor()!==editor||editor.closest('footer')!==footer)throw Error('原聊天输入框已变化，请重新选择附件。');
+     const candidates=[...footer.querySelectorAll('button,[role="button"]')].filter(n=>{
+       if(!usable(n))return false;
+       const labels=[n.getAttribute('aria-label'),n.getAttribute('title'),n.textContent].filter(Boolean).map(s=>s.trim());
+       const icons=[n,...n.querySelectorAll('[data-icon],[data-testid]')].flatMap(el=>[el.getAttribute('data-icon'),el.getAttribute('data-testid')]).filter(Boolean);
+       if(/send|voice|ptt|emoji|sticker|gif|发送|语音|录音|表情|贴纸/i.test([...labels,...icons].join(' ')))return false;
+       return labels.some(s=>label.test(s))||icons.some(s=>icon.test(s));
+     });
+     if(candidates.length>1)throw Error('无法唯一确认 WhatsApp 的附件菜单，请手动添加。');
+     return candidates[0];
    };
    let attachButton=findAttach();
    for(let n=0;!attachButton&&n<20;n++){await new Promise(r=>setTimeout(r,100));attachButton=findAttach();}
    if(!attachButton)throw Error('未找到 WhatsApp 的附件菜单，请确认当前聊天已加载后重试。');
-   const menuItem=()=>[...document.querySelectorAll('[role="menuitem"]')].find(n=>{
-     const label=(n.getAttribute('aria-label')||n.textContent).trim();
-     return !n.closest('#ct-ui')&&n.getClientRects().length&&(documentFile?/^(Document|文档|文件)$/i:/^(Photos? (?:&|and) videos?|照片和视频|相片和影片|照片和影片)$/i).test(label);
-   });
-   if(!menuItem())attachButton.click();
+   const menuItem=()=>{
+     const items=[...document.querySelectorAll('[role="menuitem"]')].filter(n=>{
+       const title=(n.getAttribute('aria-label')||n.textContent).trim();
+       return !n.closest('#ct-ui')&&usable(n)&&(documentFile?/^(Document|文档|文件)$/i:/^(Photos? (?:&|and) videos?|照片和视频|相片和影片|照片和影片)$/i).test(title);
+     });
+     if(items.length>1)throw Error('无法确认附件菜单，请关闭其他菜单后重试。');
+     return items[0];
+   };
+   // 文件选择器可能挂在页面顶层，不能借用点击前就已打开的其他菜单。
+   if(menuItem())throw Error('请先关闭已打开的附件菜单后重试。');
+   attachButton.click();
    for(let n=0;n<12&&!menuItem();n++)await new Promise(r=>setTimeout(r,70));
    const item=menuItem();
-   if(!item||!current())throw Error('未能确认原聊天的附件菜单，请重新选择附件。');
+   if(!item||!current()||resolveEditor()!==editor)throw Error('未能确认原聊天的附件菜单，请重新选择附件。');
    // WhatsApp creates its file input in a portal when the menu item is clicked.
    // Capture only that synchronous chooser, then let its own change handler build the draft.
    let target=null;
@@ -271,7 +280,7 @@
    }
    document.addEventListener('click',capture,true);
    try{item.click();}finally{document.removeEventListener('click',capture,true);}
-   if(!target||!current())throw Error('网页未打开所选类型的附件入口。');
+   if(!target||!current()||resolveEditor()!==editor)throw Error('网页未打开所选类型的附件入口。');
    target.files=transfer.files;target.dispatchEvent(new Event('change',{bubbles:true}));
    const deadline=Date.now()+6000;
    while(Date.now()<deadline){
