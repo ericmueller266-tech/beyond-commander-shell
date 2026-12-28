@@ -98,15 +98,28 @@ try {
     [IO.File]::WriteAllText($library, 'new')
     [IO.File]::WriteAllText($page, 'new page')
     [IO.File]::WriteAllText($flag, 'upgrade')
-    $reader = [IO.File]::Open($flag, 'Open', 'Read', 'Read')
+    foreach ($sharing in @('Read', 'ReadWrite')) {
+        $reader = [IO.File]::Open($flag, 'Open', 'Read', $sharing)
+        try {
+            $blocked = $false
+            try { & $scriptFile -App $app -Restore }
+            catch { $blocked = $true }
+            $untouched = [IO.File]::ReadAllText($library) -eq 'new' -and
+                [IO.File]::ReadAllText($page) -eq 'new page' -and [IO.File]::ReadAllText($flag) -eq 'upgrade'
+            Write-Output "locked panel marker blocked=$blocked untouched=$untouched share=$sharing"
+            if (!$blocked -or !$untouched) { throw 'Locked marker left mixed program and panel versions' }
+        } finally { $reader.Dispose() }
+    }
+    # If an ordinary file cannot be replaced, the new panel must remain selected.
+    $reader = [IO.File]::Open($page, 'Open', 'Read', 'Read')
     try {
         $blocked = $false
         try { & $scriptFile -App $app -Restore }
         catch { $blocked = $true }
-        $untouched = [IO.File]::ReadAllText($library) -eq 'new' -and
-            [IO.File]::ReadAllText($page) -eq 'new page' -and [IO.File]::ReadAllText($flag) -eq 'upgrade'
-        Write-Output "locked panel marker blocked=$blocked untouched=$untouched"
-        if (!$blocked -or !$untouched) { throw 'Locked marker left mixed program and panel versions' }
+        if (!$blocked -or [IO.File]::ReadAllText($flag) -ne 'upgrade' -or
+            [IO.File]::ReadAllText($library) -ne 'new' -or [IO.File]::ReadAllText($page) -ne 'new page') {
+            throw 'Failed preflight changed the native panel selection'
+        }
     } finally { $reader.Dispose() }
     & $scriptFile -App $app -Restore
     if ([IO.File]::Exists($flag) -or [IO.File]::ReadAllText($library) -ne 'old' -or
