@@ -73,13 +73,15 @@ jobs:
                           todo=','.join(x for x in [f'1-{a-1}' if a>1 else '',f'{b+1}-{n}' if b<n else ''] if x)
                       tsv.writerow([name,sha,len(data),n,seen,todo,reason])
               print(label,rev,len(tree))
-          items = list(csv.reader(git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines(),delimiter='\t'))[1:]
+          items = [line.split('\t') for line in git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines()[1:]]
+          assert len(items)==259 and sum(r[1]=='P0' for r in items)==43
+          assert sum(r[4]=='-' for r in items)==8
           with (root / 'history.tsv').open('w', encoding='utf-8') as out:
               tsv = csv.writer(out,delimiter='\t',lineterminator='\n')
               tsv.writerow(['编号','级别','核对内容','入口','定位','候选匹配行','执行证据'])
               for key,level,title,path,needle in items:
                   hits = [] if needle == '-' else [str(i) for i,s in enumerate(pathlib.Path(path).read_text(encoding='utf-8-sig').splitlines(),1) if needle in s]
-                  tsv.writerow([key,level,title,path,needle,','.join(hits),'待复核'])
+                  out.write('\t'.join([key,level,title,path,needle,','.join(hits),'待复核'])+'\n')
           print('registry',len(items),'P0',sum(r[1]=='P0' for r in items),'unlocated',[r[0] for r in items if r[-1]=='-'])
           def locate(label,pattern,*paths):
               raw=git('grep','-nI','-i','-E',pattern,os.environ['BASE'],'--',*paths)
@@ -105,7 +107,7 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = 13767995f1a9b1014e68a8ae7278143052b73b11
           git -c core.quotePath=false ls-tree -r FETCH_HEAD > evidence/payload-tree.txt
           git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
-          git diff --binary "$BASE" HEAD -- frontend tests > evidence/product-and-regressions.patch
+          git diff --binary "$BASE" HEAD -- src frontend tests > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
           cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -195,6 +197,107 @@ jobs:
           node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Check observations, partial removals, moves and remounts
         run: node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
+  attempts:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    timeout-minutes: 4
+    steps:
+      - name: Locate failing assertions without publishing log contents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, re, json, subprocess
+          def read(route):
+              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route]).decode('utf8','replace')
+          jobdata=json.loads(read('runs/52387250361/jobs?per_page=100'))
+          for job in jobdata['jobs']:
+              assert job['head_sha']=='b09be46f100fa3db3cace407375d0af66e3ed8ec'
+              print('::notice title=Prior job::',job['name'],job['id'],job['conclusion'])
+              if job['conclusion']!='failure': continue
+              log=read('jobs/'+str(job['id'])+'/logs')
+              commands=re.findall(r'\+ node (tests/[a-zA-Z0-9_./-]+\.cjs)',log)
+              frames=re.findall(r'(?:tests|frontend|tools)/[a-zA-Z0-9_./-]+\.[cm]?js:\d+(?::\d+)?',log)
+              signals=re.findall(r'AssertionError|TimeoutError|TypeError|SyntaxError|ReferenceError|ENOENT|ERR_[A-Z_]+|Timeout \d+ms exceeded|not ok \d+',log)
+              print('::notice title=Prior failure::',job['id'],commands[-3:],frames[-10:],signals[-6:])
+          PY
+  previous:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: replay-52387250831-1-nightly
+          run-id: 52387250831
+          github-token: ${{ github.token }}
+          path: replay-proof
+      - name: Reconcile the original interrupted validation without re-running its sample
+        env:
+          LEVEL: nightly
+          AUDIT_STAGE: initial-nightly
+          ARCHIVED_SHA: b09be46f100fa3db3cace407375d0af66e3ed8ec
+        run: node .github/audit-779/receipt.cjs
+  crm:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.408
+      - name: Compare identical synthetic storage fixtures with the shipping merge implementation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C baseline rev-parse HEAD) -ne $env:BASE -or (git -C candidate rev-parse HEAD) -ne $env:GITHUB_SHA) {throw 'SHA mismatch'}
+          Copy-Item candidate/tests/launch/StorageSnapshots.cs baseline/tests/launch/StorageSnapshots.cs
+          foreach ($target in 'baseline','candidate') {
+            Push-Location $target
+            try {
+              @'
+          namespace BeyondShell;
+          internal static class AuditEntry {
+              public static int Main() {
+                  try { Core.CheckCrmWindowBases(); return 0; }
+                  catch (Exception e) when (e.Message=="Damaged CRM baseline deleted the live customer") { return 79; }
+              }
+          }
+          '@ | Set-Content -Encoding utf8NoBOM tests/launch/AuditEntry.cs
+              dotnet build tests/launch/LaunchSmoke.csproj -p:StartupObject=BeyondShell.AuditEntry -c Release -o proof
+              if ($LASTEXITCODE) {throw "Compile failed for $target"}
+              $proc = Start-Process dotnet -ArgumentList 'proof/LaunchSmoke.dll' -WindowStyle Hidden -Wait -PassThru
+              $expected = if ($target -eq 'baseline') {79} else {0}
+              if ($proc.ExitCode -ne $expected) {throw "$target unexpected result $($proc.ExitCode)"}
+              $kept = if ($target -eq 'baseline') {0} else {1}
+              Write-Host "::notice title=CRM snapshot::$target customers after merge=$kept exit=$($proc.ExitCode)"
+              "$target kept=$kept exit=$($proc.ExitCode)" | Add-Content ../crm.txt
+            } finally { Pop-Location }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crm-synthetic-counts
+          path: crm.txt
+          retention-days: 14
+          if-no-files-found: error
   nightly:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     uses: ./.github/workflows/stability.yml
