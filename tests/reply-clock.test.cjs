@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-const code=fs.readFileSync(path.join(__dirname,'../tools/assets/reply-clock.js'),'utf8');
+const code=fs.readFileSync(path.join(__dirname,'../frontend/core/reply-clock.js'),'utf8');
 const settle=()=>new Promise(r=>setImmediate(r));
 
 const production=fs.readFileSync('payload/resources/app/patch/contentscript/wbx-translate.js','utf8');

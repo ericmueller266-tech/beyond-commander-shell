@@ -16,7 +16,7 @@ on:
     inputs:
       level:
         type: choice
-        options: [smoke, nightly, weekly]
+        options: [smoke, nightly, weekly, load]
         default: nightly
         required: true
 
@@ -40,14 +40,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/checkout@v4
+        if: env.LEVEL == 'load'
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: comparison
+          persist-credentials: false
       - name: Prepare disposable browser and injection bundle
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Measure default branch on this runner with the same fixtures
+        if: env.LEVEL == 'load'
+        env:
+          BEYOND_REPLAY_INJECT: comparison/payload/resources/app/patch/inject
+        run: |
+          git -C comparison rev-parse HEAD
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tests/e2e/stability-run.cjs load
       - name: Verify test plan and replay
         run: |
-          node --test tests/stability-registry.cjs
+          node --test tests/stability-registry.cjs tests/write-checks.cjs
           node tests/e2e/stability-run.cjs "$LEVEL"
       - uses: actions/upload-artifact@v4
         if: always()

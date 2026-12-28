@@ -25,6 +25,16 @@ internal static partial class Core
     const string WORLD = "bt_patch";
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
+    // Only this fixed embedded resource is exposed. Never accept a path or
+    // send the user's text when requesting the optional glyph fallback.
+    internal static readonly Lazy<string> ComposerFont = new(() =>
+    {
+        using var font = typeof(Core).Assembly.GetManifestResourceStream("Beyond.ComposerFont")
+            ?? throw new InvalidDataException("missing composer font");
+        var bytes = new byte[checked((int)font.Length)];
+        font.ReadExactly(bytes);
+        return Convert.ToBase64String(bytes);
+    });
 
     sealed class PatchPage { public long settingsRevision; public Cdp cdp; public string sid, label;
         int context;
@@ -248,33 +258,51 @@ internal static partial class Core
     });
     static async Task registerInputLock(Cdp conn,string sid,string key)
     {
-        if(quitting || conn.Closed || !conn.pages.Contains(sid) || key==null || envKeyFor(conn)!=key || greenFor(key))return;
+        bool active()=>!quitting && !conn.Closed && conn.pages.Contains(sid) && key!=null && envKeyFor(conn)==key && !greenFor(key);
+        if(!active())return;
         var locks=inputLocks.GetOrCreateValue(conn);
         async Task<string> install()
         {
-            // Without Page.enable the current page may be covered while
-            // subsequent navigations silently lose the standalone listener.
-            await conn.Send("Page.enable",new {},3000,sid);
-            if(quitting || conn.Closed || !conn.pages.Contains(sid) || envKeyFor(conn)!=key || greenFor(key))
-                throw new OperationCanceledException("Input lock scope changed");
-            var reg=await conn.Send("Page.addScriptToEvaluateOnNewDocument",
-                new {source=inputLockSource.Value,worldName=WORLD,runImmediately=true},3000,sid);
-            var id=J.Str(J.Get(reg,"identifier"));
-            return !string.IsNullOrEmpty(id)?id:throw new InvalidDataException("Missing input lock registration");
+            try {
+                // Page.enable is required to keep the listener across navigation.
+                await conn.Send("Page.enable",new {},3000,sid);
+                if(!active())return "";
+                var reg=await conn.Send("Page.addScriptToEvaluateOnNewDocument",
+                    new {source=inputLockSource.Value,worldName=WORLD,runImmediately=true},3000,sid);
+                var id=J.Str(J.Get(reg,"identifier"));
+                return !string.IsNullOrEmpty(id)?id:throw new InvalidDataException("Missing input lock registration");
+            } catch(Exception e){
+                log("chat input lock",e.Message);
+                // Still cover this document. Keep it tracked for a green-mode reload,
+                // and allow the next injection attempt to retry registration.
+                return "";
+            }
         }
-        if(!locks.TryGetValue(sid,out var pendingLock))locks[sid]=pendingLock=install();
-        try { await pendingLock; }
-        catch(Exception e){
-            if(locks.GetValueOrDefault(sid)==pendingLock)locks.Remove(sid);
-            log("chat input lock",e.Message);
-        }
+        if(!locks.TryGetValue(sid,out var pendingLock) || pendingLock.IsCompletedSuccessfully && pendingLock.Result=="")
+            locks[sid]=pendingLock=install();
+        await pendingLock;
+        bool current()=>active() && locks.GetValueOrDefault(sid)==pendingLock;
+        if(!current())return;
+        // Older engines accept the registration but ignore runImmediately. The
+        // standalone script is idempotent in the same isolated world as the pump.
+        try {
+            var tree=await conn.Send("Page.getFrameTree",new {},3000,sid);
+            var frameId=J.Str(J.At(tree,"frameTree","frame","id"));
+            if(!current() || string.IsNullOrEmpty(frameId) || !CHAT_URL.IsMatch(J.Str(J.At(tree,"frameTree","frame","url"))??""))return;
+            var world=await conn.Send("Page.createIsolatedWorld",new {frameId,worldName=WORLD},3000,sid);
+            int contextId=(int)J.N0(world,"executionContextId");
+            if(!current() || contextId<=0)return;
+            var result=await conn.Send("Runtime.evaluate",new {contextId,expression=inputLockSource.Value},3000,sid);
+            if(J.Get(result,"exceptionDetails")!=null)log("chat input lock","current document failed");
+        } catch(Exception e){log("chat input lock",e.Message);}
     }
     static async Task removeInputLock(Cdp conn,string sid,bool green)
     {
         if(!inputLocks.TryGetValue(conn,out var locks) || !locks.TryGetValue(sid,out var task))return;
         var id=await task;
         if(locks.GetValueOrDefault(sid)!=task || conn.Closed || !conn.pages.Contains(sid))return;
-        await conn.Send("Page.removeScriptToEvaluateOnNewDocument",new {identifier=id},3000,sid);
+        if(id!="")await conn.Send("Page.removeScriptToEvaluateOnNewDocument",new {identifier=id},3000,sid);
+        if(locks.GetValueOrDefault(sid)!=task)return;
         locks.Remove(sid);
         if(green && envKeyFor(conn) is string key && greenFor(key) && conn.pages.Contains(sid))
             await conn.Send("Page.reload",new {},8000,sid);
@@ -872,6 +900,9 @@ internal static partial class Core
             JsonNode v = null;
             switch (op)
             {
+                case "composerFont":
+                    v = ComposerFont.Value;
+                    break;
                 case "verifyDraft":
                 case "checkDraft":
                     if (!DraftSessionReady(page,ctx,key))

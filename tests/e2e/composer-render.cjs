@@ -19,15 +19,51 @@ const path=require('node:path');
       const dark='<style>@media(prefers-color-scheme:dark){body,footer,header{background:#202c33;color:white}#entry,button{background:#2a3942;color:#e9edef}}</style>';
       await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html;charset=utf-8',body:html+dark}):r.abort());
       const cdp=await page.context().newCDPSession(page);
-      await attach(cdp,[]);
+      const operations=[];
+      await attach(cdp,operations);
       await page.goto('https://web.whatsapp.com/');
       await mount(page);
       const ui=await panel(page,cdp,true);
       await ui.until(s=>s.shield.visible&&s.field.clickable);
+      if(scale===1){
+        const state=await page.evaluate(async()=>{
+          const host=document.querySelector('#bt-safe-composer');
+          const repaint=async()=>{
+            window.dispatchEvent(new Event('resize'));
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          };
+          const old=host.style.getPropertyValue('--composer-bg');
+          host.style.removeProperty('--composer-bg');
+          await repaint();
+          const restored=host.style.getPropertyValue('--composer-bg');
+          let changes=0;
+          const watch=new MutationObserver(list=>changes+=list.length);
+          watch.observe(host,{attributes:true,attributeFilter:['style']});
+          await repaint();
+          watch.disconnect();
+          return {old,restored,changes};
+        });
+        assert.ok(state.old);
+        assert.equal(state.restored,state.old);
+        assert.equal(state.changes,0,'a stable repaint must leave the overlay style alone');
+      }
+      if(scale===1 && colorScheme==='dark'){
+        // Exercise the pre-fromBase64 engine in the actual isolated world.
+        const {frameTree}=await cdp.send('Page.getFrameTree');
+        const {executionContextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+        const fallback=await cdp.send('Runtime.evaluate',{contextId:executionContextId,
+          expression:'delete Uint8Array.fromBase64; typeof Uint8Array.fromBase64',returnByValue:true});
+        assert.equal(fallback.result.value,'undefined');
+      }
       const sizes=[];
+      assert.equal(operations.includes('composerFont'),false,'no font payload at startup');
       for(const [name,value] of [['short','早安 😊'],['emoji','🥹😁😄🫶🏽🫡🫨👩‍💻'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){
         await ui.fill('field',value);
-        if(name==='emoji')await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs') && f.status==='loaded'));
+        if(name==='emoji'){
+          await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs') && f.status==='loaded'));
+          assert.equal(operations.filter(op=>op==='composerFont').length,1);
+          assert.equal(await page.evaluate(()=>[...document.fonts].filter(f=>f.family.includes('Commander Pictographs')).length),1);
+        }
         const s=await ui.until(({field:f,send,shield})=>send.visible&&send.clickable&&shield.visible&&f.clickable&&
           Math.abs(f.nativeRect.right-shield.x-shield.width/2)<1&&
           (name==='long'?f.scrollHeight>f.height&&f.height>=60:name==='multi'?f.height>=63:f.height===21&&f.scrollHeight===21));

@@ -51,6 +51,7 @@ test('stability selections are bounded, reproducible, and rotate daily',()=>{
   assert.equal(plan('weekly',day).length,103);
   assert.deepEqual(plan('weekly',day).slice(-2),['--soak=834','--load-full']);
   assert.equal(plan('smoke',day).length,3);
+  assert.deepEqual(plan('load',day),['--load-full']);
   assert.throws(()=>plan('weekly','2026-02-30'));
   assert.throws(()=>plan('other',day));
 });
@@ -65,4 +66,9 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
   assert.throws(()=>checkResult('--fixed','PASS 12 pages, 60 selections,'));
   assert.throws(()=>checkResult('--load-full',[1,5,10,20,25,30,50].map(p=>'LOAD '+JSON.stringify({pages:p})).join('\n')));
   assert.throws(()=>checkResult('--load-full','LOAD {"pages":50}'));
+  const report=[1,5,10,20,25,30,50].map(pages=>'LOAD '+JSON.stringify({pages,actionsMs:30,readyMs:25,
+    fillMs:2,sendMs:3,fillP95Ms:4,sendP95Ms:6,heapMiB:24,retainedMiB:14,longTasks:0})).join('\n');
+  checkResult('--load-full',report);
+  for(const key of ['fillP95Ms','sendP95Ms','retainedMiB'])
+    assert.throws(()=>checkResult('--load-full',report.replace(key,'missing')));
 });

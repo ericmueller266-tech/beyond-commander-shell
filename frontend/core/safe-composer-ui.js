@@ -19,7 +19,13 @@ function warnComposer(el){
     composerWarning.style.top=Math.max(8,Math.min(innerHeight-8,r.top-8)-composerWarning.offsetHeight)+'px';
 }
 function composerPictographs(){
+// #target web
+    // Keep the binary out of the script retained by every web renderer.
+    return globalThis.__btRuntime.host('composerFont',{},6000);
+// #endtarget
+// #target desktop compat
 // #composer-pictographs
+// #endtarget
 }
 // Some native pickers use images for emoji newer than the installed system font.
 // Keep the actual Unicode text intact. Register a last resort once, without a URL.
@@ -27,10 +33,24 @@ let pictographsRequested=false;
 function ensureComposerPictographs(value,layout){
     if(pictographsRequested || !/[\ud83c-\ud83e]/.test(value))return;
     pictographsRequested=true;
+    void loadComposerPictographs(layout);
+}
+async function loadComposerPictographs(layout){
     try{
-        const bytes=Uint8Array.from(atob(composerPictographs()),c=>c.charCodeAt(0));
+        // Avoid allocating an intermediate array of individual characters on the first emoji.
+        const encoded=await composerPictographs();
+        if(!encoded)return;
+        let bytes;
+        if(typeof Uint8Array.fromBase64==='function')bytes=Uint8Array.fromBase64(encoded);
+        else{
+            const raw=atob(encoded);
+            bytes=new Uint8Array(raw.length);
+            for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+        }
         const face=new FontFace('Commander Pictographs',bytes);
-        face.load().then(()=>{document.fonts.add(face);layout();}).catch(()=>{});
+        await face.load();
+        document.fonts.add(face);
+        layout();
     }catch{ /* A font error must never disable the safe composer. */ }
 }
 

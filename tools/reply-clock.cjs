@@ -3,7 +3,7 @@ const path=require('node:path');
 
 module.exports=directory=>{
   const file=path.join(directory,'public/app.js');
-  const source=fs.readFileSync(path.join(__dirname,'assets/reply-clock.js'),'utf8');
+  const source=fs.readFileSync(path.join(__dirname,'../frontend/core/reply-clock.js'),'utf8');
   let text=fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n');
   if(text.includes('function installReplyClock('))return;
   function inject(from,to){

@@ -73,7 +73,7 @@ async function run(browser,seed,count,rounds){
  for(const t of tabs)await t.page.evaluate(()=>{
    const n=document.querySelector('#conversation-message-list');
    let i=0;
-   function move(){n.scrollTop=(i*17)%16000;if(++i<900)requestAnimationFrame(move)}
+   function move(){if(window.loadFinished)return;n.scrollTop=(i*17)%16000;if(++i<900)requestAnimationFrame(move)}
    requestAnimationFrame(move);
  });
  if(seed!==null)return stress(tabs,errors,seed);
@@ -152,10 +152,26 @@ async function run(browser,seed,count,rounds){
    const finished=performance.now();
    const samples=await Promise.all(tabs.map(async ({session,page})=>{
      const {metrics}=await session.send('Performance.getMetrics');
-     return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>({longTasks,sendMs}))};
+     return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
+       window.loadFinished=true;
+       return {longTasks,sendMs};
+     })};
    }));
+   const resources=await resourceSample();
+   // Sample the steady JS heap after all timed work. Bound the number of
+   // simultaneous collections so the measurement itself cannot flood the runner.
+   let retained=0;
+   for(let i=0;i<tabs.length;i+=3){
+     const batch=await Promise.all(tabs.slice(i,i+3).map(async ({session})=>{
+       await session.send('HeapProfiler.collectGarbage');
+       return (await session.send('Runtime.getHeapUsage')).usedSize;
+     }));
+     retained+=batch.reduce((a,b)=>a+b,0);
+   }
+   const p95=values=>+values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1].toFixed(2);
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
-   console.log('LOAD',JSON.stringify({pages:count,...await resourceSample(),
+   console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
+     fillP95Ms:p95(timings),sendP95Ms:p95(samples.map(s=>s.sendMs)),
      switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
      fillMs:Math.round(timings.reduce((a,b)=>a+b,0)/timings.length),maxFillMs:Math.round(Math.max(...timings)),
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
@@ -179,6 +195,9 @@ function seeds(arg){
 async function main(){
   if(!process.argv[2] || process.argv.length>4)throw Error('Expected the inject directory and optionally one run selection');
   const soak=/^--soak=([1-9]\d{0,4})$/.exec(process.argv[3]||'');
+  if((soak || ['--all','--load','--load-full'].includes(process.argv[3])) &&
+    process.env.GITHUB_ACTIONS!=='true' && process.env.BEYOND_DEDICATED_RUNNER!=='1')
+    throw Error('Run Stability replay in GitHub Actions, or explicitly select an isolated machine with BEYOND_DEDICATED_RUNNER=1');
   if(soak){
     const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
     try{await run(browser,null,undefined,Number(soak[1]));}finally{await browser.close();}

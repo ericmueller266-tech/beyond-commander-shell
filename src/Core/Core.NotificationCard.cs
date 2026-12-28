@@ -182,6 +182,15 @@ internal static partial class Core
             }
         }
 
+        bool awaitingIcons;
+        async void RepaintWithIcons()
+        {
+            awaitingIcons=true;
+            try {
+                if(await NotificationText.Icons.Font != null && !IsDisposed && IsHandleCreated) Invalidate();
+            } finally { awaitingIcons=false; }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -229,6 +238,7 @@ internal static partial class Core
             g.DrawString(label, small, textInk, new Rectangle(S(41), S(2), Width-S(80)-badge, S(36)), line);
             using var closeInk = new SolidBrush(overClose ? p.Hot : p.Title);
             g.DrawString("×", title, closeInk, CloseBox, centered);
+            if(!awaitingIcons && (headingText.Loading || detailText.Loading)) RepaintWithIcons();
             headingText.Draw(g, title, titleInk, new Rectangle(S(13), S(37), Width-S(26), S(32)), line);
             var detailBox = new Rectangle(S(14), S(69), DetailWidth(Width), Height-S(80));
             using var multiline = wrap ? BodyFormat() : null;

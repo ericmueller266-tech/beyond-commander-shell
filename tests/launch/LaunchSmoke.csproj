@@ -10,7 +10,9 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../frontend/adapters/registry.json" LogicalName="Beyond.ChatAdapters" />
-    <EmbeddedResource Include="../../frontend/fonts/notification-emoji.zip" LogicalName="Beyond.Pictographs" />
+    <EmbeddedResource Include="../../frontend/fonts/notification-emoji.idx" LogicalName="Beyond.Pictographs" />
+    <EmbeddedResource Include="../../frontend/fonts/Pictographs.woff2" LogicalName="Beyond.ComposerFont" />
+    <None Include="../../payload/Signal-web/signalwebapp-main.zip" Link="Signal-web/signalwebapp-main.zip" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../payload/Signal-web/signalwebapp-main.zip')" />
     <EmbeddedResource Include="../../payload/resources/app/patch/contentscript/wbx-input-lock.js" LogicalName="Beyond.ChatInputLock" Condition="Exists('../../payload/resources/app/patch/contentscript/wbx-input-lock.js')" />
     <Compile Include="../../src/**/*.cs" Exclude="../../src/NativeGuard/**" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />

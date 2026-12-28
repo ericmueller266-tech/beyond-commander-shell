@@ -159,6 +159,7 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     window.removeEventListener('pagehide',onHide);
     window.removeEventListener('pageshow',onRestore);
   }
+  trigger.setAttribute('aria-pressed','false');
   trigger.addEventListener('click',show);
   window.addEventListener('input',onDraft,true);
   window.addEventListener('pagehide',onHide);
@@ -168,5 +169,13 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     for(const [token,item] of pending)if(item.key===id)clear(token);
     tick();
   }
-  return {sent,jump,target:token=>pending.get(token)?.key||'',dispose};
+  // 网站处理发送时可能同步切换会话或重建输入框，先记住本次发送对应的提醒。
+  function captureSend(){
+    if(!tasks.size&&!pending.size)return;
+    const key=current();
+    if(!key)return;
+    const task=tasks.get(key);
+    return ()=>{if(tasks.get(key)===task)sent(key);};
+  }
+  return {sent,captureSend,jump,target:token=>pending.get(token)?.key||'',dispose};
 }

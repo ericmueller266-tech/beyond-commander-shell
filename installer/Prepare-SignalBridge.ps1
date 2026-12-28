@@ -25,6 +25,12 @@ try {
     try {
         node scripts/validate-bundle.mjs
         if ($LASTEXITCODE) { throw 'Source bundle validation failed' }
+        # 通知索引记录字体中图片的字节位置。换字库时必须同步重建索引。
+        $emojiIndex = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot '..\frontend\fonts\notification-emoji.idx'))
+        $emojiHash = [BitConverter]::ToString($emojiIndex, 0, 32).Replace('-', '')
+        if ((Get-FileHash -LiteralPath (Join-Path $app 'public/fonts/NotoColorEmoji.ttf') -Algorithm SHA256).Hash -ne $emojiHash) {
+            throw 'Signal emoji font changed. Regenerate the notification index per frontend/fonts/README.md.'
+        }
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn $patch
         if ($LASTEXITCODE) { throw 'Signal image filename patch does not match the source bundle' }
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-overlay.patch')
