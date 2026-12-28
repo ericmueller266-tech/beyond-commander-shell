@@ -199,6 +199,7 @@ jobs:
       - name: Run the document-start lock and the legacy extension
         run: |
           set -eo pipefail
+          git grep -nE 'bt-strict-translator-ready|installSendGate\(' -- frontend | cut -c1-240 | sed 's/^/::notice title=Ready handler::/'
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
@@ -495,7 +496,7 @@ jobs:
       level: load
       audit_stage: ba
   handoff:
-    needs: [evidence, installer, crm, ba]
+    needs: [evidence, installer, crm, startup, clock, ba]
     permissions:
       contents: read
       actions: read

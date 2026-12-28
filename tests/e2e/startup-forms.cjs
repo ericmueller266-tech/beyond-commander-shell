@@ -68,7 +68,12 @@ async function startupForms(browser) {
           sends:counters.sends,login:counters.logins,alert:!!document.querySelector('#bt-main-guard-alert:not([hidden])'),
           lock:!!document.querySelector('#bt-input-lock-status'),edited:document.querySelector('textarea').value==='Ready again'
         }));
-        console.log('::notice title=Recovery::',kind,stage,JSON.stringify(flags),'verify',log.filter(op=>op==='verifyDraft').length);
+        const {frameTree}=await session.send('Page.getFrameTree');
+        const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+        const iso=await session.send('Runtime.evaluate',{contextId:executionContextId,returnByValue:true,
+          expression:'({pump:typeof __btPump,gate:typeof __btSendGate,loaded:!!globalThis.__btLoaded?.translate,failed:globalThis.__btLoaded?.translate==="failed"})'});
+        console.log('::notice title=Recovery::',kind,stage,JSON.stringify(flags),JSON.stringify(iso.result.value),
+          'verify',log.filter(op=>op==='verifyDraft').length,'hello',log.includes('hello'),'reads',log.filter(op=>op==='storage.get').length,'errors',errors.length);
       };
       await attach(session,log,{openChat:true});
       await page.waitForFunction(()=>['bt-strict-send-guard-ready','bt-strict-translator-ready']
