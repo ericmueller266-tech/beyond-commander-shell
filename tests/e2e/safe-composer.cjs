@@ -56,6 +56,38 @@ const panel=require('../fixtures/safe-panel.cjs');
     });
     await ui.checkNativeResidue(host.hooks,'#entry','😍');
     await fill('Just this');await enter();await expectSent('Just this');
+    // Hold the site's accepted paste past every poll. Release it explicitly
+    // after the operation, so no timer can make the failure disappear.
+    for(const method of ['Enter','button']){
+      await load();
+      await page.evaluate(()=>{
+        const box=document.querySelector('#entry');
+        box.addEventListener('paste',event=>{
+          const value=event.clipboardData.getData('text/plain');
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          window.completePaste=()=>draft(bodyText()+value);
+        },{capture:true,once:true});
+      });
+      await fill('Delayed paste');
+      if(method==='Enter')await enter();else await ui.click('send');
+      await page.waitForFunction(()=>typeof window.completePaste==='function');
+      const settled=await ui.until(s=>!s.field.busy);
+      const before=await page.evaluate(()=>({submits:sent.length,writes:edits.filter(Boolean).length}));
+      console.log('accepted paste before release',method,JSON.stringify(before));
+      assert.deepEqual(before,{submits:0,writes:0},'an accepted, unresolved paste must not be retried or sent');
+      assert.equal(settled.field.value,'Delayed paste');
+      assert.match(settled.status.value,/未发送/);
+      await page.evaluate(()=>window.completePaste());
+      assert.equal(await native(),'Delayed paste');
+      assert.deepEqual(await sent(),[]);
+      await ui.until(s=>s.field.value==='Delayed paste' && !s.field.busy);
+      await ui.click('field');
+      await enter();
+      await expectSent('Delayed paste');
+      assert.equal(await native(),'');
+    }
+    console.log('PASS accepted paste times out without a second write, explicit retry submits once');
     // The message menu owns the keyboard until it closes. Closing it may
     // focus Lexical before the portal has been removed from the document.
     await load();

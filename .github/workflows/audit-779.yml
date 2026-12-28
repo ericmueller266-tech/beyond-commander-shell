@@ -106,3 +106,38 @@ jobs:
           path: installer.txt
           retention-days: 14
           if-no-files-found: error
+  paste:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare pinned browser and Lexical fixture
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 esbuild@0.25.12 lexical@0.28.0
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Run packaged editor and check actual delivery counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/write-checks.cjs tests/send-gate.cjs
+          node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject 2>&1 | tee "$RUNNER_TEMP/probe.log"
+          grep -q '^PASS accepted paste times out' "$RUNNER_TEMP/probe.log"
+      - name: Record only synthetic counters
+        if: always()
+        run: |
+          grep -E '^accepted paste before release (Enter|button) \{"submits":[0-9]+,"writes":[0-9]+\}$|^PASS accepted paste times out' "$RUNNER_TEMP/probe.log" > counters.txt
+          while read -r row; do echo "::notice title=Editor receipt::$row"; done < counters.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paste-counters
+          path: counters.txt
+          retention-days: 14
+          if-no-files-found: error
