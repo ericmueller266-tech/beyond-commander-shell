@@ -69,7 +69,9 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
         case 'hello': return;
         case 'verifyDraft': {
           if(m.data.text.length>12000){v='block';break;}
-          const check=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(m.data.requireModel||['media','voice'].includes(m.data.stage)||m.data.stage!=='write'&&!MAIN?'media':'host')+')',returnByValue:true});
+          const proof=m.data.requireModel && m.data.commitProof && ['inspect','send','confirmed'].includes(m.data.stage);
+          const mode=proof?'committed':m.data.requireModel||['media','voice'].includes(m.data.stage)||m.data.stage!=='write'&&!MAIN?'media':'host';
+          const check=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(mode)+')',returnByValue:true});
           if(check.result.value!==m.data.text){
             await hooks.readFailure?.(check.result.value?.reason);
             if(check.result.value?.reason==='mismatch' && m.data.stage==='inspect' && m.data.allowClear &&
@@ -79,7 +81,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
             }
             v='block';break;
           }
-          if(m.data.stage==='inspect'){v=hooks.inspectDraft?await hooks.inspectDraft(m.data):'match';break;}
+          if(m.data.stage==='inspect'){v=hooks.inspectDraft?await hooks.inspectDraft(m.data):proof?'committed':'match';break;}
           if(hooks.verifyDraft){v=await hooks.verifyDraft(m.data);break;}
         }
         case 'checkDraft': v=m.data.text.length>12000?'block':hooks.checkDraft?await hooks.checkDraft(m.data):

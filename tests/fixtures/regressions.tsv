@@ -226,3 +226,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-Z1	P1	页面 CSS 缩放时安全框、绿盾和发送键与原生编辑器保持对齐	tests/e2e/composer-render.cjs	CSS zoom aligns composer, shield and send control
 769-A1	P0	无配文弹窗在核验期间更换附件后不提交，再次明确点击只提交新附件一次	tests/e2e/sites-send-safety.cjs	no permission for a replaced captionless attachment
 769-T1	P2	Signal 客户资料拒绝末尾换行的时区偏移，原修订号可重试	tests/signal-panel-store/BridgeDiffTests.cs	无效偏移不可落盘或推进修订号
+769-P1	P1	空白受控输入框核实模型后提前结束等待，最终复核时模型变化或消失不得发送	tests/e2e/sites-send-safety.cjs	controlled editor commit and final recheck

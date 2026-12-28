@@ -1871,7 +1871,7 @@ function requestLimits(){
             setter.call(el, target);
             el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: target }));
             handoff?.restore();
-            return verifyWritten(el, target, check);
+            return verifyWritten(el, target, check, handoff?.confirmCommit);
         }
         // Some controlled inputs append programmatic edits instead of replacing the draft.
         if (!handoff && btSite.trustedWrite) {

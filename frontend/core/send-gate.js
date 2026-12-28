@@ -43,6 +43,7 @@ function createSendGate({
         try {
             const request = {tag: read.tag, text, language, stage};
             if (final?.requireModel) request.requireModel = true;
+            if (final?.commitProof) request.commitProof = true;
             const decision = await verifyDraft(request, 2200);
             if (final && (final.requireModel || stage==='media' || stage==='voice' || recheckRequired(el))) final.check = read.recheck;
             return matched && (decision === 'ok' || decision === 'review') &&
@@ -63,7 +64,7 @@ function createSendGate({
             !startVerification()) return cancel('草稿或保护状态已改变，未发送');
         try {
             if (!confirmDraft(draft, button, manual, identity)) return;
-            const final = {button, requireModel:draft.requireModel};
+            const final = {button, requireModel:draft.requireModel, commitProof:draft.commitProof};
             const stage=manual || draft.targetHan && language()==='zh-CN' ? 'confirmed' : 'send';
             let verified=false;
             while (revision === seq && usable(draft)) {

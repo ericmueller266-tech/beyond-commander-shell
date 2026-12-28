@@ -1272,6 +1272,52 @@ async function checkEnterLanguages(page,session,panel,site){
   console.log('PASS Enter-only Japanese, Cantonese and Chinese without replay',site);
 }
 
+// Verify the path taken, not wall time on a shared CI machine. The fixture's
+// model can disappear or change independently of the visible native editor.
+async function checkPlainCommit(page,session,panel,site){
+  const kind=editorKind(site);
+  if(!['textarea','input','draft','react'].includes(kind))return;
+  for(const mode of ['normal',...(site.startsWith('www.textnow.')?['late','missing','legacy','uncontrolled']:[])]){
+    await page.reload();
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    const editor=page.locator('#entry');
+    await editor.evaluate(mountEditor,kind);
+    const ui=await panel(page,session);
+    await ui.fill('field','测试内容');
+    await page.keyboard.press('Enter');
+    await ui.until(s=>s.field.value==='Hello'&&!s.field.busy);
+    assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'']);
+    const removeBinding=()=>editor.evaluate(el=>{delete el.__reactProps$chat;});
+    if(mode==='uncontrolled')await removeBinding();
+    const reads=[];
+    hooks.inspectDraft=async d=>{
+      reads.push(['inspect',!!d.text,!!d.commitProof]);
+      return d.commitProof && mode!=='legacy'?'committed':'match';
+    };
+    hooks.verifyDraft=async d=>{
+      reads.push([d.stage,!!d.text,!!d.commitProof]);
+      if(d.stage==='send'){
+        if(mode==='late')await page.evaluate(()=>{window.draft='旧稿';});
+        if(mode==='missing')await removeBinding();
+      }
+      return 'ok';
+    };
+    try{
+      if(kind==='input')await ui.click('send');else await page.keyboard.press('Enter');
+      const blocked=['late','missing'].includes(mode);
+      await ui.until(s=>reads.some(r=>r[0]==='send')&&!s.field.busy);
+      const quick=!['legacy','uncontrolled'].includes(mode);
+      assert.deepEqual(reads.filter(r=>r[0]!=='inspect'),[['write',true,false],['send',true,quick]],site+' '+mode);
+      assert.equal(reads.filter(r=>r[0]==='inspect'&&!r[1]).length,1,'one exact empty read before a fresh write');
+      if(quick)assert(reads.some(r=>r[0]==='inspect'&&r[1]&&r[2]),'committed model evidence before early completion');
+      const event=site.endsWith('?enter')?'keydown':'click';
+      assert.deepEqual(await page.evaluate(()=>sent),blocked?[]:[[event,'Hello']],site+' '+mode);
+      assert.equal((await ui.snapshot()).field.value,blocked?'Hello':'');
+    }finally{delete hooks.inspectDraft;delete hooks.verifyDraft;}
+    console.log('PASS controlled editor commit and final recheck',site,mode);
+  }
+}
+
 async function safeRoutes(browser){
   const panel=require('../fixtures/safe-panel.cjs');
   const page=await browser.newPage();
@@ -1356,6 +1402,7 @@ async function safeRoutes(browser){
       await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
       await page.locator('#entry').evaluate(mountEditor,editorKind(site));
       await checkSiblingReply(page,await panel(page,session),site,event);
+      await checkPlainCommit(page,session,panel,site);
       if(event==='keydown')await checkEnterLanguages(page,session,panel,site);
       assert.deepEqual(errors,[]);
     }

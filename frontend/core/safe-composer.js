@@ -837,8 +837,9 @@ function createSafeComposer(parent) {
         const el=s.el;
         el.setAttribute('data-bt-read',tag);
         try{
-            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel,allowClear},2200);
+            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel,allowClear,commitProof:s.commitProof},2200);
             if(el.getAttribute('data-bt-read')!==tag)return false;
+            if(s.commitProof)return decision==='committed';
             if(allowClear && decision==='clear-only'){
                 s.clearOnly=true;
                 return true;
@@ -934,10 +935,12 @@ function createSafeComposer(parent) {
         if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
         const s=snapshot(el,true,watchComposer(el,true)),start=generation,seq=gate.revision();
         const modelEditor=plainOnly && !s.safe.quoted && composerAdapter.modelMarker(el);
+        const fresh=plainOnly && !s.safe.quoted && s.text==='' && s.raw==='';
+        const commitProof=fresh && !modelEditor && el.matches('textarea,input,[contenteditable=true]');
         let committed=false;
         const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
             s.epoch===epoch && s.mark===stamp(el) && s.safe(plainOnly) &&
-            !composing && gate.revision()===seq && ready(el) && (!committed || el.matches(modelEditor));
+            !composing && gate.revision()===seq && ready(el) && (!committed || commitProof || el.matches(modelEditor));
         const unchanged=()=>current() && visible(el) && readSendEditor(el,'visible')===s.text &&
             readSendEditor(el,'raw')===s.raw;
         if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
@@ -951,11 +954,11 @@ function createSafeComposer(parent) {
         const handoff=focusHandoff(el,current);
         // Only a fresh, plain message can settle early. A host read of the
         // committed model is extra evidence, never permission to dispatch.
-        if(modelEditor && !s.text && !s.raw){
+        if(fresh && (modelEditor || commitProof)){
             handoff.confirmCommit=async()=>{
-                if(!current() || !el.matches(modelEditor))throw Error();
+                if(!current() || modelEditor && !el.matches(modelEditor))throw Error();
                 if(text.includes('\n') && readSendEditor(el,'visible')!==text)return false;
-                committed=await inspect({el,text},true);
+                committed=await inspect({el,text,commitProof},true);
                 if(!current())throw Error();
                 return committed;
             };
@@ -974,13 +977,17 @@ function createSafeComposer(parent) {
             writing=true;
             cancelConfirm();cancelReverse();translated=review=null;
             try{
+                const reuseEmpty=fresh && !ime && s.rev===editRev;
                 if(ime)await waitForInput();
                 if(!unchanged())throw Error();
                 // Some edit dialogs restore the original on empty. Replace the
                 // entire selection in one operation and verify the committed body.
                 if(!editing){
                     failure='网页旧草稿未清空';
-                    const empty=await clearWebDraft(el,s,current,handoff);
+                    // No deletion or intervening edit means the exact empty read
+                    // above still describes the replacement target. Never reuse it
+                    // across an IME wait, a recovered draft or a changed surface.
+                    const empty=reuseEmpty && !read(el).occupied ? s : await clearWebDraft(el,s,current,handoff);
                     if(ime)await waitForInput();
                     if(!current() || read(el).occupied || readSendEditor(el,'raw')!==empty.raw ||
                         !handoff.active())throw Error();
@@ -1010,7 +1017,8 @@ function createSafeComposer(parent) {
                 observed=value(el);
                 editRev++;
                 translated={...snapshot(el,true,s.safe),verified:true,original:source,approvedBody:text,
-                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,waitForComposition:waitForInput,
+                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,
+                    commitProof:committed && commitProof,waitForComposition:waitForInput,
                     onDispatch:button=>{
                         item.issued=true;
                         if(plainOnly && button && handoff.active()){
