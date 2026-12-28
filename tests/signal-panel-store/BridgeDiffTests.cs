@@ -134,6 +134,8 @@ static partial class BridgeDiffTests
         foreach (string z in new[] { "", " ", "x", "Factory", "Etc/GMT+13", "Etc/Unknown", " Asia/Shanghai", "Asia/Shanghai ", "Asia//Shanghai", "Asia/Shanghai/x", "China Standard Time", "Z",
             "+24:00", "+23:59", "-23:59", "+08:60", "+8:00", "+8", "+08:00:00", "+080000", "\u221208:00", "+08:0", "+0800", "+08", "-00:00", "+00", "+08:00.5", "+0860", "+2400", "+2359", "+08:00Z", "08:00", "++08", "\u2212" + "0530" })
             names.Add(z);
+        foreach (string z in new[] { "+08\n", "-0930\n", "+08:00\n", "\u221205:30\n", "+05:30\r\n", "UTC\n" })
+            names.Add(z);
         Add(Op("tz", ("names", names)));
 
         // 跟进资料
@@ -152,6 +154,12 @@ static partial class BridgeDiffTests
         Add(Op("contact.write", ("dir", C), ("id", "aci:1"), ("input", J("""{"revision":1,"fields":{"name":null,"city":"x"},"records":[]}"""))));
         Add(Op("contact.write", ("dir", C), ("id", "aci:1"), ("input", new JsonObject { ["revision"] = 2, ["fields"] = new JsonObject { ["job"] = new string('j', 2000) }, ["records"] = new JsonArray() })));
         Add(Op("contact.write", ("dir", C), ("id", "aci:1"), ("input", new JsonObject { ["revision"] = 3, ["fields"] = new JsonObject { ["job"] = new string('j', 2001) }, ["records"] = new JsonArray() })));
+        // 无效偏移不可落盘或推进修订号，用户去掉换行后应能按原修订号重试。
+        foreach (string tz in new[] { "+05:30\n", "+05:30" })
+        {
+            Add(Op("contact.write", ("dir", C), ("id", "aci:zone-line-end"), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = tz }, ["records"] = new JsonArray() })));
+            Add(Op("contact.read", ("dir", C), ("id", "aci:zone-line-end")));
+        }
         foreach (string tz in new[] { "asia/tokyo", "+05:30", "Mars/Olympus", "PRC", "Etc/GMT+13" })
             Add(Op("contact.write", ("dir", C), ("id", "aci:tz"), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = tz }, ["records"] = new JsonArray() })));
         foreach (string recs in new[] { """[{"id":"a","content":"x","time":1},{"id":"a","content":"y","time":2}]""", "[{\"id\":\"" + new string('i', 101) + "\",\"content\":\"x\",\"time\":1}]",

@@ -10,7 +10,8 @@ internal static partial class TimeZoneNames
     // Names 位于生成的分部类中，字段初始化顺序会随编译文件顺序变化。
     static readonly HashSet<string> Set;
     static TimeZoneNames() => Set = new(Names, StringComparer.OrdinalIgnoreCase);
-    static readonly Regex Offset = new(@"^[+\u2212-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?$", RegexOptions.CultureInvariant);
+    // .NET 的 $ 会在末尾换行前命中，导致网页桥拒绝的偏移仍被本机保存并推进资料修订号。
+    static readonly Regex Offset = new(@"\A[+\u2212-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?\z", RegexOptions.CultureInvariant);
 
     public static bool IsValid(string zone) => !string.IsNullOrEmpty(zone) && (Set.Contains(zone) || Offset.IsMatch(zone));
     public static IReadOnlyCollection<string> All => Names;
