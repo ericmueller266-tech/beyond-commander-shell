@@ -1815,6 +1815,44 @@ internal static partial class Core
             Console.WriteLine("PASS daily backup retention and unrelated file preservation");
         } finally { Directory.Delete(root,true); }
     }
+    static void CheckBackupJunctions()
+    {
+        var root = Directory.CreateTempSubdirectory("beyond-backup-links-").FullName;
+        try {
+            foreach (bool linkParent in new[] { true, false }) {
+                var live = Path.Combine(root, linkParent ? "a" : "b");
+                var target = Path.Combine(root, linkParent ? "outside-a" : "outside-b");
+                var daily = linkParent ? Path.Combine(target, "daily") : target;
+                var link = Path.Combine(live, linkParent ? "backups" : @"backups\daily");
+                Directory.CreateDirectory(Path.GetDirectoryName(link));
+                DurableFile.WriteText(Path.Combine(live, "config.json"), "{}");
+                var old = Path.Combine(daily, "2026-01-01", "config.json");
+                DurableFile.WriteText(old, "keep");
+                // NTFS 目录联接可由普通用户创建，不需要开发者模式。
+                var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe") {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
+                        "New-Item -ItemType Junction -Path $env:BT_TEST_LINK -Target $env:BT_TEST_TARGET -ErrorAction Stop | Out-Null" }
+                };
+                psi.Environment["BT_TEST_LINK"] = link;
+                psi.Environment["BT_TEST_TARGET"] = target;
+                using var creator = System.Diagnostics.Process.Start(psi);
+                creator.WaitForExit();
+                if (creator.ExitCode != 0 || (File.GetAttributes(link) & FileAttributes.ReparsePoint) == 0)
+                    throw new Exception("Cannot create backup junction fixture");
+                try {
+                    try {
+                        Maint.dailyBackup(live, now: new DateTime(2026, 1, 2), keep: 1);
+                        throw new Exception("Backup followed junction");
+                    } catch (IOException) { }
+                    if (File.ReadAllText(old) != "keep" || Directory.GetFileSystemEntries(daily).Length != 1 ||
+                        Maint.listBackups(live).Count != 0)
+                        throw new Exception("External backup modified or listed");
+                } finally { Directory.Delete(link); }
+            }
+            Console.WriteLine("PASS backup rotation rejects redirected backup roots");
+        } finally { Directory.Delete(root, true); }
+    }
     static void CheckBackupOwnership()
     {
         var root = Directory.CreateTempSubdirectory("beyond-ownership-").FullName;
@@ -2035,6 +2073,7 @@ internal static partial class Core
         CheckConfigRecovery();
         CheckWorkspaceFiles();
         CheckBackupRetention();
+        CheckBackupJunctions();
         CheckBackupOwnership();
         var root = Directory.CreateTempSubdirectory("beyond-storage-").FullName;
         try {

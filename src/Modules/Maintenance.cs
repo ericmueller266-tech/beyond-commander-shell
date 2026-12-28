@@ -187,7 +187,13 @@ internal static class Maint
         string bas = Path.Combine(root, "backups", "daily"); var d = now ?? DateTime.Now;
         string day = d.ToString("yyyy-MM-dd");
         string prefix = manual ? day + "_" + stamp(d)[9..] : day;
+        // 轮转会删除过期副本，不能沿目录联接写入或清理另一份备份库。
+        var parent = Directory.CreateDirectory(Path.GetDirectoryName(bas));
+        if ((parent.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("备份目录指向其他位置，未执行备份。");
         Directory.CreateDirectory(bas);
+        if (!HasBackupRoot(bas))
+            throw new IOException("每日备份目录指向其他位置，未执行备份。");
         string dir;
         for (int seq = 0; ; seq++)
         {
@@ -243,7 +249,10 @@ internal static class Maint
     public static List<BackupInfo> listBackups(string root)
     {
         string bas = Path.Combine(root, "backups", "daily"); List<string> list;
-        try { list = Directory.EnumerateDirectories(bas).Select(Path.GetFileName).Where(BackupName).OrderByDescending(x => x, StringComparer.Ordinal).ToList(); }
+        try {
+            if (!HasBackupRoot(bas)) return new();
+            list = Directory.EnumerateDirectories(bas).Select(Path.GetFileName).Where(BackupName).OrderByDescending(x => x, StringComparer.Ordinal).ToList();
+        }
         catch { list = new List<string>(); }
         return list.Select(name =>
         {
