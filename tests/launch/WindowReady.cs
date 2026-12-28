@@ -77,7 +77,7 @@ internal static partial class Core
         }
     }
 
-    static void CheckGestureWhenBusy(Cdp background = null, bool direct = false)
+    static void CheckGestureWhenBusy(Cdp background = null, string route = null)
     {
         var prior = (mainWin, hostHwnd, activeId, Js.UiSched, SynchronizationContext.Current);
         using var resume = new ManualResetEvent(false);
@@ -120,12 +120,22 @@ internal static partial class Core
                 // A blocked UI thread would never get to release the test worker.
                 tab.pipe = background;
                 activeId = null;
-                void Hide() { if (direct) showTab(tab, false); else imeLiftTick(); }
+                if (route == "dock") { tab.mode = "dock"; tab.lifted = false; }
+                void Hide()
+                {
+                    switch (route)
+                    {
+                        case "direct": case "dock": showTab(tab, false); break;
+                        case "monitor": imeLiftTick(); break;
+                        case "park": parkTab(tab); break;
+                        default: throw new ArgumentOutOfRangeException(nameof(route));
+                    }
+                }
                 void State(string stage) => Console.WriteLine($"window state {stage} visible={Convert.ToInt32(W.IsWindowVisible(tab.hwnd))} owner={Convert.ToInt32(W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd)} foreground={Convert.ToInt32(W.GetForegroundWindow()==foreground)} own={Convert.ToInt32(tab.OwnsWindow)}");
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 Hide();
                 elapsed.Stop();
-                Console.WriteLine($"background tick download={background.newDownload} direct={direct} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
+                Console.WriteLine($"background tick download={background.newDownload} route={route} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
                 if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
                     throw new Exception("Background browser blocked workspace or changed foreground");
                 // Consecutive monitor ticks must not pile up work on a stalled queue.
@@ -145,7 +155,12 @@ internal static partial class Core
                 showTab(tab, true);
                 // 异步显示期间目标窗口会向 owner 发消息。让宿主照常派发，
                 // 停泵期间的计时及前台断言不使用这个循环。
-                bool shown = SpinWait.SpinUntil(() => { Application.DoEvents(); return Floating(); }, 1000);
+                bool shown = SpinWait.SpinUntil(() => {
+                    Application.DoEvents();
+                    return route == "dock"
+                        ? tab.OwnsWindow && tab.mode == "dock" && W.IsWindowVisible(tab.hwnd) && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd
+                        : Floating();
+                }, 1000);
                 State("reopen");
                 if (!shown || W.GetForegroundWindow() != foreground)
                     throw new Exception("Reopening the recovered browser failed or stole foreground");
@@ -180,7 +195,7 @@ internal static partial class Core
         }
     }
 
-    static void CheckBackgroundAfterDownload(bool completed, bool direct)
+    static void CheckBackgroundAfterDownload(bool completed, string route)
     {
         var dir = Directory.CreateTempSubdirectory("workspace-download-");
         var connection = new Cdp(_ => throw new Exception("Unexpected transport")) { downloadFolder = dir.FullName };
@@ -201,8 +216,8 @@ internal static partial class Core
                 if (!connection.newDownload || item.State != "completed" || item.Path != Path.Combine(dir.FullName, name) ||
                     File.ReadAllText(item.Path) != "fixture") throw new Exception("Temporary download not ready");
             }
-            CheckGestureWhenBusy(connection, direct);
-            Console.WriteLine($"PASS responsive workspace through paused browser download={completed} direct={direct}");
+            CheckGestureWhenBusy(connection, route);
+            Console.WriteLine($"PASS responsive workspace through paused browser download={completed} route={route}");
         }
         finally { connection.Close(); dir.Delete(true); }
     }
@@ -213,10 +228,10 @@ internal static partial class Core
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
         CheckGestureWhenBusy();
-        foreach (bool direct in new[] { false, true })
+        foreach (string route in new[] { "monitor", "direct", "park", "dock" })
         {
-            CheckBackgroundAfterDownload(false, direct);
-            CheckBackgroundAfterDownload(true, direct);
+            CheckBackgroundAfterDownload(false, route);
+            CheckBackgroundAfterDownload(true, route);
         }
         var t = new Tab { id = 1, type = "chrome", navReady = true, navActive = "selected" };
         var seen = new List<string>();
