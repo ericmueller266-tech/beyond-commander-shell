@@ -1232,6 +1232,37 @@ async function checkSiblingReply(page,ui,site,event){
   console.log('PASS nested composer with a sibling reply',site);
 }
 
+async function checkEnterLanguages(page,session,panel,site){
+  const url='https://'+site,key='gm:translate:chat-tr-all-v3:'+new URL(url).origin;
+  const before=store[key],fetch=hooks.fetch,source='你吃饭了吗？明天见';
+  try{
+    for(const [lang,result] of [['ja','ご飯食べた？明日会いましょう。'],['yue','你食咗飯未呀？聽日見'],['zh-CN',source]]){
+      store[key]={...before,lang,sendMode:lang==='zh-CN'?'direct':'quick'};
+      hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+        body:Buffer.from(JSON.stringify([{translations:[{text:result,to:lang}]}])).toString('base64')});
+      await page.goto(url);
+      await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+      const editor=page.locator('#entry');
+      await editor.evaluate(mountEditor,editorKind(site));
+      const ui=await panel(page,session);
+      await ui.fill('field',source);
+      await page.keyboard.press('Enter');
+      if(lang!=='zh-CN'){
+        await ui.until(s=>s.field.value===result&&!s.field.busy);
+        assert.deepEqual(await page.evaluate(()=>sent),[],site+' '+lang+' awaits confirmation');
+        await page.keyboard.press('Enter');
+      }
+      await ui.until(s=>!s.field.busy&&!s.field.value);
+      assert.deepEqual(await page.evaluate(()=>sent),[['keydown',result]],site+' '+lang+' confirmed Han body on Enter-only path');
+      // A second event on the same editor cannot reuse the last body's approval.
+      await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter',keyCode:13});
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      assert.deepEqual(await page.evaluate(()=>sent),[['keydown',result]],site+' '+lang+' rejects replay');
+    }
+  }finally{store[key]=before;hooks.fetch=fetch;}
+  console.log('PASS Enter-only Japanese, Cantonese and Chinese without replay',site);
+}
+
 async function safeRoutes(browser){
   const panel=require('../fixtures/safe-panel.cjs');
   const page=await browser.newPage();
@@ -1316,6 +1347,7 @@ async function safeRoutes(browser){
       await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
       await page.locator('#entry').evaluate(mountEditor,editorKind(site));
       await checkSiblingReply(page,await panel(page,session),site,event);
+      if(event==='keydown')await checkEnterLanguages(page,session,panel,site);
       assert.deepEqual(errors,[]);
     }
   }finally{hooks.fetch=old;await page.close();}

@@ -243,6 +243,20 @@ function installSendGate() {
     return draft===translated && draft?.safeWriteCurrent?.() &&
       draft.text===draft.approvedBody && (!draft.targetHan || hanOk(draft.text));
   }
+  // Enter-only routes ask MAIN about Han before the final event check. The
+  // overlay has no native translation history, so bind its answer to the
+  // captured key and the verified body. MAIN still requires bt-final-enter.
+  document.addEventListener('bt-verify-translated-han', e => {
+    const el = composerAdapter.editorAt(e.target);
+    if (!el) return;
+    const ticket = machine.approved, draft = ticket?.state;
+    if (draft?.safeWriteCurrent) {
+      const key = ticket.captured;
+      if (key?.target===el && key.currentTarget===window && key.eventPhase===Event.CAPTURING_PHASE &&
+          draft.el===el && draft.verified && draft.targetHan && safeTarget(draft) && exact(el,draft.text,'send',el))
+        e.preventDefault();
+    } else if (yueDraftOk(value(el))) e.preventDefault();
+  }, true);
   async function sendSafe(el,draft) {
     if (!draft?.verified || draft.el!==el || !safeTarget(draft) || !usable(draft) || needsReview()) return false;
     if (cfg.sendMode==='strict' && (!pending || !valid(pending))) {
