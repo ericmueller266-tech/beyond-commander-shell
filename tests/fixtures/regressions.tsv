@@ -244,3 +244,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-H3	P1	下载完成无阻塞弹窗，顶栏进度与同名文件按连接隔离，锁屏不能打开文件位置	tests/launch/Program.cs	PASS nonmodal download list
 769-T2	P1	混元翻译刚排队时取消，后续请求仍能执行	tests/e2e/signal-translation.mjs	PASS Hy-MT cancellation releases the next translation
 769-S6	P1	动图搜索和推荐在请求前检查禁用词并过滤返回标签	tests/signal-panel-store/AdultGifTests.cs	PASS blocked GIF terms never reach suggestions
+769-Q4	P1	局域网测试首次启动和重启都只在本机回环监听	tests/signal-panel-store/LanTests.cs	lan: recovered test HTTPS listener binds only to loopback

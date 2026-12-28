@@ -69,9 +69,11 @@ static class LanTests
         string tmp = Path.Combine(Path.GetTempPath(), "bt-lan-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmp);
         int port = FreePort();
+        bool OnlyLoopback() => System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties()
+            .GetActiveTcpListeners().Where(e => e.Port == port).Select(e => e.Address).SequenceEqual([IPAddress.Loopback]);
         using var lan = new BridgeLan(tmp, tmp, 9302, port,
             (req, _) => Task.FromResult(new BridgeReply(200, new JsonObject { ["ok"] = true, ["path"] = req.RawUrl }).ToHttp()),
-            () => Array.Empty<LanNet>());
+            () => Array.Empty<LanNet>(), loopbackOnly: true);
         try
         {
             Check(!BridgeLan.ValidTarget("other/path") && !BridgeLan.ValidTarget("//other") &&
@@ -99,6 +101,7 @@ static class LanTests
             if (!(bool)view["listening"])
                 throw new InvalidOperationException($"Test HTTPS listener failed to start: {view["error"]}");
 
+            Check(OnlyLoopback(), "lan: test HTTPS listener binds only to loopback");
             string tlsFile = Path.Combine(tmp, "tls.json");
             var metadata = JsonNode.Parse(File.ReadAllText(tlsFile)).AsObject();
             string pass = SecureFile.Decode(Convert.FromBase64String((string)metadata["sealedPassphrase"]), out bool plain);
@@ -232,9 +235,10 @@ static class LanTests
             Check(http.SendAsync(afterLogout).GetAwaiter().GetResult().StatusCode == HttpStatusCode.Unauthorized, "lan: session invalidated after logout");
             lan.CloseListener();
             File.Delete(Path.Combine(tmp, "server.pfx"));
-            using var reopened = new BridgeLan(tmp, tmp, 9302, port, null, () => Array.Empty<LanNet>());
+            using var reopened = new BridgeLan(tmp, tmp, 9302, port, null, () => Array.Empty<LanNet>(), loopbackOnly: true);
             reopened.InitializeAsync().GetAwaiter().GetResult();
             Check((bool)reopened.View()["listening"], "lan: repair missing key on startup");
+            Check(OnlyLoopback(), "lan: recovered test HTTPS listener binds only to loopback");
         }
         finally
         {
