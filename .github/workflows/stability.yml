@@ -39,6 +39,9 @@ jobs:
   replay:
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: read
     env:
       AUDIT_STAGE: ${{ inputs.audit_stage }}
       LEVEL: ${{ inputs.level || (github.event_name == 'pull_request' && 'smoke') || (github.event.schedule == '17 3 * * 0' && 'weekly') || 'nightly' }}
@@ -87,17 +90,32 @@ jobs:
           BEYOND_REPLAY_INJECT: comparison/payload/resources/app/patch/inject
         run: node tests/e2e/stability-run.cjs load
       - uses: actions/upload-artifact@v4
+        id: archive
         if: always()
         with:
           name: replay-${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.audit_stage && format('-{0}', inputs.audit_stage) || '' }}
           path: stability-results-*/run.log
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/download-artifact@v4
+      - name: Retrieve the exact archive and verify its SHA-256 before parsing it
         if: inputs.audit_stage
-        with:
-          name: replay-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.audit_stage }}
-          path: replay-proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.archive.outputs.artifact-id }}
+          DIGEST: ${{ steps.archive.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          DIGEST="${DIGEST#sha256:}"
+          [[ "$ARTIFACT" =~ ^[0-9]+$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          # A new archive can be visible to the uploader before it is readable by ID.
+          for n in 1 2 3 4; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/replay.zip"; then break; fi
+            if (( n == 4 )); then exit 1; fi
+            echo "::warning::Artifact $ARTIFACT unreadable on attempt $n"
+            sleep $((2**n))
+          done
+          echo "$DIGEST  $RUNNER_TEMP/replay.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/replay.zip" -d replay-proof
       - name: Read back archived replay before starting the next stage
         if: inputs.audit_stage
         run: node .github/audit-779/receipt.cjs

@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','e4e51cffdf17a7ae882ad970210d934be4dc3258')
+          revised=read_notes('candidate-review.tsv','963a6cde6e4a769870c5cb527b53ffb8b314cd7a')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -861,24 +861,36 @@ jobs:
           retention-days: 14
           if-no-files-found: error
   nightly:
+    permissions:
+      contents: read
+      actions: read
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     uses: ./.github/workflows/stability.yml
     with:
       level: nightly
       audit_stage: nightly
   weekly:
+    permissions:
+      contents: read
+      actions: read
     needs: nightly
     uses: ./.github/workflows/stability.yml
     with:
       level: weekly
       audit_stage: weekly
   ab:
+    permissions:
+      contents: read
+      actions: read
     needs: weekly
     uses: ./.github/workflows/stability.yml
     with:
       level: load
       audit_stage: ab
   ba:
+    permissions:
+      contents: read
+      actions: read
     needs: ab
     uses: ./.github/workflows/stability.yml
     with:

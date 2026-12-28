@@ -40,7 +40,7 @@ tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌�
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-1090,1209-1269,1570-1601,1800-1868,2074-2124,2260-2372	编辑诊断、绿色模式回滚、主世界补装、旧会话拒绝、备份排他、更新传输、共享库与跟进边界、翻页不完整拒绝、关闭和窗口重绘。
+tests/launch/Program.cs	1-1269,1570-1601,1800-1868,2074-2124,2260-2372	编辑诊断、绿色模式回滚、主世界补装、旧会话拒绝、备份排他、更新传输、共享库与跟进边界、翻页、关闭、窗口重绘、通知分派和前台交接。
 tests/launch/FinalHardening.cs	all	写入超时、语音资源租约、限流、队列、事务恢复、旧设置清理。未找到直接对应重复查询的唯一断言。
 tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
 tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
