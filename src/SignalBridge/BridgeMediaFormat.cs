@@ -162,7 +162,8 @@ internal static class BridgeMediaFormat
             {
                 var args = new List<string>(input);
                 if (gif) args.AddRange(gifArgs);
-                else if (retry) args.AddRange(["-c:v", "h264_mf", "-b:v", "1800k", ..common]);
+                // WebM without a nominal frame rate can be reported as 1000 fps. Keep lower rates intact.
+                else if (retry) args.AddRange(["-c:v", "h264_mf", "-b:v", "1800k", "-fpsmax", "60", ..common]);
                 else args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", ..common]);
                 args.AddRange(["-threads", "2", "-y", fileName]);
                 await (run ?? RunProcessAsync)(ffmpeg, args, dir, token);
