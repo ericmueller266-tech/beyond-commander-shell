@@ -231,6 +231,10 @@ jobs:
               frames=re.findall(r'(?:tests|frontend|tools)/[a-zA-Z0-9_./-]+\.[cm]?js:\d+(?::\d+)?',log)
               signals=re.findall(r'AssertionError|TimeoutError|TypeError|SyntaxError|ReferenceError|ENOENT|ERR_[A-Z_]+|Timeout \d+ms exceeded|not ok \d+',log)
               print('::notice title=Prior failure::',job['id'],commands[-3:],frames[-10:],signals[-6:])
+              if 'tests/e2e/video-wallpaper.cjs' in commands:
+                  states=re.findall(r'"(?:hidden|smooth|compat|reduced|hasVideo|blob|paused|ready|error|network)":(?:true|false|\d+)',log)
+                  events=re.findall(r'"events":\[([a-z",]+)\]',log)
+                  print('::notice title=Video restart::',states[-10:],events[-1:] and re.findall(r'"(error|playing|loadeddata|pause|stalled|abort)"',events[-1])[-12:])
               assert frames or signals or commands
           PY
   previous:

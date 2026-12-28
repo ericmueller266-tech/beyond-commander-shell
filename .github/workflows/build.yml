@@ -289,14 +289,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import os, re, json, subprocess, pathlib
+          import os, json, subprocess, pathlib
           def read(route):
               return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route]).decode('utf8','replace')
           run=os.environ['GITHUB_RUN_ID']
           sha=os.environ['GITHUB_SHA']
           jobs=json.loads(read('runs/'+run+'/jobs?per_page=100'))['jobs']
           rows=['SHA\trun\tjob\tname\tconclusion\tstep\tresult']
-          commands=[]
           for job in jobs:
               if job['name']=='audit-receipts': continue
               assert job['head_sha']==sha
@@ -306,25 +305,12 @@ jobs:
               print('::notice title=Job status::',name,jobid,result)
               for step in job['steps']:
                   rows.append('\t'.join([sha,run,jobid,name,result,step['name'],step['conclusion'] or 'pending']))
-              if result=='failure' or name.startswith('e2e (') or (name=='build' and result=='success'):
-                  log=read('jobs/'+jobid+'/logs')
-                  scripts=re.findall(r'\+ node (tests/[a-zA-Z0-9_./-]+\.cjs)',log)
-                  commands.extend('\t'.join([jobid,name,result,script]) for script in scripts)
-                  if result=='failure':
-                      frames=re.findall(r'(?:tests|frontend|tools|src)/[a-zA-Z0-9_./-]+\.(?:[cm]?js|cs|ps1):\d+(?::\d+)?',log)
-                      signals=re.findall(r'AssertionError|TimeoutError|TypeError|SyntaxError|ReferenceError|ENOENT|ERR_[A-Z_]+|Timeout \d+ms exceeded|not ok \d+|error CS\d+',log)
-                      print('::notice title=Failed assertions::',name,scripts[-3:],frames[-10:],signals[-6:])
-                  for anchor in ('PASS isolated damaged CRM window baselines','PASS accepted paste times out','PASS native browser download','PASS live composer candidates'):
-                      if anchor in log: print('::notice title=Sentinel::',name,anchor)
           pathlib.Path('steps.tsv').write_text('\n'.join(rows)+'\n')
-          pathlib.Path('commands.tsv').write_text('\n'.join(commands)+'\n')
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: build-receipts-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            steps.tsv
-            commands.tsv
+          path: steps.tsv
           if-no-files-found: error
           retention-days: 14
 
