@@ -117,3 +117,7 @@ tests/e2e/composer-render.cjs	all	五档缩放、明暗、CSS zoom、字库一�
 frontend/adapters/composer.js	all	候选编辑器观察队列即时排空，正文与附件分开、可见性复读、控件归属、按钮与键盘派发。画布像素变化不在附件身份内。
 frontend/patch/inject/bt-runtime.js.in	all	桥接、超时、存储事件、样式回收、IME 计数、匹配与活性。准备就绪事件依赖翻译器。
 frontend/patch/contentscript/wbx-translate.js.in	1-136,1976-2050,3505-3671	初始化、缓存迁移、翻译回填核验、boot 激活与底部滚动。隐藏密码表单使接管无限等待。
+tests/e2e/crm-store.cjs	all	回收站失败恢复、同号异文、配额失败不换旧撤销点和迟到回执。746-33，749-R1，755-D1/D2，761-D03/D07。
+tests/e2e/crm-no-loss.cjs	all	同名手动合并、版本冲突保留输入、拒绝坏表、撤销点与跨页修改。755-D3，761-D01/D02/D04，R01，769-D5。
+tests/e2e/crm-import.cjs	all	文件读取和解锁乱序、导出选择与损坏快照；仅用合成数据。749-R2。
+tests/e2e/gv-layout.cjs	all	预览新增、加载占位、坏图恢复、双草稿、按键及缩放。原第二张前主动聚焦，新增独立路径。769-G1/G2/G3/D1。

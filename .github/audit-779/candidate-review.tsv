@@ -3,14 +3,14 @@ frontend/core/editor-write.js	all	目标编辑器接管粘贴未确认时中止�
 frontend/core/reply-clock.js	all	按任务对象及原待处理提醒清理，不消费重开任务。779-T1。
 frontend/core/send-legacy.js	all	旧扩展按表单识别启动豁免，主世界和翻译保护均就绪后放行。
 frontend/core/send-main.js	all	未知输入、表单、弹窗和未就绪分支均使用对应目标判定登录控件，保留最终事件核验。
-frontend/core/send-startup.js	all	就绪前拦截、保留独立登录和搜索路径。778 之前扩展未作比较。
+frontend/core/send-startup.js	all	就绪前拦截、保留独立登录和搜索路径。不为其他表单提供发送授权。
 frontend/core/translation-scan.js	all	后台记录逐对复核文档归属，任一失联时调用 discardRecord，完整移动保留。779-M1。
 frontend/patch/contentscript/wbx-translate.js.in	1-136,1976-2050,3505-3679	仅在明确隐藏且另有独立发送方式时继续接管，保留原登录路径和站点未登录判定。
 src/Core/Core.D2_Crm.cs	all	逐窗口拒绝损坏同步依据，主表和其他窗口不回滚。健康窗口显式清空仍生效。779-D1。
 tests/e2e/composer-lifetime.cjs	all	原文卸载、同页移动与重挂，后台孤立译文为零。
 tests/e2e/composer-render.cjs	all	十种基础组合及实际桥接拒绝、错误字库和超时，检查文本和意外提交。
 tests/e2e/inject-host.cjs	all	补已打开页面的双世界独立探测和按需字库故障注入，其他场景保持原注册路径。
-tests/e2e/multi-page.cjs	all	进程 RSS 可能重复计共享页，分布及滚动帧与原始输入、切换、发送样本分列。
+tests/e2e/multi-page.cjs	all	进程 RSS 可能重复计共享页，分布及滚动帧与原始输入、切换、发送样本分列，长测保留未强制回收的堆及监听器。
 tests/e2e/native-download.cjs	all	无害临时文件、独立页面、删除与菜单焦点，原生宿主组合未复现。
 tests/e2e/safe-composer.cjs	all	粘贴回调受控释放，放行前核对无额外写入，迟到不自动发，手动重发一次。
 tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、合成响应，语音回执身份、失败及文字重开。
@@ -25,3 +25,8 @@ tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验
 .github/audit-779/font.py	all	锁定字库、索引、PNG 与注入路径校验。
 .github/audit-779/receipt.cjs	all	归档回读种子、操作断言、轮数、七档对照和样本数。
 .github/workflows/stability.yml	all	先核对基线，再串行运行，交换先后顺序。归档回读后放行下一阶段。
+tests/e2e/gv-layout.cjs	all	预览时序、切换、双草稿及自然焦点，合成接收器逐次记录 ID。未覆盖真实上传。
+.github/audit-779/summary.py	all	校验本次各归档与分支的构建任务，聚合性能、来源、尝试和用例定位。结论需对照步骤。
+.github/audit-779/ranges.cjs	all	仅取唯一定位最窄 V8 区间的最大次数。不能证明单句断言结果。
+.github/workflows/audit-779.yml	all	分支限制、临时托管运行器、只读、各级回读与独立索引回放。历史诊断仅从已知任务提取。
+.github/workflows/build.yml	all	只检查，限制原始截图及工具上传，保留矩阵及安装升级，分支需另核触发条件。
