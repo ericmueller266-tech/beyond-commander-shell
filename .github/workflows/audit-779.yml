@@ -414,10 +414,6 @@ jobs:
             git diff --exit-code --quiet HEAD -- "src/SignalBridge/$file"
             if ($LASTEXITCODE) { $failed += $file } else { Write-Host "::notice title=Tables::Matched $file" }
           }
-          if ($failed -contains 'TimeZoneNames.cs') {
-            $added = @(git diff --unified=0 HEAD -- $zones | Where-Object { $_ -match '^\+[^+]' })
-            Write-Host "::notice title=Zone rows::ZONE_TABLE $($added -join '|')"
-          }
           if ($failed.Count) { throw "Changed tables $failed" }
       - name: Compare reactions with the pinned bridge predicate and Unicode 17 corpus
         if: always() && !cancelled()

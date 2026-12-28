@@ -283,3 +283,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-W5	P1	顶栏连续关闭不能关掉最后一个标签页，明确失败后允许重新操作	tests/launch/WindowReady.cs	PASS concurrent tab close keeps the last page and retries rejected commands
 779-D6	P0	过期客户列表不得移走新资料，合并时保护行内草稿，核对后可以重试	tests/e2e/crm-review.cjs	PASS CRM stale decisions, draft protection and duplicate file fields
 779-D7	P0	客户备份、联系人文件及资料包出现重复属性时拒绝导入，重新选择有效文件可用	tests/e2e/crm-import.cjs	PASS ambiguous pack rejected before preview, clean re-selection allowed
+779-Z1	P2	Signal 跟进资料可保存运行库支持的时区别名，错误时区不得推进版本，改正后可重试	tests/signal-panel-store/BridgeDiffTests.cs	bridge diff: zone alias persistence
