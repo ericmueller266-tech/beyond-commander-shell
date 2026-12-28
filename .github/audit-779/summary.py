@@ -23,10 +23,23 @@ for line in (audit/'SHA256SUMS').read_text().splitlines():
     body = (audit/filename).read_bytes()
     assert hashlib.sha256(body).hexdigest() == digest
     (out/filename).write_bytes(body)
-for file in ('installer.txt', 'crm.txt', 'startup.txt', 'clock-results.txt'):
+for file in ('installer.txt', 'crm.txt', 'startup.txt', 'clock-results.txt', 'window.txt', 'import.txt'):
     src, = Path('inputs').glob('*/'+file)
     (out/file).write_bytes(src.read_bytes())
 assert (out/'crm.txt').read_text().splitlines()==['baseline kept=0 exit=79','candidate kept=1 exit=0']
+assert (out/'import.txt').read_text().splitlines()==[
+    f'import {version} {kind} {kept},incoming' for version,kept in [('779','first'),('candidate','concurrent')]
+    for kind in ('phrases','terms')]
+windows=(out/'window.txt').read_text().splitlines()
+for route in ('monitor','direct','dock','park'):
+    for completed in ('True','False'):
+        mode=f'download={completed} route={route}'
+        assert windows.count('PASS responsive workspace through paused browser '+mode)==1
+        duration,=[int(m[1]) for row in windows if (m:=re.fullmatch(
+            'background tick '+mode+r' elapsed=(\d+) watchdog=False foreground=True',row))]
+        assert duration<1000
+for state,visible in [('hidden',0),('reopen',1)]:
+    assert windows.count(f'window state {state} visible={visible} owner=1 foreground=1 own=1')==8
 assert len((out/'installer.txt').read_text().splitlines())==2
 startup=(out/'startup.txt').read_text().splitlines()
 assert sorted(startup)==sorted([f'startup form {mode} {state} 0' for mode in ('host','extension') for state in ('visible','hidden')]
@@ -121,7 +134,9 @@ if current['status']=='completed':
             for anchor in ('PASS isolated damaged CRM window baselines','PASS extension enumeration, disabled state',
                            'PASS accepted paste times out','PASS native browser download','PASS live composer candidates',
                            'PASS composer font fallback timeout','startup retry extension submitted once',
-                           'PASS prepared voice receipts','startup retry host submitted once'):
+                            'PASS prepared voice receipts','startup retry host submitted once',
+                           'PASS responsive workspace through paused browser','PASS WhatsApp empty drawer',
+                           'PASS imports retain concurrent replies and terms without restoring removed rows'):
                 if anchor in line and '::notice' not in line and 'anchor' not in line:
                     marks.add(anchor)
     (out/'invocations.txt').write_text('\n'.join(sorted(files|marks))+'\n')
