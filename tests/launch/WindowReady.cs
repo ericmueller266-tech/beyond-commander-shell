@@ -275,7 +275,7 @@ internal static partial class Core
 
     static async Task CheckNavClose()
     {
-        var prior = (config, activeId, navTimer, Js.UiSched);
+        var prior = (config, activeId, activeSlot, navTimer, Js.UiSched);
         var t = new Tab { id = 8654, type = "chrome", key = "chrome:close" };
         var ids = new List<string> { "A", "B" };
         var sent = new List<string>();
@@ -332,13 +332,12 @@ internal static partial class Core
         {
             clearTimeout(navTimer);
             t.pipe.Close(); tabs.Remove(t);
-            (config, activeId, navTimer, Js.UiSched) = prior;
+            (config, activeId, activeSlot, navTimer, Js.UiSched) = prior;
         }
     }
 
     static async Task CheckWindowReady()
     {
-        await CheckNavClose();
         var prior = (Js.UiSched, config);
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
@@ -404,6 +403,7 @@ internal static partial class Core
                 await CheckExternalRelease(hidden: false, embedded);
                 await CheckExternalRelease(hidden: true, embedded);
             }
+            await CheckNavClose();
         }
         finally
         {

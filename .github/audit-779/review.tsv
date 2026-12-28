@@ -22,12 +22,12 @@ frontend/core/translation-render.js	all	缓存代次、历史消息复用、请�
 frontend/ui/menu.js	all	按 ID 选择，进度更新保留按钮，Esc 关闭。
 frontend/ui/menu.html	all	菜单资源和 CSP。
 frontend/ui/menu.css	all	下载列表可滚动，顶部关闭按钮。
-frontend/ui/app.js	2355-2424	版本提醒及时间设置片段。
+frontend/ui/app.js	2355-3479	翻译、设置、备份预检、遮罩与主题回执。窗口控制、菜单、键盘拖放、地址、下载、更新与时区。关闭按钮与中键均直接请求宿主。
 src/Core/Core.NotificationCard.cs	all	提示路由、异步图标和窗口释放。
 src/Core/Core.T_Menu.cs	all	失焦交接、菜单请求归属和延迟回调，实际无响应仍需现场复核。
 src/Core/Core.R_Theme.cs	all	下载完成事件无直接模态窗，梳理主题准备合并、界面遮罩、并发与超时，浮起窗同步隐藏后改父窗有卡顿风险。
-src/Core/Core.D_Nav.cs	694-746	下载前检查标签及布局代次。
-src/Core/Core.Q_Ipc2.cs	145-173	下载目录选择是单独入口。
+src/Core/Core.D_Nav.cs	all	连接重试、顶栏高度和页面可见性、图标、固定页、故障回退、结构导出和下载。779-W5 两个标签并发关闭发出三条指令，见 52408142489。
+src/Core/Core.Q_Ipc2.cs	all	配置保存、分组、捕获、目录、图标、代理、ADS 名称和任务栏角标。部分保存失败未回滚内存项，未实测外部编辑。
 src/Core/Core.O_Lift.cs	all	切换隐藏、停泵探测、拖动和恢复。imeLiftTick 隐藏可见旧窗口阻塞 UI，52395121875。
 tests/e2e/native-download.cjs	all	无害文件单请求；新增双窗口、删除后点击与菜单响应。
 tests/e2e/composer-lifetime.cjs	all	同步候选替换和后台卸载；新增原文单独卸载。
@@ -213,3 +213,5 @@ src/Core/Core.F4_Hold.cs	all	工作台加载失败、重新加载、去重、本
 src/Core/Core.L_Window.cs	all	布局恢复、主界面进程失败与退出，恢复前检查写回。退出先隐藏主窗并异步收尾，与普通最小化不同，独立翻译窗需在退出起点关闭。
 src/Core/Core.Release.cs	all	核对下载来源、大小、摘要、取消与缓存及退出后重新确认安装。发布摘要不等同签名。根目录绑定的准备记录与共享缓存跨安装需复核。
 src/Core/Core.W4_Release.cs	all	互斥释放收回、独立环境提示、Chrome 关闭与补回网页，迟到快照有引用判断，上限 20 条。第三方返回失败或外部端口手工复用仍有风险。
+src/Core/Core.SignalTranscript.cs	all	桌面会话、桥编号和响应头确认，阅后即焚、撤回、过期消息过滤，分卷和替换时再查会话。超长单条和写入期间到期可能超出边界。
+src/Core/Core.SignalWallpaper.cs	all	WebView 处理卡片背景、窗口透明、固定首页与本地桥标志；核对文档句柄与释放，端口状态有 30 秒缓存，多次同帧解码需关注位图释放。

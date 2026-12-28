@@ -161,6 +161,7 @@ if current['status']=='completed':
                            'PASS prepared panel rejects duplicate webPort recovery','PASS account delete: 6/6',
                            'PASS signal import','PASS native startup without Node or web',
                            'PASS responsive workspace through paused browser','PASS WhatsApp empty drawer',
+                           'PASS concurrent tab close keeps the last page and retries rejected commands',
                            'PASS imports retain concurrent replies and terms without restoring removed rows'):
                 if anchor in line and '::notice' not in line and 'anchor' not in line:
                     marks.add(anchor)
