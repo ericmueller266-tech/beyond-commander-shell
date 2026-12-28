@@ -136,6 +136,8 @@ jobs:
                   if re.search(r'async function send|\b(?:const|let|var) id\b|\bawait\b|if \(!r\.ok\)|\bactiveId\b',line):
                       excerpt.append(str(i)+' '+line.strip().split("'/api/")[0][:85])
               print('::notice title=Bridge clock::',' '.join(excerpt))
+              if 'function sendVoiceNote(' in match[0]:
+                  print('::notice title=Voice flow::',' '.join(match[0].split())[:1280])
           PY
       - uses: actions/upload-artifact@v4
         if: always()
@@ -262,6 +264,33 @@ jobs:
                   print('::notice title=Video restart::',states[-10:],events[-1:] and re.findall(r'"(error|playing|loadeddata|pause|stalled|abort)"',events[-1])[-12:])
               assert frames or signals or commands
           PY
+  clock:
+    if: contains(github.event.head_commit.message, '[clock-779]') || contains(github.event.head_commit.message, '[soak-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare outgoing gestures with delayed acknowledgements
+        run: |
+          set -eo pipefail
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test --test-reporter=tap tests/reply-clock.test.cjs | tee "$RUNNER_TEMP/clock.tap"
+      - name: Keep synthetic timer flags only
+        if: always()
+        run: |
+          grep -E '^# Signal delayed receipt send[A-Za-z]+ (true|false)$|^# (pass|fail) [0-9]+$|not ok [0-9]+ - receipts apply only' "$RUNNER_TEMP/clock.tap" > clock-results.txt
+          while read -r r; do echo "::notice title=Timer::$r"; done < clock-results.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clock-779
+          path: clock-results.txt
+          retention-days: 14
   previous:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest

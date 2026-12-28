@@ -143,6 +143,69 @@ test('a stale web receipt does not cancel a restarted timer, and a valid send cl
   assert.deepEqual(read,['abc']);
   assert.equal(f.clock.target('abc'),'');
 });
+test('receipts apply only to reminders present when the gesture started, even after expiry',async()=>{
+  const f=fixture(true,{expired:()=>{}},webClock);
+  await f.start(5);
+  const valid=f.clock.captureSend();
+  await f.tick(5100);
+  assert.equal(f.clock.target('abc'),'one');
+  valid();
+  assert.equal(f.clock.target('abc'),'');
+  await f.start(5);
+  await f.tick(5100);
+  const stale=f.clock.captureSend();
+  assert.ok(f.clock.jump('abc'));
+  await f.start(5);
+  await f.tick(5100);
+  stale();
+  assert.equal(f.clock.target('abc'),'one');
+});
+
+test('Signal generated send callbacks keep new timers through a delayed receipt',async t=>{
+  const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'reply-clock-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(dir,'public'));
+  const file=path.join(dir,'public/app.js');
+  const names=['sendMessage','sendVoiceNote','sendGif','sendAdultGif'];
+  // Keep both ID sources. A voice note has an extra await before the POST.
+  const bodies=names.map(name=>{
+    const voice=name==='sendVoiceNote';
+    return 'async function '+name+'('+(voice?'id':'')+') {\n  '+
+      (voice?'await readFileAsBase64();':'const id = state.activeId;')+
+      "\n  const r = await api(id);\n  if (!r.ok) throw new Error(r.error || 'send failed');\n}";
+  });
+  fs.writeFileSync(file,"const state = {activeId:'one'};\nfunction init(){\n  window.addEventListener('pagehide', () => state.outgoingTyping.stop());\n}\n"+bodies.join('\n'));
+  require('../tools/reply-clock.cjs')(dir);
+  const text=fs.readFileSync(file,'utf8');
+  for(const name of names)await t.test(name,async()=>{
+    const f=fixture();
+    const requests=[];
+    let release;
+    const result=new Promise(resolve=>{release=resolve;});
+    const send=vm.runInNewContext(text.slice(text.indexOf('async function sendMessage('))+'\n;'+name,{
+      state:{activeId:'one'},replyClock:f.clock,readFileAsBase64:async()=>{},
+      api:id=>{requests.push(id);return result;}
+    });
+    await f.start(60);
+    const submitted=send('one');
+    await settle();
+    assert.deepEqual(requests,['one']);
+    f.stop.onclick();await settle();
+    await f.start(60);
+    release({ok:true});
+    await submitted;await settle();
+    console.log('Signal delayed receipt',name,f.trigger['aria-pressed']);
+    assert.equal(f.trigger['aria-pressed'],'true','old receipt stopped replacement timer');
+    assert.deepEqual(f.calls,[['one',true],['one',false],['one',true]]);
+    const valid=send('one');
+    f.select('two');await f.start(60);
+    await valid;await settle();
+    assert.equal(f.trigger['aria-pressed'],'true');
+    assert.deepEqual(f.calls.filter(([,on])=>!on),[['one',false],['one',false]]);
+    f.select('one');await f.tick(500);
+    assert.equal(f.panel.hidden,true);
+  });
+});
 test('typing stays with its original conversation and stops after send or timeout',async()=>{
   const f=fixture();
   await f.start(5);f.select('two');await f.tick(2100);
