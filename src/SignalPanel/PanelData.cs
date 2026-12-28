@@ -162,6 +162,7 @@ internal static class AccountDataDelete
         string config = Path.Combine(root, "accounts.json"), work = Path.Combine(root, "signalwebapp-main");
         Ancestors(config); Ancestors(dataRoot);
         if (PanelPaths.ReadJson(config) is not JsonArray accounts) throw new PanelStoreException("账号配置无效");
+        PanelStore.CheckAccountOwnership(accounts, root, dataRoot);
         var rows = accounts.Where(a => a is JsonObject o && o["name"] is JsonValue v && v.TryGetValue(out string s) && s == name).ToList();
         if (rows.Count != 1) throw new PanelStoreException("账号不存在或重复");
         var a = (JsonObject)rows[0];
@@ -172,8 +173,7 @@ internal static class AccountDataDelete
         foreach (var b in accounts)
         {
             if (ReferenceEquals(b, a)) continue;
-            string bd = b?["dataDir"] is JsonValue bv && bv.TryGetValue(out string bs) ? bs : throw new PanelStoreException("账号配置无效");
-            if (PanelPaths.Same(bd, dataDir) || (IsInt(b["cdpPort"], out int bc) && bc == cdp) || (IsInt(b["webPort"], out int bw) && bw == web))
+            if ((IsInt(b["cdpPort"], out int bc) && bc == cdp) || (IsInt(b["webPort"], out int bw) && bw == web))
                 throw new PanelStoreException("账号目录或端口与其他账号共用，已拒绝删除");
         }
         string transcription = Path.Combine(root, "transcription-data");
@@ -280,6 +280,7 @@ internal static class StorageMigration
         if (File.Exists(accountsFile))
         {
             if (PanelPaths.ReadJson(accountsFile) is not JsonArray list) throw new PanelStoreException("账户配置格式异常，未执行迁移");
+            PanelStore.CheckAccountOwnership(list, sourceRoot, sourceData);
             accounts = list;
         }
         else if (File.Exists(accountsFile + ".last-good"))

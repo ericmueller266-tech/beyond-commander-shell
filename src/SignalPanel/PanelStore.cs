@@ -147,7 +147,7 @@ internal sealed class PanelStore
             throw new PanelStoreException(Path.GetFileName(path) + " 内容损坏（" + why + "）。已备份为 " + brokenName + "，请把这个文件发给技术支持。");
         }
         // 结构完整但归属冲突时不能猜哪一行有效，也不能用可能较旧的副本替换主表。
-        if (isConfig) CheckAccountOwnership(list);
+        if (isConfig) CheckAccountOwnership(list, Root, DataRoot);
         // 旧版本没有 accounts.json 的完好副本：第一次读成功时补一份
         if (isConfig && !File.Exists(ConfigPath + ".last-good"))
         {
@@ -168,7 +168,7 @@ internal sealed class PanelStore
         {
             if (raw.Trim('\0', ' ', '\t', '\r', '\n').Length == 0) return null;
             var list = AsList(JsonNode.Parse(raw), true);
-            CheckAccountOwnership(list);
+            CheckAccountOwnership(list, Root, DataRoot);
             // 移出账号后若副本写入中断，旧副本可能仍列着已停用的身份。
             using var ledgerLock = AcquireLedgerLock(Root);
             var occupied = ReadListCore(Path.Combine(Root, "deleted-accounts.json"))
@@ -282,8 +282,7 @@ internal sealed class PanelStore
     void WriteAccounts(JsonArray items)
     {
         // 同一份内容会替换主文件和完好副本，写入前必须能按当前账号格式重新读取。
-        if (items == null || !ValidRows(items, true)) throw new PanelStoreException("账号列表格式无效，原文件已保留。");
-        CheckAccountOwnership(items);
+        CheckAccountOwnership(items, Root, DataRoot);
         WriteJsonList(ConfigPath, items);
         Interlocked.Increment(ref accountsVersion);
         // 完好副本：accounts.json 以后万一坏了（断电等），用它恢复账号列表
@@ -368,8 +367,9 @@ internal sealed class PanelStore
     }
 
     // 运行记录按账号名索引，进程按资料目录识别。两者都要唯一，导入资料也不能被迁移清理波及。
-    void CheckAccountOwnership(JsonArray rows)
+    internal static void CheckAccountOwnership(JsonArray rows, string root, string dataRoot)
     {
+        if (rows == null || !ValidRows(rows, true)) throw new PanelStoreException("账号列表格式无效，原文件已保留。");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in rows)
@@ -383,10 +383,16 @@ internal sealed class PanelStore
             if (!names.Add(Str(row["name"])) || !dirs.Add(dir))
                 throw new PanelStoreException("账号名称或资料目录重复，已暂停使用。请检查账号配置。");
             if (row["imported"] is JsonValue value && value.TryGetValue(out bool imported) && imported &&
-                (PanelPaths.Inside(DataRoot, dir) || PanelPaths.Inside(dir, DataRoot) ||
-                 PanelPaths.Inside(Root, dir) || PanelPaths.Inside(dir, Root)))
+                (PanelPaths.Inside(dataRoot, dir) || PanelPaths.Inside(dir, dataRoot) ||
+                 PanelPaths.Inside(root, dir) || PanelPaths.Inside(dir, root)))
                 throw new PanelStoreException("导入账号资料和面板目录重叠，已暂停使用。请检查账号配置。");
         }
+        // 递归删除父目录会波及子账号。按路径分量向上查，顺序和 Account2 / Account20 这样的前缀不影响判断。
+        if (dirs.Count > 1)
+            foreach (string dir in dirs)
+                for (string parent = Path.GetDirectoryName(dir); parent != null; parent = Path.GetDirectoryName(parent))
+                    if (dirs.Contains(parent))
+                        throw new PanelStoreException("账号资料目录互相包含，已暂停使用。请检查账号配置。");
     }
 
     static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);

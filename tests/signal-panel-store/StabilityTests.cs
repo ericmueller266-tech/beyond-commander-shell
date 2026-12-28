@@ -168,7 +168,9 @@ internal static class StabilityTests
             foreach (var (label, conflict) in new (string, JsonArray)[] {
                 ("same directory", new(Profile("Account2", external), Profile("Account3", external + "\\"))),
                 ("same name", new(Profile("Account3", external), Profile("account3", managed, false))),
-                ("managed import", new(Profile("Account2", managed)))
+                ("managed import", new(Profile("Account2", managed))),
+                ("nested child first", new(Profile("Account4", Dir(Path.Combine("external", "child"))), Profile("Account2", external))),
+                ("nested parent first", new(Profile("Account2", external), Profile("Account4", Path.Combine(external.ToUpperInvariant(), "child"))))
             })
             {
                 File.Delete(store.ConfigPath);
@@ -190,8 +192,51 @@ internal static class StabilityTests
         finally { root.Delete(true); }
     }
 
+    static void CheckNestedAccountDelete()
+    {
+        var root = Directory.CreateTempSubdirectory("panel-cleanup-");
+        try
+        {
+            var panel = root.CreateSubdirectory("panel").FullName;
+            var data = root.CreateSubdirectory("data").FullName;
+            var dir = Path.Combine(data, "Account2");
+            var child = Directory.CreateDirectory(Path.Combine(dir, "nested")).FullName;
+            var marker = Path.Combine(child, "config.json");
+            File.WriteAllText(marker, "{}");
+            JsonObject Row(string name, string path, int n) => new() {
+                ["name"] = name, ["dataDir"] = path, ["cdpPort"] = 9300 + n, ["webPort"] = 7800 + n
+            };
+            var config = Path.Combine(panel, "accounts.json");
+            var ledger = Path.Combine(panel, "deleted-accounts.json");
+            var rows = new JsonArray(Row("Account2", dir, 2), Row("Account3", child, 3));
+            PanelStore.WriteJsonList(config, rows);
+            bool rejected = false;
+            try { AccountDataDelete.Run(panel, data, "Account2", "Account2"); }
+            catch (PanelStoreException) { rejected = true; }
+            if (!rejected || !File.Exists(marker) || File.Exists(ledger))
+                throw new Exception($"Nested account must survive cleanup: rejected={rejected}, retained={File.Exists(marker)}, retired={File.Exists(ledger)}");
+            var locator = Path.Combine(root.FullName, "location.json");
+            var destination = Path.Combine(root.FullName, "target");
+            rejected = false;
+            try { StorageMigration.Run(panel, data, destination, locator, root.CreateSubdirectory("launcher").FullName, true); }
+            catch (PanelStoreException) { rejected = true; }
+            if (!rejected || !File.Exists(marker) || Directory.Exists(destination) || File.Exists(locator))
+                throw new Exception("Migration adopted nested profiles");
+            // Account20 is a sibling of Account2 even though their names share a prefix.
+            var sibling = Path.Combine(data, "Account20");
+            Directory.Move(child, sibling);
+            PanelStore.WriteJsonList(config, new JsonArray(Row("Account2", dir, 2), Row("Account20", sibling, 20)));
+            AccountDataDelete.Run(panel, data, "Account2", "Account2");
+            if (Directory.Exists(dir) || !File.Exists(Path.Combine(sibling, "config.json")) || !File.Exists(ledger))
+                throw new Exception("Independent sibling cleanup failed");
+            Console.WriteLine("PASS nested profile survives account cleanup without retirement");
+        }
+        finally { root.Delete(true); }
+    }
+
     public static void Run()
     {
+        CheckNestedAccountDelete();
         CheckProfileOwnership();
         CheckQueueCancellation().GetAwaiter().GetResult();
         BridgeDiffTests.CheckTruncatedTranslations().GetAwaiter().GetResult();

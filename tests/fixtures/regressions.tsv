@@ -219,3 +219,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-Q2	回归	消息菜单选反应和更换或取消引用时逐帧保留选区	tests/e2e/safe-composer.cjs	menu actions preserve the selected draft range
 769-W1	P1	内嵌浏览器激活瞬间谷歌翻译框仍在上方并保留浏览器输入焦点	tests/launch/GoogleMini.cs	browser covered the tool during activation
 769-G3	P0	Google Voice 已选图片旁的加载占位不能夹带未确认附件	tests/e2e/gv-layout.cjs	a spinner with a hidden image cannot join an approved MMS
+769-S2	P0	Signal 资料目录互相包含时拒绝递归清理及迁移	tests/signal-panel-store/StabilityTests.cs	Nested account must survive cleanup
