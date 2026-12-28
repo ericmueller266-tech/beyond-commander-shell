@@ -159,6 +159,13 @@ test('browser accepts translated affirmation only for the matching speaker',()=>
     assert.equal(check("Absolutely! Here's the translation: Hello.",affirmative),true);
     assert.equal(check('Absolutely, this is good.','绝对不能这样做。'),true);
     assert.equal(check('Absolutely!','绝对的 这个没问题。'),true);
+    const confirmed='确实，这里可以。';
+    const {translatedOpener}=require('../tools/translation-opener.cjs');
+    for(const [out,accept] of [['Certainly, this works.',true],['Certainly!',false],
+        ['Certainly, here is the translation: This works.',false],['Certainly, I can help.',false]]){
+        assert.equal(check(out,confirmed),!accept,out);
+        assert.equal(translatedOpener(out,confirmed),accept,out);
+    }
     assert.equal(check('Of course I can help you translate this.',source),true);
     assert.equal(check('Of course I am happy to help.','我当然愿意帮忙。'),false);
     assert.equal(check('Of course I know. Here is my home.','我当然知道。这里是我的家。'),false);
