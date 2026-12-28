@@ -258,3 +258,8 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-U9	P2	通知按完整表情绘制，长串换行后继续显示	tests/launch/Program.cs	notification emoji, joined sequences, flags, keycaps and 54-glyph wrapping
 769-U10	P2	未读预览长度上限不能拆散组合表情	tests/unread-card/Program.cs	no partial emoji in truncated preview
 769-U11	P2	安全框首字输入后立即显示正确操作，回复菜单不闪动	tests/e2e/safe-composer.cjs	first input immediately exposes the correct action
+779-D1	P0	损坏的单窗口同步基线不能删除有效客户，健康窗口仍能明确清空	tests/launch/StorageSnapshots.cs	isolated damaged CRM window baselines and kept healthy deletion semantics
+779-S1	P1	站点接管尚未完成的粘贴不能被二次写入和提前提交，允许明确重试	tests/e2e/safe-composer.cjs	accepted paste times out without a second write
+779-S2	P1	缩短等待仅适用于同步粘贴且具有模型证据	tests/write-checks.cjs	only a synchronous paste with model evidence
+779-M1	P2	后台只卸载原文时移除孤立译文，同页移动保留且重挂不重复	tests/e2e/composer-lifetime.cjs	orphan rows retained=0, move and remount passed
+779-W1	重点复查	双窗口无扩展名下载、删除后点击、菜单刷新与取消	tests/e2e/native-download.cjs	assert.deepEqual(downloads.slice(1)
