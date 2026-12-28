@@ -28,7 +28,7 @@ src/Core/Core.T_Menu.cs	all	失焦交接、菜单请求归属和延迟回调，�
 src/Core/Core.R_Theme.cs	1-264	CDP 下载事件、重名处理、菜单、后台打开位置及设置。未见完成事件直接弹模态窗。
 src/Core/Core.D_Nav.cs	694-746	下载前检查标签及布局代次。
 src/Core/Core.Q_Ipc2.cs	145-173	下载目录选择是单独入口。
-src/Core/Core.O_Lift.cs	1-158	响应性探测与原生窗口样式切换。无法排除检查后失去响应。
+src/Core/Core.O_Lift.cs	all	切换隐藏、停泵探测、拖动和恢复。imeLiftTick 隐藏可见旧窗口阻塞 UI，52395121875。
 tests/e2e/native-download.cjs	all	无害文件单请求；新增双窗口、删除后点击与菜单响应。
 tests/e2e/composer-lifetime.cjs	all	同步候选替换和后台卸载；新增原文单独卸载。
 tests/e2e/stability-run.cjs	all	种子、轮数与最终断言校验。
@@ -40,7 +40,7 @@ tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌�
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-269,810-855,975-1057,2074-2124,2260-2372	读取失败、信号桌面损坏行、通知、备份联接和桌面上下文片段。
+tests/launch/Program.cs	1-269,810-855,975-1057,1209-1269,2074-2124,2260-2372	前台切换、备份联接、读取失败、损坏行和桌面上下文片段。
 tests/launch/FinalHardening.cs	all	写入超时、语音资源租约、限流、队列、事务恢复、旧设置清理。未找到直接对应重复查询的唯一断言。
 tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
 tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
@@ -116,7 +116,7 @@ frontend/core/safe-composer-ui.js	all	安全框显示及初次按需请求字库
 tests/e2e/composer-render.cjs	all	五档缩放、明暗、CSS zoom、字库一次加载及表情显示。
 frontend/adapters/composer.js	all	候选编辑器观察队列即时排空，正文与附件分开、可见性复读、控件归属、按钮与键盘派发。画布像素变化不在附件身份内。
 frontend/patch/inject/bt-runtime.js.in	all	桥接、超时、存储事件、样式回收、IME 计数、匹配与活性。准备就绪事件依赖翻译器。
-frontend/patch/contentscript/wbx-translate.js.in	1-136,1976-2050,3505-3671	初始化、缓存迁移、翻译回填核验、boot 激活与底部滚动。隐藏密码表单使接管无限等待。
+frontend/patch/contentscript/wbx-translate.js.in	1-343,1076-1092,1976-2050,2490-2565,3440-3467,3505-3671	自定义通道和设置、回复导入取旧快照，持久化按新库算差异；还包括翻译回填、启动、滚动与搜索。779-D2 和 S4。
 tests/e2e/crm-store.cjs	all	回收站失败恢复、同号异文、配额失败不换旧撤销点和迟到回执。746-33，749-R1，755-D1/D2，761-D03/D07。
 tests/e2e/crm-no-loss.cjs	all	同名手动合并、版本冲突保留输入、拒绝坏表、撤销点与跨页修改。755-D3，761-D01/D02/D04，R01，769-D5。
 tests/e2e/crm-import.cjs	all	文件读取和解锁乱序、导出选择与损坏快照；仅用合成数据。749-R2。
@@ -124,3 +124,20 @@ tests/e2e/gv-layout.cjs	all	预览新增、加载占位、坏图恢复、双草�
 tests/e2e/wa-send-safety.cjs	40-104,335-406	选择失败不删稿、旧视频来源、选中状态和相册图改变，实际发送端与重试。746-25/35，749-C3。
 tests/signal-panel-store/StabilityTests.cs	158-242	账号重名与嵌套路径拒绝恢复、清理及迁移，独立兄弟目录仍能清理。769-S1/S2。
 tests/signal-panel-store/BridgeDiffTests.cs	365-416	Node 与 C# 联系人损坏和备注冲突、合法替换字符保留，逐步比较。761-B1/B2。
+src/Core/Core.F1_Tabs.cs	all	显示、布局回执、前台归还、输入焦点、重试及本地页面刷新。showTab 依赖系统判挂，刚停泵时仍可能阻塞，52395465099。
+src/Core/Core.B_Win32.cs	all	嵌入、停靠、归还、进程作业和原生窗口操作。样式切换与 SetParent 仍有同步调用。
+src/Native.cs	all	核对窗口消息、归属及原生函数封送，异步隐藏可用，原生调用边界受系统消息队列影响。
+src/Core/Tab.cs	all	清点标签与打开中的共享状态，窗口句柄与 PID 关联，记录切换代次。
+src/Core/Core.A_Base.cs	all	宿主基础状态、主窗、配置与生命周期。监控循环依赖 UI 线程能返回。
+src/Cdp.cs	all	调试请求的发送、接收、断开清理和浏览器进程归属。慢端发送积压仍有风险。
+src/Core/Core.F2_Layout.cs	all	激活、停放、延迟切换、归还、关闭与布局。停放同一浮窗仍会触发同步隐藏，52397188101。
+src/Core/Core.F3_Cover.cs	all	遮罩守护时跳过浮窗，依赖 imeLiftTick；提层和隐藏分开。
+src/Core/Core.K_Poll.cs	145-258	50ms 窗口监视，500ms 重试停放。挂起状态和窗口归属复核。
+src/Modules/SharedReplies.cs	all	加密共享库合并按 before 与 next 差异明确删除。首次迁移、容量、命名管道、身份、广播、重读。
+tools/shared-replies.cjs	all	网页桥读写排队和离线重放，与浏览器共用的数据变化语义。导入开始与提交时快照不一致会造成误删。
+tests/launch/TransportChecks.cs	all	本地临时回环帧大小、重试和取消、缓存下载及错误清理。
+frontend/core/rail-replies.js	all	列表刷新、检索与快捷填入；管理入口转到共用工具箱。
+frontend/core/translation-style.js	all	翻译显示字号和颜色。
+tests/e2e/wa-language.cjs	all	语言切换、通道降级、限流、热键与侧栏拖动、失焦复位。
+tools/signal-ui-fixes.cjs	344-389	网页桥工具箱、回复面板、样式及侧栏关闭回调。
+frontend/patch/contentscript/wbx-crm.js.in	1620-1765	时区换算与消息选择，角标、草稿和可见性切换。登录检测仍依赖页面密码输入框。
