@@ -6,7 +6,7 @@ if ($LASTEXITCODE) { throw 'Prepared account store regression' }
 $errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $PanelPath).Path,[ref]$null,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-foreach ($name in 'Test-SignalProcess','Test-SignalProfileDir','Get-SignalArgDir','Get-ExternalSignalDir','Get-ExternalOwners','Stop-ExternalSignal','Find-ExternalProfiles','Import-ExternalAccount','New-Account','Remove-Account') {
+foreach ($name in 'Test-SignalProcess','Test-SignalProfileDir','Get-SignalArgDir','Get-ExternalSignalDir','Get-ExternalOwners','Stop-ExternalSignal','Find-ExternalProfiles','Import-ExternalAccount','Test-SignalBridgeData','New-Account','Remove-Account') {
     $fn=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (!$fn) { throw "Missing $name" }
     . ([scriptblock]::Create($fn.Extent.Text))

@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 $errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $PanelPath).Path,[ref]$null,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-foreach ($name in 'As-Int','Quote-WindowsArgument','ConvertTo-ProxyUrl','Test-SignalProcess','Get-SignalDebugPort','Clear-SignalDebugPort','Get-DesktopView','Start-OfficialClient','Start-DesktopAccount','Start-One','New-Account') {
+foreach ($name in 'As-Int','Quote-WindowsArgument','ConvertTo-ProxyUrl','Test-SignalProcess','Get-SignalDebugPort','Clear-SignalDebugPort','Get-DesktopView','Start-OfficialClient','Start-DesktopAccount','Start-One','Test-SignalBridgeData','New-Account') {
     $fn=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (!$fn) { throw "Missing $name" }
     . ([scriptblock]::Create($fn.Extent.Text))

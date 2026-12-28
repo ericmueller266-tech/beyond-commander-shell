@@ -402,11 +402,12 @@ jobs:
           ./installer/Update-SignalTrayTiming.ps1 -PanelPath $panel
           node tools/prepare-signal-node.cjs payload/Signal-web
           if ($LASTEXITCODE) {throw 'prepare panel'}
-          powershell.exe -NoProfile -NonInteractive -File tests/signal-panel-store.ps1 -PreparedPanel $panel 2>&1 | Tee-Object -FilePath prepared.txt
-          $code = $LASTEXITCODE
-          Get-Content prepared.txt | Select-String -Pattern 'prepared panel|^FAIL |^ALL PASS|not recognized|cannot find|^At .*ps1:' | Select-Object -First 9 | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" }
-          if ($code -ne 0) {exit $code}
-          if (!(Select-String -Quiet -Path prepared.txt -SimpleMatch 'PASS prepared panel excludes retained bridge data')) {throw 'missing profile'}
+          ./tests/signal-independent.ps1 $panel
+          ./tests/signal-import.ps1 $panel 2>&1 | Tee-Object -FilePath prepared.txt
+          Get-Content prepared.txt | Select-String -Pattern 'prepared panel|^FAIL |^ALL PASS|^PASS signal import' | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" }
+          foreach ($check in 'PASS prepared panel excludes retained bridge data','PASS signal import') {
+            if (!(Select-String -Quiet -Path prepared.txt -SimpleMatch $check)) {throw 'missing profile'}
+          }
       - name: Compare prepared Node storage with native storage
         if: always() && contains(github.event.head_commit.message, '[snapshots-779]')
         shell: pwsh
