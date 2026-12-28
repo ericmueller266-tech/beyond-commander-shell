@@ -61,6 +61,11 @@ function install(dir){
  }
  const language="['yue','粤语（香港）']";
  edit(path.join(dir,'public/translation-productivity.js'),s=>{
+   const importer=fs.readFileSync(path.join(__dirname,'../frontend/core/reply-import.js'),'utf8').trimEnd();
+   const previous=s.match(/file\.onchange=async\(\)=>\{[^\n]+\};$/gm);
+   if(previous?.length!==1||!previous[0].includes('mergeProductivity(value(),await f.text())'))
+     throw Error('Signal reply import handler changed');
+   s=s.replace(previous[0],()=>importer);
    const langs=s.match(/const TERM_LANGUAGES=.*?;/)[0];
    const extra=language;
    return s.replace(langs,langs.includes("['yue'")?langs:langs.replace("['*',",extra+",['*',"))

@@ -273,3 +273,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-P1	回归	多页提交各自只允许一次，采集输入、滚动、切换和提交分布	tests/e2e/multi-page.cjs	exactly one approved local event
 779-W2	P1	切走或后台巡检不能等待停泵窗口，恢复后能隐藏和重新显示且不抢前台	tests/launch/WindowReady.cs	PASS responsive workspace through paused browser
 779-U1	P2	WhatsApp 空白抽屉不能在列表原位置留下竖线，联系人与配文仍可使用	tests/e2e/wa-sidebar.cjs	PASS WhatsApp empty drawer, form, caption and sidebar drag
+779-D2	P0	导入期间收到共享库更新必须保留新回复和术语，禁止恢复已删除项	tests/e2e/replies-import.cjs	PASS imports retain concurrent replies and terms without restoring removed rows
