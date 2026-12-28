@@ -135,6 +135,9 @@ jobs:
         run: |
           set -eu
           echo "::notice title=Visibility::$(paste -sd ' ' evidence/activation.txt)"
+          git grep -nEI 'ct-resize-handle|ct-border-style|drawer-middle|sidebarWidth|setupSidebarResize|sharedReplies[ :.(]' "$BASE" -- frontend tests tools src | cut -d: -f2- | cut -c1-180 > evidence/columns.txt
+          echo "::notice title=Column styles::$(paste -sd ' ' evidence/columns.txt)"
+          git log "$BASE" -15 --grep='侧栏\|列表宽\|分隔线\|竖线\|拖动列' --format='%h %s' | paste -sd ' ' | sed 's/^/::notice title=Previous layout::/'
           git grep -nEI '#(pane-side|side|app-mount|wa-side)|chat-list|chatlist|sideWidth|paneWidth|side-width|pane-width|列表宽|侧栏宽|联系人宽|分隔线|调整宽度|wa-narrow' "$BASE" -- frontend tools tests/e2e > evidence/panes.txt
           git grep -nEI 'createProductivityTools|mergeProductivity|connectReplies|saveSharedReplies|commander-replies|SharedReplies\.' "$BASE" -- frontend tools tests src > evidence/replies.txt
           for source in replies panes; do
@@ -385,6 +388,23 @@ jobs:
                   points=re.findall(r'PASS [A-Za-z0-9_ .-]{4,70}',text)
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
+  sidebar:
+    if: contains(github.event.head_commit.message, '[sidebar-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -eo pipefail
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node tests/e2e/wa-sidebar.cjs payload/resources/app/patch/inject
   window:
     if: contains(github.event.head_commit.message, '[window-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: windows-latest

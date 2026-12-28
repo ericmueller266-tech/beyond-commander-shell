@@ -1,0 +1,60 @@
+// The divider in a vacant native drawer must not be left in the welcome pane.
+'use strict';
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const { attach, store } = require('./inject-host.cjs');
+
+async function check(browser, scale) {
+  store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'] = {
+    sidebarWidth: 180, draft: 'off', bubble: 'off', reverse: 'off', btFreeDefaultV4: true,
+    btLaneFixV1: true, btLocalGoneV1: true,
+  };
+  const ctx = await browser.newContext({viewport:{width:1440,height:730},deviceScaleFactor:scale});
+  try {
+    await ctx.route('**/*', r=>r.fulfill({contentType:'text/html',body:`<!doctype html>
+      <style>body { margin:0 } .two { display:flex;height:100vh } nav{width:64px}
+        section { width:430px;background:white } main { flex:1;background:#f7f7f7 }
+        [data-testid=drawer-middle] { position:absolute;inset:0 auto 0 494px;border-left:1px solid #ddd }
+      </style>
+      <div id="app" class="two"><nav></nav><section><div id="side"><div id="pane-side"></div></div></section>
+      <div data-testid="drawer-middle"></div><main>Welcome</main></div>`}));
+    const page=await ctx.newPage();
+    page.setDefaultTimeout(6000);
+    await attach(await ctx.newCDPSession(page),[]);
+    await page.goto('https://web.whatsapp.com/');
+    const handle=page.locator('#ct-resize-handle');
+    await handle.waitFor();
+    const drawer=page.locator('[data-testid=drawer-middle]');
+    const state=()=>page.evaluate(()=>{
+      const line=document.querySelector('[data-testid=drawer-middle]');
+      const hit=document.querySelector('#ct-resize-handle');
+      return {
+        edge:document.querySelector('#side').getBoundingClientRect().right,
+        handle:hit.getBoundingClientRect().left+4,
+        transparent:getComputedStyle(hit).backgroundColor==='rgba(0, 0, 0, 0)',
+        left:line.getBoundingClientRect().left, border:parseFloat(getComputedStyle(line).borderLeftWidth),
+      };
+    });
+    const initial=await state();
+    console.log('::notice title=Empty drawer::',scale,JSON.stringify(initial));
+    assert.equal(initial.border,0);
+    assert.equal(initial.handle,initial.edge);
+    assert.ok(initial.transparent);
+    // Text separators in a remounted placeholder are invisible, but break the CSS :empty selector.
+    await drawer.evaluate(n=>n.textContent=' \n ');
+    const blank=await state();
+    console.log('::notice title=Whitespace drawer::',scale,JSON.stringify(blank));
+    await drawer.evaluate(n=>{n.innerHTML='<form><input aria-label="Contact"></form>';});
+    await drawer.getByLabel('Contact').fill('fixture');
+    assert.equal(await drawer.getByLabel('Contact').inputValue(),'fixture');
+    assert.equal((await state()).border,1);
+    assert.equal(blank.border,0,'blank drawer left a line in the welcome pane');
+  } finally { await ctx.close(); }
+}
+
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
+  try {
+    for(const scale of [1,1.2,1.5]) await check(browser,scale);
+  } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});
