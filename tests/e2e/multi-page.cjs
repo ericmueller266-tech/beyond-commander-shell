@@ -45,6 +45,7 @@ async function run(browser,seed,count,rounds){
    const url='https://'+site;
    store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={draft:'edge',reverse:'off',bubble:'off',lang:'en',sendMode:'quick',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
    const session=await page.context().newCDPSession(page);
+   if(rounds)await session.send('Performance.enable');
    if(count){
      await session.send('Performance.enable');
      await page.addInitScript(()=>{
@@ -120,8 +121,17 @@ async function run(browser,seed,count,rounds){
        assert.deepEqual(await t.page.evaluate(()=>sent),t.expected,t.site+' after approval '+round);
      }
      assert.deepEqual(errors,[]);
-     if(round===0 || round===rounds-1 || (round+1)%50===0)
-       console.log('RESOURCES',round+1,JSON.stringify(await resourceSample()));
+     if(round===0 || round===rounds-1 || (round+1)%50===0){
+       // Measure the running pages without forcing collection between rounds.
+       const stats=await Promise.all(tabs.map(async ({session})=>{
+         const {metrics}=await session.send('Performance.getMetrics');
+         return Object.fromEntries(metrics.map(m=>[m.name,m.value]));
+       }));
+       const sum=k=>stats.reduce((n,s)=>n+s[k],0);
+       const live={heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),listeners:sum('JSEventListeners'),nodes:sum('Nodes')};
+       assert(Object.values(live).every(Number.isFinite));
+       console.log('RESOURCES',round+1,JSON.stringify({...await resourceSample(),...live}));
+     }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
    return;
@@ -200,7 +210,8 @@ async function run(browser,seed,count,rounds){
    const latency={fill:distribution(timings),send:distribution(sends),switch:distribution(switches)};
    const frames=samples.flatMap(s=>s.scrollFrames);
    if(frames.length)latency.scrollFrame=distribution(frames);
-   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,send:sends,switch:switches}));
+   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,send:sends,switch:switches,
+     scrollFrame:samples.map(s=>s.scrollFrames.map(t=>+t.toFixed(3)))}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
