@@ -37,7 +37,7 @@ async function startupForms(browser) {
           field.onkeydown=e=>{if(e.key==='Enter')receive(e);};
         </script>`}):route.abort());
       await page.goto('https://www.pof.com/inbox');
-      const field=page.locator('textarea'),user=page.locator('#user');
+      const field=page.locator('#reply textarea'),user=page.locator('#user');
       await user.pressSequentially('Demo');
       await page.locator('#signin button').click();
       assert.equal(await user.inputValue(),'Demo');
@@ -67,7 +67,7 @@ async function startupForms(browser) {
           main:!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true})),
           translator:!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})),
           sends:counters.sends,login:counters.logins,alert:!!document.querySelector('#bt-main-guard-alert:not([hidden])'),
-          lock:!!document.querySelector('#bt-input-lock-status'),edited:document.querySelector('textarea').value==='Ready again'
+          lock:!!document.querySelector('#bt-input-lock-status'),edited:document.querySelector('#reply textarea').value==='Ready again'
         }));
         const {frameTree}=await session.send('Page.getFrameTree');
         const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
