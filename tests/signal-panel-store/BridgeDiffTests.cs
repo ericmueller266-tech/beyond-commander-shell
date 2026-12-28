@@ -182,6 +182,8 @@ static partial class BridgeDiffTests
             Add(Op("contact.write", ("dir", C), ("id", id), ("input", J("""{"revision":3,"fields":{},"records":[]}"""))));
         }
         foreach (string malformed in new[] { """{"revision":1,"fields":[],"records":[]}""",
+            """{"revision":1,"fields":{},"records":[{"id":"r","content":"keep","time":1}],"rec\u006frds":[]}""",
+            """{"revision":1,"fields":{"name":"keep","name":""},"records":[]}""",
             """{"revision":1,"fields":{"name":"旧名"},"records":[null]}""",
             """{"revision":1,"fields":{},"records":[{"id":"r","content":"a","time":1},{"id":"r","content":"b","time":2}]}""" })
         {
@@ -253,6 +255,12 @@ static partial class BridgeDiffTests
         Add(Op("notes.read", ("legacy", L2), ("dir", "$ROOT/n2"), ("id", "a")));
         Add(Op("notes.set", ("legacy", L3), ("dir", "$ROOT/n3"), ("id", "a"), ("note", "x")));
         Add(Op("notes.readNotes", ("file", L2)));
+        string ambiguous = "$ROOT/ambiguous-notes.json";
+        Add(Op("writeFile", ("file", ambiguous), ("text", """{"duplicate":"keep","duplic\u0061te":""}""")));
+        Add(Op("notes.read", ("legacy", ambiguous), ("dir", N), ("id", "duplicate")));
+        Add(Op("notes.set", ("legacy", ambiguous), ("dir", N), ("id", "duplicate"), ("note", "new")));
+        Add(Op("writeFile", ("file", N + "/" + JsCompat.Sha256Hex("header") + ".note"), ("text", "{\"version\":2,\"version\":1,\"preview\":\"\"}\nkeep")));
+        Add(Op("notes.set", ("legacy", L), ("dir", N), ("id", "header"), ("note", "new")));
         Add(Op("notes.readNotes", ("file", "$ROOT/none.json")));
         Add(Op("notes.writeNotes", ("file", "$ROOT/written-notes.json"), ("notes", J("""{"b":"中文","a":"x\ny","emoji":"😀","q":"\"<>&'"}"""))));
         Add(Op("notes.readNotes", ("file", "$ROOT/written-notes.json")));
@@ -387,11 +395,11 @@ static partial class BridgeDiffTests
         for (int i = 0; i < ops.Count; i++)
         {
             JsCompat.IsString(ops[i]["id"], out string id);
-            if (id == "broken" || (string)ops[i]["legacy"] == "broken")
+            if (id is "broken" or "aci:extra" || (string)ops[i]["legacy"] is "broken" or "aci:extra")
                 Check(!(bool)nodeResults[i]["ok"] && !(bool)csResults[i]["ok"], "bridge diff: reject corrupted contact " + (string)ops[i]["op"]);
             if (id == "keep" && (string)ops[i]["op"] == "contact.read")
                 Check((string)csResults[i]["value"]?["fields"]?["name"] == "保留", "bridge diff: malformed input cannot clear contact fields");
-            if (id == "damaged")
+            if (id is "damaged" or "duplicate" or "header")
                 Check(JsCompat.IsNumber(nodeResults[i]["statusCode"], out double code) && code == 409 && (int?)csResults[i]["statusCode"] == 409,
                     "bridge diff: reject damaged note " + (string)ops[i]["op"] + " on both sides");
             if (id == "valid" && (string)ops[i]["op"] == "notes.read")

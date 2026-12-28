@@ -362,7 +362,40 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          sparse-checkout: Signal-web
+      - name: Compare prepared Node storage with native storage
+        shell: pwsh
+        run: |
+          if ((git -C payload rev-parse HEAD) -ne '13767995f1a9b1014e68a8ae7278143052b73b11') {throw 'payload'}
+          $test = Join-Path $env:RUNNER_TEMP 'storage'
+          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $test
+          $patch = Resolve-Path 'installer/signal-durable-writes.patch'
+          $src = Join-Path $test 'signalwebapp-main'
+          git -C $src -c core.autocrlf=false apply --no-index --whitespace=nowarn "$patch"
+          if ($LASTEXITCODE) { throw 'storage patch failed' }
+          Select-String -Path "$src/src/contact-store.js" -Pattern 'JSON.parse' | ForEach-Object { Write-Host "::notice title=Zone::$($_.Line.Substring(0,[Math]::Min(180,$_.Line.Length)))" }
+          @'
+          return BridgeDiffTests.RunStorage(args[0], args[1]);
+          static partial class BridgeDiffTests {
+              internal static int RunStorage(string src, string root) {
+                  StoreDiff(src, Path.GetFullPath("tests/bridge-diff/store-driver.mjs"), "node", root);
+                  return fails;
+              }
+          }
+          '@ | Set-Content -Encoding utf8 tests/signal-panel-store/Program.cs
+          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- $src $test 2>&1 | Tee-Object -FilePath diff.txt
+          $code = $LASTEXITCODE
+          git restore -- tests/signal-panel-store/Program.cs
+          Get-Content diff.txt | Select-String -Pattern '^FAIL bridge diff:|^PASS bridge diff: (every step|C# reads|Node reads)|error CS[0-9]+|Unhandled exception' | Select-Object -First 20 | ForEach-Object { Write-Host "::notice title=Paired::$($_.Line)" }
+          if ($code -ne 0) { exit $code }
+          if (!(Select-String -Quiet -Path diff.txt -SimpleMatch 'PASS bridge diff: every step')) { throw 'comparison missing' }
       - name: Verify ambiguous storage and recovery in a temporary directory
+        if: always()
         shell: pwsh
         run: |
           dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-stability 2>&1 | Tee-Object -FilePath check.txt
