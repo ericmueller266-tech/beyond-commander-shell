@@ -648,6 +648,7 @@ jobs:
           namespace BeyondShell;
           internal static partial class Core {
               internal static void WindowAudit(bool download, string route) {
+                  if (route=="close") { CheckNavClose().GetAwaiter().GetResult(); return; }
                   config=new Config { ownBar=true };
                   CheckBackgroundAfterDownload(download, route);
               }
@@ -680,7 +681,13 @@ jobs:
             $timing = Get-Content window.txt | Where-Object { $_ -match "^background tick download=$condition " }
             Write-Host "::notice title=Timing::timing $($timing -join ' / ')"
           }
-          if ($bad) {throw "$bad background window cases failed"}
+          $close = Start-Process dotnet -ArgumentList "proof/LaunchSmoke.dll False close" -PassThru -WindowStyle Hidden -Wait -RedirectStandardOutput close.txt
+          Get-Content close.txt | Where-Object {$_ -match '^(tab close attempts=\d+ firstHeld=(True|False)|window failure \w+ line \d+|PASS concurrent tab close keeps the last page and retries rejected commands)$'} | ForEach-Object {
+            Add-Content window.txt $_
+            Write-Host "::notice title=Tabs::$_"
+          }
+          if ($close.ExitCode -ne 0 -or !(Select-String -LiteralPath close.txt -SimpleMatch "PASS concurrent tab close")) { $bad++ }
+          if ($bad) {throw "$bad window cases failed"}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

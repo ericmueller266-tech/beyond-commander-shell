@@ -273,8 +273,72 @@ internal static partial class Core
         finally { connection.Close(); dir.Delete(true); }
     }
 
+    static async Task CheckNavClose()
+    {
+        var prior = (config, activeId, navTimer, Js.UiSched);
+        var t = new Tab { id = 8654, type = "chrome", key = "chrome:close" };
+        var ids = new List<string> { "A", "B" };
+        var sent = new List<string>();
+        int held = 0;
+        bool reject = false, switchAway = false;
+        Task<object> Close(string id) => navAction("close", new JsonObject { ["tabId"] = t.id, ["value"] = id });
+        t.pipe = new Cdp(raw => {
+            var msg = JsonNode.Parse(raw);
+            int id = (int)msg["id"];
+            if (J.S(msg, "method") == "Target.getTargets")
+            {
+                if (switchAway) activeId = null;
+                var targetInfos = ids.Select(targetId => new { type = "page", targetId, url = "about:blank" }).ToArray();
+                t.pipe.Receive(J.Stringify(new { id, result = new { targetInfos } }));
+                return;
+            }
+            if (J.S(msg, "method") != "Target.closeTarget") throw new Exception("unexpected tab command");
+            sent.Add(J.S(msg["params"], "targetId"));
+            if (sent.Count == 1) { held = id; return; }
+            t.pipe.Receive(J.Stringify(new { id, result = new { success = !reject } }));
+        });
+        config = new Config { ownBar = true };
+        Js.UiSched = TaskScheduler.Default;
+        navTimer = null;
+        tabs.Add(t);
+        activeId = t.id;
+        try
+        {
+            // 指挥舱的关闭按钮和鼠标中键可以在第一条关闭回执送达之前分别触发。
+            var first = Close("A");
+            var last = Close("B");
+            var duplicate = Close("A");
+            Console.WriteLine($"tab close attempts={sent.Count} firstHeld={held != 0}");
+            if (held == 0 || !sent.SequenceEqual(new[] { "A" })) throw new Exception("所有标签均收到关闭命令或重复关闭");
+            t.pipe.Receive(J.Stringify(new { id = held, result = new { success = true } }));
+            if (await first is not true || await last is not false || await duplicate is not false)
+                throw new Exception("并发关闭返回状态错误");
+            if (await Close("B") is not false || sent.Count != 1) throw new Exception("尚未消失的标签被当作保留页");
+            ids.Remove("A");
+            if (await Close("B") is not false || sent.Count != 1) throw new Exception("最后一页被关");
+            ids.Add("C");
+            switchAway = true;
+            if (await Close("B") is not false || sent.Count != 1) throw new Exception("切走后仍关闭旧窗口标签");
+            switchAway = false; activeId = t.id;
+            reject = true;
+            try { await Close("B"); throw new InvalidOperationException("没有报告关闭失败"); }
+            catch (Exception e) when (e.Message == "浏览器未能关闭这个标签页。") { }
+            reject = false;
+            if (await Close("B") is not true || !sent.SequenceEqual(new[] { "A", "B", "B" }))
+                throw new Exception("明确拒绝后未能手动重试");
+            Console.WriteLine("PASS concurrent tab close keeps the last page and retries rejected commands");
+        }
+        finally
+        {
+            clearTimeout(navTimer);
+            t.pipe.Close(); tabs.Remove(t);
+            (config, activeId, navTimer, Js.UiSched) = prior;
+        }
+    }
+
     static async Task CheckWindowReady()
     {
+        await CheckNavClose();
         var prior = (Js.UiSched, config);
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
