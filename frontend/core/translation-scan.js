@@ -31,7 +31,7 @@
     }
     function genericList() {
         const now = Date.now();
-        if (now - genericListAt < 1500 && genericListEl?.isConnected) return genericListEl;
+        if (now - genericListAt < 1500 && genericListEl?.isConnected && genericListEl.ownerDocument===document) return genericListEl;
         genericListAt = now; genericListEl = null;
         const ed = composerAdapter.editors()[0]; if (!ed) return null;
         const er = ed.getBoundingClientRect(), x = er.left + Math.min(er.width / 2, 160);
@@ -126,17 +126,20 @@
             Array.prototype.some.call(change.removedNodes,n=>n.nodeType===1))) return;
         ioCleanup=setTimeout(()=>{
             ioCleanup=null;
-            if (genericListEl && !genericListEl.isConnected) genericListEl=null;
+            const retained = el => el.isConnected && el.ownerDocument===document;
+            if (genericListEl && !retained(genericListEl)) genericListEl=null;
             // The TTL is checked on read. A background conversation may not
             // request context again until long after its DOM has been replaced.
-            if (msgListCache?.some(el=>!el.isConnected || el.ownerDocument!==document)) msgListCache=null;
-            for (const el of ioTargets) if (!el.isConnected || el.ownerDocument!==document) {
+            if (msgListCache?.some(el=>!retained(el))) msgListCache=null;
+            for (const el of ioTargets) if (!retained(el)) {
                 io.unobserve(el);
                 ioTargets.delete(el);
                 ioNear.delete(el);
             }
             if (document.hidden) for (const [el,r] of records) {
-                if (el.isConnected || r.row.isConnected) continue;
+                // A sibling translation can outlive its source. Its buttons
+                // retain the detached message until the pair is discarded.
+                if (retained(el) && retained(r.row)) continue;
                 discardRecord(el,r);
             }
         },350);
