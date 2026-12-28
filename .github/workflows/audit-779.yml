@@ -187,6 +187,32 @@ jobs:
           node tools/build-patch-bundle.cjs payload/resources/app/patch
           python3 .github/audit-779/font.py
           cut -d: -f2-3 evidence/callers.txt | paste -sd ' ' | sed 's/^/::notice title=Callers::/'
+      - name: Measure the three translation targets and both isolated worlds
+        run: |
+          set -euo pipefail
+          for rev in "$BASE" a6c0fc2bf38551cdf6d5dd9b0437ba331961ea5b; do
+            dir="$RUNNER_TEMP/$rev"
+            mkdir -p "$dir"
+            git archive "$rev" frontend tools/build-patch-bundle.cjs | tar -x -C "$dir"
+            node "$dir/tools/build-patch-bundle.cjs" "$dir/output"
+          done
+          python3 - <<'PY'
+          import os, gzip, pathlib
+          temp=pathlib.Path(os.environ['RUNNER_TEMP'])
+          prior=temp/'a6c0fc2bf38551cdf6d5dd9b0437ba331961ea5b'/'output'
+          with open('evidence/bundle-bytes.tsv','w') as out:
+              print('file','779','before_cleanup','candidate','gzip779','gzip_before','gzip_candidate',sep='\t',file=out)
+              for p in ('inject/bundle-main.js','inject/bundle-isolated.js','inject/signal-desktop.js','contentscript/wbx-translate.js','inject/signal-desktop-green.js'):
+                  files=[(root/p).read_bytes() for root in (temp/os.environ['BASE']/'output',prior,pathlib.Path('payload/resources/app/patch'))]
+                  if p.endswith(('main.js','green.js')):
+                      assert files[1]==files[2]
+                  else:
+                      assert all('tabs:[chat,memory]' in src.decode() for src in files)
+                      assert b'function importableWebProfiles(' in files[1] and b'function importableWebProfiles(' not in files[2]
+                  row=[p,*map(len,files),*(len(gzip.compress(src,mtime=0)) for src in files)]
+                  print(*row,sep='\t',file=out)
+                  print('::notice title=Bytes::',*row)
+          PY
       - name: Seal source inventory
         if: always()
         run: cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
@@ -247,6 +273,24 @@ jobs:
           path: installer.txt
           retention-days: 14
           if-no-files-found: error
+  workbench:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[size-779]') || contains(github.event.head_commit.message, '[soak-779]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Exercise the workbench and its legacy entry with synthetic data
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/translation-cache.cjs tests/translation-dialogue.cjs tests/translation-review.cjs
+          node tests/e2e/wa-language.cjs payload/resources/app/patch/inject
   startup:
     if: contains(github.event.head_commit.message, '[forms-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
