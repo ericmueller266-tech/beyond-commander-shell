@@ -295,6 +295,36 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  assert(['TEXTAREA','bt-safe-composer'].includes(target),target);
  assert.deepEqual(await page.evaluate(()=>[sent.at(-1),sentIds.at(-1)]),['',['ready']]);
  console.log('PASS GV late attachment, pending tile, broken image and explicit retry, Enter target',target);
+ // A rejected send can leave a second editable draft alongside the first.
+ // Adding a picture makes the field read-only during the next approval.
+ const entered=Promise.withResolvers(),resume=Promise.withResolvers();
+ hooks.verifyDraft=async ({stage})=>{
+   if(stage!=='write')return 'ok';
+   entered.resolve(true);
+   return resume.promise;
+ };
+ await mediaPanel.fill('field','First');
+ await page.keyboard.press('Enter');
+ assert(await Promise.race([entered.promise,page.waitForTimeout(4000)]));
+ await page.keyboard.insertText('Second');
+ resume.resolve('block');
+ await mediaPanel.until(s=>s.swap.clickable && s.field.value==='Second');
+ let refused=false;
+ hooks.verifyDraft=async ()=>{refused=true;return 'block';};
+ await image(false,'retry');
+ await mms.click();
+ await mediaPanel.until(s=>refused && !s.field.busy && s.field.value==='Second' && s.swap.clickable);
+ delete hooks.verifyDraft;
+ assert.equal(await page.evaluate(()=>sent.length),7);
+ await mediaPanel.click('swap');
+ await mediaPanel.until(s=>s.field.value==='First' && s.swap.clickable);
+ assert.equal((await mediaPanel.snapshot()).field.value,'First','a rejected staged retry must retain both drafts');
+ await mediaPanel.click('swap');
+ await mediaPanel.until(s=>s.field.value==='Second');
+ await mms.click();
+ await mediaPanel.until(s=>!s.field.busy && s.field.value==='First' && !s.swap.visible);
+ assert.deepEqual(await page.evaluate(()=>[sent.length,sent.at(-1),sentIds.at(-1)]),[8,'Second',['retry']]);
+ console.log('PASS GV staged rejection preserves both drafts and retries only the selected caption');
  await page.locator('#mms').evaluate(b=>b.remove());
  console.log('PASS GV image click / Enter, unchanged attachment, stale draft and caption');
  assert.deepEqual(errors,[]);

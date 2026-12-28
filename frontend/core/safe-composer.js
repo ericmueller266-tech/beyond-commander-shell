@@ -1058,7 +1058,12 @@ function createSafeComposer(parent) {
             if(flight===item){
                 const kept=keepFollowingText();
                 if(plainOnly && (field.value || ime))held=sentDraft;
-                else showDraft(sentDraft);
+                else{
+                    // A staged attachment shares the chat field. During the
+                    // read-only check it shows the other draft, not new input.
+                    if(staged && !editing && !caption && field.value)held=draft();
+                    showDraft(sentDraft);
+                }
                 const reason=attempted ? (error && notice || (editing?'请先核对修改是否已保存。':'请先核对聊天记录，确认没有发出再重试。')) :
                     failure+(editing?'，未保存。':'，未发送。');
                 say(reason+(kept?'下一条已保留在聊天框。':held?'上一条已单独保留。':''),true);
