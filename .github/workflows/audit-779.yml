@@ -317,7 +317,7 @@ jobs:
           import os,re,subprocess,io,zipfile,json
           def api(route):
               return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route])
-          for run,sha in [(52390976348,'43ef9193613fbc24ee4145750b20ec9a38f313b6'),(52388603185,'295f315893d6a4e93c7b0accab6361cd585ade26'),(52389157268,'0caa0d18d85f938f21d76101edc3223220adab06')]:
+          for run,sha in [(52392157311,'7e0372305006f1997d10c889cc7d47fbb083547a'),(52388603185,'295f315893d6a4e93c7b0accab6361cd585ade26'),(52389157268,'0caa0d18d85f938f21d76101edc3223220adab06')]:
               path='runs/'+str(run)
               jobs=json.loads(api(path+'/jobs?per_page=100'))['jobs']
               print('::notice title=Steps::',run,[(j['name'],j['id'],j['status'],j['conclusion']) for j in jobs if j['conclusion'] not in ('skipped','success')])

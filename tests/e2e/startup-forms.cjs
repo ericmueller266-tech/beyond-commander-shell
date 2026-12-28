@@ -60,14 +60,24 @@ async function startupForms(browser) {
         draft:'off',reverse:'off',bubble:'off',lang:'en',livePreview:false,
         btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true
       };
-      await attach(session,[]);
+      const log=[];
+      const trace=async stage=>{
+        const flags=await page.evaluate(()=>({
+          main:!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true})),
+          translator:!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})),
+          sends:counters.sends,login:counters.logins,alert:!!document.querySelector('#bt-main-guard-alert:not([hidden])'),
+          lock:!!document.querySelector('#bt-input-lock-status'),edited:document.querySelector('textarea').value==='Ready again'
+        }));
+        console.log('::notice title=Recovery::',kind,stage,JSON.stringify(flags),'verify',log.filter(op=>op==='verifyDraft').length);
+      };
+      await attach(session,log);
       await page.waitForFunction(()=>['bt-strict-send-guard-ready','bt-strict-translator-ready']
-        .every(type=>!document.dispatchEvent(new Event(type,{cancelable:true}))));
+        .every(type=>!document.dispatchEvent(new Event(type,{cancelable:true})))).catch(async e=>{await trace('load');throw e;});
       assert.equal(await field.inputValue(),'合成草稿');
       assert.equal(await page.evaluate(()=>counters.sends),0);
       await field.fill('Ready again');
       await field.press('Enter');
-      await page.waitForFunction(()=>counters.sends===1);
+      await page.waitForFunction(()=>counters.sends===1).catch(async e=>{await trace('dispatch');throw e;});
       assert.deepEqual(await page.evaluate(()=>counters),{logins:1,sends:1});
       console.log('startup retry',kind,'submitted once');
       assert.deepEqual(errors,[]);
