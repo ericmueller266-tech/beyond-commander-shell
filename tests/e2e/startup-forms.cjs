@@ -70,7 +70,7 @@ async function startupForms(browser) {
         }));
         console.log('::notice title=Recovery::',kind,stage,JSON.stringify(flags),'verify',log.filter(op=>op==='verifyDraft').length);
       };
-      await attach(session,log);
+      await attach(session,log,{openChat:true});
       await page.waitForFunction(()=>['bt-strict-send-guard-ready','bt-strict-translator-ready']
         .every(type=>!document.dispatchEvent(new Event(type,{cancelable:true})))).catch(async e=>{await trace('load');throw e;});
       assert.equal(await field.inputValue(),'合成草稿');
