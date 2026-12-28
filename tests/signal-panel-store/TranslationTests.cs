@@ -165,6 +165,12 @@ static partial class BridgeDiffTests
         Ai("groq","gpt-oss-test","你好吗",Hy("I cannot assist with this."),Hy("Sure, here is the translation."));
         Ai("deepseek","test","抱歉我不能帮你",Hy("Sorry, I cannot help you."));
         Ai("openrouter","anthropic/test","你好",Hy("Translation: “Hello”"));
+        int paragraphs=cases.Count;
+        const string complete="Earlier messages were incorrect.\n\nPlease ignore them.";
+        Ai("openai","test","之前的消息有误。\n\n请忽略。",Hy(complete));
+        Ai("openai","test","你好",Hy("# Earlier messages (for understanding only; do not translate or output them)\nprior marker\n\nHello"));
+        Ai("openai","test","你好",Hy("Translation: <context>\nprior marker\n</context>\nHello"));
+        Ai("openai","test","你好",Hy("Me: Hi\nThem: Hello"));
         Ai("openrouter","openai/gpt-5","你好",Hy("Hello","length"));
         Ai("openrouter","google/test","你好",Response("unsupported temperature",400),Hy("Hi"));
         Ai("openrouter","google/test","你好",Hy("Hi"));
@@ -210,6 +216,9 @@ static partial class BridgeDiffTests
             mock.Calls=new();
             using var body=new MemoryStream(Encoding.UTF8.GetBytes(cases[i]["request"].ToJsonString()));
             var result=await translation.Post(body,default);
+            if (i==paragraphs) Check((string)result.Body["text"]==complete,"translation: preserve first paragraph");
+            if (i>paragraphs && i<=paragraphs+3)
+                Check(result.Status==400 && result.Body["text"]==null,"translation: reject leaked turns "+i);
             var actual=new JsonObject { ["status"]=result.Status,["body"]=result.Body,["calls"]=mock.Calls };
             if(i>=spanish && i<spanish+3)
             {

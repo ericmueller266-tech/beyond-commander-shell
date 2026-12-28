@@ -25,6 +25,12 @@ const reply=t=>Response.json({choices:[{message:{content:t}}]});
   }finally{clearTimeout(timer);}
   console.log('PASS Hy-MT cancellation releases the next translation');
 }
+{
+  const message='Earlier messages were incorrect.\n\nPlease ignore them.';
+  const prior='# Earlier messages (for understanding only; do not translate or output them)\nprior message marker\n\nHello';
+  assert.equal(await translate({...input,text:'之前的消息有误。\n\n请忽略。'},async()=>reply(message)),message);
+  await assert.rejects(translate({...input,text:'你好'},async()=>reply(prior)),/有效译文/);
+}
 let calls=0;
 const mixed='请访问 https://a.test/q?a=12&b=2 或 email a+b@test.org';
 assert.equal(await translate({...input,text:mixed,context:['private@other.org']},async(url,options)=>{

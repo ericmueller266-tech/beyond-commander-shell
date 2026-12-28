@@ -58,7 +58,7 @@ internal sealed partial class BridgeTranslation
             return string.Join("\n",lines);
         }
         string output = StripThinking(value), src = JsTrim(text);
-        output = Regex.Replace(output,@"^(?:PREVIOUS MESSAGES|Earlier messages)[\s\S]*?\n\n","",Ignore);
+        if (DialogueEcho(output,src)) return "";
         if (!Regex.IsMatch(src,@"^(translation|translated|output|result|译文|翻译|输出|结果|traducción|traduccion|resultado|salida)\s*[:：]",Ignore))
             output = Regex.Replace(output,@"^(translation|translated text|translated|output|result|译文|翻译|traducción|traduccion)\s*[:：]\s*","",Ignore);
         output = Regex.Replace(output,@"^\s*</?(source|translation|target|output)>\s*","",Ignore);

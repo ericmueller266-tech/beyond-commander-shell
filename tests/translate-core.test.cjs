@@ -172,6 +172,25 @@ test("Microsoft: the endpoint Edge uses now (the old token endpoint answers 404 
   assert.match(denied.error, /400/);
 });
 
+test("context headers stay out of translations without removing ordinary opening paragraphs", () => {
+  const original = "之前的消息有误。\n\n请忽略。";
+  for (const prefix of ["Earlier messages", "Previous messages"]) {
+    assert.equal(core.cleanOutput(prefix, "之前的消息"), prefix);
+    const message = prefix + " were incorrect.\n\nPlease ignore them.";
+    assert.equal(core.cleanOutput(message, original), message);
+  }
+  for (const provider of ["openai", "anthropic", "gemini", "cohere", "deepseek"]) {
+    const {user} = core.aiPrompt({provider, text:original, to:"en", context:["private marker"]});
+    const header = user.split("\n\n")[0];
+    assert.match(header,/private marker/);
+    for (const text of [header,header+"\n\nHello","Hello\n"+header,"Translation: "+header,"<translation>"+header+"</translation>"])
+      assert.equal(core.cleanOutput(text, original),"",provider);
+  }
+  assert.equal(core.cleanOutput("Previous messages:\r\nprivate marker\r\n\r\nHello",original),"");
+  const literal = "Earlier messages:\nHello";
+  assert.equal(core.cleanOutput(literal,literal),literal);
+});
+
 test("cleaning AI output keeps real content", () => {
   assert.equal(core.cleanOutput("<think>let me see</think>\nHola"), "Hola");
   assert.equal(core.cleanOutput("reasoning without opening tag</think>Hola"), "Hola");

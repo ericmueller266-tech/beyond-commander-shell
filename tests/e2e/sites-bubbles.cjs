@@ -50,14 +50,16 @@ function layout(site,contextTest=false){
      assert.deepEqual(requests,[]);
    }finally{await p.close();delete store[key];}
  }
- if(!process.env.ONLY||'web.whatsapp.com/'.includes(process.env.ONLY)){
+ if(!process.env.ONLY||'web.whatsapp.com/'.includes(process.env.ONLY))for(const echo of [
+   'Me: 你好\nThem: 你好','# Earlier messages (for understanding only; do not translate or output them)\nprior marker\n\n你好'
+ ]){
    const p=await b.newPage(),url='https://web.whatsapp.com/',key='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
    const assert=require('node:assert/strict'),calls=[];
    store[key]={profiles:{deepseek:{name:'DeepSeek',key:'demo',model:'deepseek-chat'}},bubble:'deepseek',draft:'off',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
    hooks.fetch=async d=>{
      const body=String(d.body),bank=body.includes('bank');
      if(bank)calls.push(body);
-     const content=body.includes('Deposit')?'银行':bank?(body.includes('Rivers')?'Me: 你好\nThem: 你好':'河岸'):'河流';
+     const content=body.includes('Deposit')?'银行':bank?(body.includes('Rivers')?echo:'河岸'):'河流';
      return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify({choices:[{message:{content}}]})).toString('base64')};
    };
    try{

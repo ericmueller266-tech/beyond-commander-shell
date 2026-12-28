@@ -246,3 +246,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-S6	P1	动图搜索和推荐在请求前检查禁用词并过滤返回标签	tests/signal-panel-store/AdultGifTests.cs	PASS blocked GIF terms never reach suggestions
 769-Q4	P1	局域网测试首次启动和重启都只在本机回环监听	tests/signal-panel-store/LanTests.cs	lan: recovered test HTTPS listener binds only to loopback
 769-U3	P2	通知标题和多行正文统一平滑绘制与换行测量	tests/launch/Program.cs	PASS multiline notification typography in light and dark
+769-T3	P1	拒绝混入背景标题的译文，保留正常消息首段	tests/translate-core.test.cjs	context headers stay out of translations without removing ordinary opening paragraphs
