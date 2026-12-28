@@ -8,6 +8,7 @@ const {LEVEL:level,AUDIT_STAGE:stage,GITHUB_SHA:sha}=process.env;
 const root='replay-proof';
 const logs=fs.readdirSync(root,{recursive:true}).filter(p=>path.basename(p)==='run.log');
 const data=new Map();
+assert.equal(logs.length,level==='load'?2:1);
 for(const file of logs){
   const log=fs.readFileSync(path.join(root,file),'utf8').trimEnd();
   const [header,...lines]=log.split(/\r?\n/);
@@ -16,8 +17,21 @@ for(const file of logs){
   assert.deepEqual(info.options,plan(level,info.day));
   assert.equal(lines.at(-1),'PASS '+level+' '+info.day);
   const prefix='Replay: node tests/e2e/multi-page.cjs '+info.inject+' ';
-  const starts=lines.flatMap((s,i)=>s.startsWith(prefix)?[i]:[]);
-  assert.deepEqual(starts.map(i=>lines[i].slice(prefix.length)),info.options);
+  // Fixed and seeded children echo the outer command before launching
+  // the browser. Soak and load have only the outer command.
+  const markers=lines.flatMap((s,i)=>s.startsWith(prefix)?[i]:[]);
+  const starts=[];
+  let index=0;
+  for(const option of info.options){
+    const start=markers[index++];
+    assert.equal(lines[start],prefix+option);
+    starts.push(start);
+    if(option==='--fixed'||option.startsWith('--seed=')){
+      assert.equal(markers[index++],start+1);
+      assert.equal(lines[start+1],prefix+option);
+    }
+  }
+  assert.equal(markers.length,index);
   for(const [i,start] of starts.entries()){
     checkResult(info.options[i],lines.slice(start+1,starts[i+1]).join('\n'));
   }
@@ -39,6 +53,8 @@ for(const file of logs){
   }
   data.set(name,loads);
   const seeds=info.options.filter(o=>o.startsWith('--seed='));
+  const resources=lines.filter(l=>l.startsWith('RESOURCES '));
+  if(resources.length)console.log('::notice title=Resource trend::',stage,resources[0],resources.at(-1));
   const events=lines.filter(l=>l.startsWith('PASS round ')).length*12;
   console.log('::notice title=Verified archive::',stage,name,sha,info.day,seeds.length,seeds[0],seeds.at(-1),events,'events',loads.length,'loads');
 }
@@ -47,6 +63,6 @@ const summary=['## '+stage+' '+sha,'','|build|pages|ready|actions|fill P95|send 
 for(const [name,rows] of data)for(const row of rows){
   const values=[name,row.pages,row.readyMs,row.actionsMs,row.fillP95Ms,row.sendP95Ms,row.latency.send.over500,row.longTasks,row.heapMiB,row.retainedMiB,row.rssMiB??'NA'];
   summary.push('|'+values.join('|')+'|');
-  if(row.pages===50)console.log('::notice title=50 pages::',stage,name,JSON.stringify(row));
+  if(row.pages===30||row.pages===50)console.log('::notice title='+row.pages+' pages::',stage,name,JSON.stringify(row));
 }
 fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n')+'\n');
