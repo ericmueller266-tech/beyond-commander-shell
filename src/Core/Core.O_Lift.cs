@@ -203,11 +203,12 @@ internal static partial class Core
                 {
                     if (x.hideAfterSwitch && x != t && t != null && !overlay && !away() && now - x.hideAfterSwitchAt < 1000 &&
                         !(W.IsWindowVisible(t.hwnd) && !t.pendingReveal && now - t.revealedAt >= 180)) continue;   // 新窗口还没露出来 / 刚露出来：旧的再挡一会儿
-                    handoffForegroundToHost(x.hwnd);
-                    W.ShowWindow(x.hwnd, W.SW.HIDE);
+                    hideOwnedWindow(x);
                     if (!x.hideAfterSwitch && !x.hideLogged) { x.hideLogged = true; log("ime lift", "hide stray", x.type); }
                 }
-                if (x == t || !W.IsWindowVisible(x.hwnd)) x.hideAfterSwitch = false;
+                bool hidden = !W.IsWindowVisible(x.hwnd);
+                if (hidden) x.pendingHideWindow = 0;
+                if (x == t || hidden) x.hideAfterSwitch = false;
             }
         if (t == null || !t.OwnsWindow) return;
         if (t.lifted)

@@ -111,6 +111,7 @@ jobs:
                   print(f"::notice title={label}::{name} {numbers[:20]}")
           locate('downloads','openDownload|showDownload|download[s.-]?(list|complete|progress|folder|finish|item|prompt|changed)|下载完成|下载列表','src','tests/launch','frontend/ui')
           locate('receipts',r'verifyDraft|ReadSendEditor|forceSetText\(','src/Core','frontend/core')
+          locate('activation',r'\b(showTab|handoffForegroundToHost|imeLiftTick|CheckWindowReady)\(','src/Core','tests/launch','tests')
           print('::notice title=counts::',len(items),sum(r[1]=='P0' for r in items),[r[0] for r in items if r[-1]=='-'])
           for entry in items:
               if entry[4]=='-':
@@ -374,7 +375,7 @@ jobs:
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
   window:
-    if: contains(github.event.head_commit.message, '[window-779]')
+    if: contains(github.event.head_commit.message, '[window-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -609,7 +610,7 @@ jobs:
       level: load
       audit_stage: ba
   handoff:
-    needs: [evidence, installer, crm, startup, clock, ba]
+    needs: [evidence, installer, crm, startup, clock, window, ba]
     permissions:
       contents: read
       actions: read

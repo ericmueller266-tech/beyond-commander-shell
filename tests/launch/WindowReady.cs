@@ -127,12 +127,21 @@ internal static partial class Core
                 Console.WriteLine($"background tick download={background.newDownload} direct={direct} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
                 if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
                     throw new Exception("Background browser blocked workspace or changed foreground");
+                // Consecutive monitor ticks must not pile up work on a stalled queue.
+                elapsed.Restart();
+                for (int i = 0; i < 8; i++) imeLiftTick();
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Repeated maintenance blocked the workspace");
                 resume.Set();
                 resumed.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 Hide();
                 if (!SpinWait.SpinUntil(() => !W.IsWindowVisible(tab.hwnd), 1000) || !tab.OwnsWindow ||
                     W.GetWindow(tab.hwnd, GW_OWNER) != hostHwnd || W.GetForegroundWindow() != foreground)
                     throw new Exception("Background browser lost ownership or remained visible after recovery");
+                activeId = tab.id;
+                showTab(tab, true);
+                if (!SpinWait.SpinUntil(Floating, 1000) || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Reopening the recovered browser failed or stole foreground");
                 return;
             }
             var timer = System.Diagnostics.Stopwatch.StartNew();

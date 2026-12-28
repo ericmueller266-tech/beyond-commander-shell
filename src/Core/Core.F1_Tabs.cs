@@ -206,6 +206,17 @@ internal static partial class Core
             W.SetForegroundWindow(hostHwnd);
     }
 
+    // 刚停泵的窗口还不会被系统标为无响应。隐藏请求交给目标队列，
+    // 在它恢复之前，维护计时器不再为同一个窗口重复排队。
+    static void hideOwnedWindow(Tab t)
+    {
+        var h = t.hwnd;
+        if (t.pendingHideWindow == h && !responsive(h, 1)) return;
+        if (t.hwnd != h || !t.OwnsWindow) return;
+        handoffForegroundToHost(h);
+        if (W.ShowWindowAsync(h, W.SW.HIDE)) t.pendingHideWindow = h;
+    }
+
     static void showTab(Tab t, bool on)
     {
         if (!t.OwnsWindow) return;
@@ -214,13 +225,11 @@ internal static partial class Core
             else SdMask(t);
         }
         t.wantShown = on;
-        if (!on && (t.lifted || t.mode == "dock"))
-        {
-            handoffForegroundToHost(t.hwnd);
-            if (W.IsHungAppWindow(t.hwnd)) W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
-            else W.ShowWindow(t.hwnd, W.SW.HIDE);
-        }
-        else if (t.mode == "dock") W.ShowWindow(t.hwnd, W.SW.SHOWNA);
+        // 快速切回时，显示请求也必须排在先前的隐藏之后。
+        bool pendingHide = t.pendingHideWindow == t.hwnd;
+        if (on) t.pendingHideWindow = 0;
+        if (!on && (t.lifted || t.mode == "dock")) hideOwnedWindow(t);
+        else if (t.mode == "dock" && !pendingHide) W.ShowWindow(t.hwnd, W.SW.SHOWNA);
         else win32.show(t.hwnd, on);
     }
 

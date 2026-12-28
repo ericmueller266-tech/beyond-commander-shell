@@ -71,6 +71,7 @@ internal sealed class Tab
     public bool frozenKnown;
     public bool deferred, parked, pendingReveal, lifted, liftBusy, frozen, frozenBusy, nativeBar, gestureHidden, hideAfterSwitch, tooBig;
     public bool? wantShown;
+    public nint pendingHideWindow;
     public long pendingRevealAt, selectAt, pickedAt, busyUntil, revealedAt, placedAt, prewarmAt, liftedAt, liftFailAt, lowerAt, hideAfterSwitchAt;
     public int busyTries;
     public bool parkPending, parkLogged, hungLogged, hideLogged, sizeLogged;
