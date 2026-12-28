@@ -550,9 +550,7 @@ function createSafeComposer(parent) {
         // The page may silently restore a draft before notifying us. Record
         // that revision now, so only later changes invalidate this snapshot.
         changed();
-        const scope=snapshot(el,true);
-        scope.safe=watchComposer(el,true);
-        return scope;
+        return snapshot(el,true,watchComposer(el,true));
     }
     async function translate(background,direct=false,retry=false){
         const el=sync(),text=field.value.trim();
@@ -788,12 +786,11 @@ function createSafeComposer(parent) {
         if(!pickerBefore || cleanup?.el===el && cleanup.text===pickerBefore){
             const token={el,text:d.text,send:null};
             cleanup=token;
-            void clearPicker(token,snapshot(el,true));
+            void clearPicker(token,snapshot(el,true,watchComposer(el,true)));
         }
     }
     async function clearPicker(token,s){
         const el=s.el;
-        s.safe=watchComposer(el,true);
         const current=()=>cleanup===token && !busy && !ime && !writing && !outgoing && !document.hidden &&
             s.url===location.href && s.epoch===epoch && editor===el && s.mark===stamp(el) && s.safe();
         try{
@@ -930,8 +927,7 @@ function createSafeComposer(parent) {
         const plainOnly=!caption && !editing && !staged;
         if(editing && (!editSession?.current() || editSession.complete))return say('请关闭后重新编辑。',true);
         if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
-        const s=snapshot(el,true),start=generation,seq=gate.revision();
-        s.safe=watchComposer(el,true);
+        const s=snapshot(el,true,watchComposer(el,true)),start=generation,seq=gate.revision();
         const modelEditor=plainOnly && !s.safe.quoted && composerAdapter.modelMarker(el);
         let committed=false;
         const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
@@ -1008,7 +1004,7 @@ function createSafeComposer(parent) {
                 if(!await gate.verify(el,text,cfg.lang) || !current() || readSendEditor(el,'visible')!==text)throw Error();
                 observed=value(el);
                 editRev++;
-                translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,
+                translated={...snapshot(el,true,s.safe),verified:true,original:source,approvedBody:text,
                     safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,waitForComposition:waitForInput,
                     onDispatch:button=>{
                         item.issued=true;

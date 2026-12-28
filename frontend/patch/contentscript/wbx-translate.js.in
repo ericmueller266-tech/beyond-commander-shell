@@ -1114,7 +1114,13 @@ function looksLikeAnswer(text, source) {
     }
 
 // #include adapters/draft-context.js
-    function snapshot(el = editor, exactText = false) { return { el, safe:el && watchComposer(el), epoch, chatRevision, rev: editRev, mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), exactText, text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev }; }
+    // A native write changes the body. Keep the original recipient, quote and
+    // attachment checks bound to the same gesture until final dispatch.
+    function snapshot(el = editor, exactText = false, safe = el && watchComposer(el)) {
+        return { el, safe, epoch, chatRevision, rev: editRev, mark: stamp(el), url: location.href,
+            raw: el && readSendEditor(el,"raw"), exactText,
+            text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev };
+    }
     function valid(s) {
         sync();
         return !!s && s.el === editor && visible(s.el) && s.safe() && s.epoch === epoch && s.rev === editRev &&

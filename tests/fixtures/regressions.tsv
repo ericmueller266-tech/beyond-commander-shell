@@ -210,3 +210,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-G1	P0	Google Voice 核验纯文字时新增图片不得随正文发送	tests/e2e/gv-layout.cjs	late attachment cannot join a plain send
 769-G2	P0	Google Voice 后加的未加载预览不能绕过附件核验	tests/e2e/gv-layout.cjs	an additional loading tile revokes media approval
 769-D1	P0	双草稿加图后再次核验失败仍可找回两条正文	tests/e2e/gv-layout.cjs	a rejected staged retry must retain both drafts
+769-F1	P2	同一快照不重复采集会话范围，写入后沿用原收件人核验	tests/stability.cjs	one composer scope per draft snapshot

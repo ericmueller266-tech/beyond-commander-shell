@@ -110,6 +110,31 @@ function extract(text,start,end) {
     assert.ok(a>=0&&b>a,start);
     return text.slice(a,b);
 }
+test('one composer scope per draft snapshot, original scope survives the native write',()=>{
+    const code=extract(web,'function snapshot(el','function valid(s)')+
+        extract(web,'function captureWebDraft(el)','async function translate(background');
+    const checks=[];
+    const env={epoch:1,chatRevision:1,editRev:1,configRev:1,location:{href:'fixture'},stamp:()=>1,
+        changed(){env.editRev++;},readSendEditor:el=>el.value,
+        watchComposer(el,allowIdleMenu){
+            checks.push([el.value,allowIdleMenu]);
+            const owner=el.owner;
+            return ()=>owner===el.owner;
+        }};
+    const {snapshot,captureWebDraft}=vm.runInNewContext(code+';({snapshot,captureWebDraft})',env);
+    const el={value:'old',owner:'A'};
+    const before=captureWebDraft(el);
+    assert.deepEqual(checks,[['old',true]]);
+    assert.equal(before.rev,2);
+    el.value='new';
+    const after=snapshot(el,true,before.safe);
+    assert.equal(after.text,'new');
+    assert.equal(after.safe,before.safe);
+    el.owner='B';
+    assert.equal(after.safe(),false);
+    assert(snapshot(el,true).safe());
+    assert.deepEqual(checks,[['old',true],['new',undefined]]);
+});
 test('built translator keeps both ends of long context for bubbles, drafts and replies',()=>{
     const source=extract(web,'function contextExcerpt(', 'function getRecentContext(');
     const excerpt=vm.runInNewContext(source+'\ncontextExcerpt');
