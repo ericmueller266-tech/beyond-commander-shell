@@ -83,11 +83,7 @@ internal static partial class Core
         // R59g：独立窗口不用停放：藏起来就行
         if (x.lifted)
         {
-            if (!x.hideAfterSwitch && W.IsWindowVisible(x.hwnd))
-            {
-                handoffForegroundToHost(x.hwnd);
-                W.ShowWindow(x.hwnd, W.SW.HIDE);
-            }
+            if (!x.hideAfterSwitch && W.IsWindowVisible(x.hwnd)) hideOwnedWindow(x);
             x.parkPending = false;
             return;
         }
@@ -513,7 +509,7 @@ internal static partial class Core
             }
         }
         windowGroup?.Cancel(); placementQueue?.Clear();
-        // Hide the previous account immediately. Delay detachment briefly on
+        // Queue hiding the previous account immediately. Delay detachment briefly on
         // fast switches to avoid rebuilding browser and host composition surfaces.
         var leaving=activeTab();
         if(nextId!=activeId && leaving!=null && leaving.OwnsWindow) {
