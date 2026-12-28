@@ -484,6 +484,42 @@ jobs:
       - name: Inspect native drawer edges
         if: always() && contains(github.event.head_commit.message, '[sidebar-779]')
         run: node tests/e2e/wa-sidebar.cjs payload/resources/app/patch/inject
+  google:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[google-779]') || contains(github.event.head_commit.message, '[soak-779]'))
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.408
+      - name: Exercise native foreground changes and a locally intercepted WebView
+        shell: pwsh
+        run: |
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o proof
+          if ($LASTEXITCODE) { throw 'Google check build failed' }
+          foreach ($mode in '--google-window','--google-mini') {
+            $lines = & ./proof/LaunchSmoke.exe $mode 2>&1
+            $result = $LASTEXITCODE
+            $lines | ForEach-Object {
+              if ("$_" -match '^(::notice title=Window::Google |PASS Google mini )') {
+                "$_" | Add-Content google.txt
+                Write-Host "$_"
+              } elseif ("$_" -match 'Google mini: ([A-Za-z0-9 .,/-]+)') {
+                Write-Host "::notice title=Window fault::Google $($Matches[1])"
+              }
+            }
+            if ($result -ne 0 -or !($lines -match '^PASS Google mini ')) { throw "$mode failed" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: google-window
+          path: google.txt
+          retention-days: 14
+          if-no-files-found: error
   window:
     if: contains(github.event.head_commit.message, '[window-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: windows-latest

@@ -20,7 +20,7 @@ internal static partial class Core
         using var second = new Form { Owner = host };
         try
         {
-            // WebView2 需要真实的窗口生命周期。由显示中的宿主拥有小窗，避免隐藏宿主在创建句柄时收起它。
+            // 创建真实的工作台句柄供初始定位，翻译页由独立顶层窗口承载。
             if (offscreen)
             {
                 host.ShowInTaskbar = false;
@@ -36,7 +36,6 @@ internal static partial class Core
             }
             using var mini = windows ? googleWindow : new GoogleTranslateWindow(host);
             if (offscreen) mini.Location = host.Location;
-            Require(mini.Owner == host && mini.FormBorderStyle == FormBorderStyle.None, "modeless ownership");
             // Intercept before the first navigation, including favicon loads. No Google requests in CI.
             WebView2 view = null;
             int loads = 0;
@@ -82,6 +81,26 @@ internal static partial class Core
             };
             if (windows)
             {
+                static bool Pinned(Form form) => (W.ExStyle(form.Handle) & W.WS_EX_TOPMOST) != 0;
+                static bool Above(Form higher, Form lower)
+                {
+                    nint above = lower.Handle;
+                    for (int n = 0; n < 512 && above != 0 && above != higher.Handle; n++)
+                        above = W.GetWindow(above, W.GW_HWNDPREV);
+                    return above == higher.Handle;
+                }
+                using var outside = new Form { WindowState = FormWindowState.Maximized };
+                outside.Show();
+                outside.Activate();
+                bool covered = Above(mini, outside);
+                host.WindowState = FormWindowState.Minimized;
+                bool available = mini.Visible && W.IsWindowVisible(mini.Handle) && !W.IsIconic(mini.Handle);
+                Console.WriteLine($"::notice title=Window::Google externalCovered={covered} minimizedUsable={available} topmost={Pinned(mini)} owned={mini.Owner!=null} taskbar={mini.ShowInTaskbar}");
+                Require(outside.WindowState==FormWindowState.Maximized && !covered, "external maximized window must cover translation");
+                Require(available && !Pinned(mini) && mini.Owner==null && mini.ShowInTaskbar &&
+                    W.GetWindow(mini.Handle,W.GW_OWNER)==0, "independent taskbar window");
+                host.WindowState = FormWindowState.Normal;
+                outside.Hide();
                 var close = mini.Controls.OfType<Button>().Single(b=>b.AccessibleName=="关闭谷歌翻译");
                 nint Hit(int x, int y)
                 {
@@ -96,7 +115,6 @@ internal static partial class Core
                     "negative-screen title and close target");
                 // 停靠页和从子窗口提升的浏览器都是工作台的从属弹窗。模拟点击时同步置前，
                 // 必须在下一次消息泵或工作台轮询之前就保持层级。
-                static bool Pinned(Form form) => (W.ExStyle(form.Handle) & W.WS_EX_TOPMOST) != 0;
                 void CheckOrder(Form page)
                 {
                     nint above = page.Handle;
