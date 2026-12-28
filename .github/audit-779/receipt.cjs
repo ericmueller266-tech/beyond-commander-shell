@@ -45,6 +45,14 @@ for(const file of logs){
     assert.equal(raw.length,7);
     for(const [i,row] of loads.entries()){
       assert.equal(raw[i].pages,row.pages);
+      if (!process.env.ARCHIVED_SHA) {
+        assert.equal(raw[i].fillSteps.length,row.pages);
+        for (const [index,m] of raw[i].fillSteps.entries()) {
+          const parts=['ready','click','select','insert','read'].map(k=>m[k]);
+          assert(parts.every(v=>Number.isFinite(v)&&v>=0));
+          assert(Math.abs(parts.reduce((x,y)=>x+y,0)-raw[i].fill[index])<0.001);
+        }
+      }
       for(const k of ['fill','send','switch']){
         assert.equal(raw[i][k].length,row.pages*(k==='switch'?5:1));
         assert.equal(row.latency[k].n,raw[i][k].length);

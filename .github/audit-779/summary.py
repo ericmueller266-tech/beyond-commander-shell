@@ -101,8 +101,17 @@ for stage in ('ab','ba'):
                 a,b=[v['latency'].get(key,{}).get(k) for v in (before,after)]
                 delta=round(b-a,2) if None not in (a,b) else 'NA'
                 table.append(f'{stage}\t{n}\t{key}.{k}\t{a}\t{b}\t{delta}')
+        for key in ('ready','click','select','insert','read'):
+            for k in ('n','mean','median','p95','max','over500'):
+                a,b=[v.get('parts',{}).get(key,{}).get(k) for v in (before,after)]
+                delta=round(b-a,2) if None not in (a,b) else 'NA'
+                table.append(f'{stage}\t{n}\tfill.{key}.{k}\t{a}\t{b}\t{delta}')
 for n in levels['ab']['779']:
     pairs=[levels[stage][name][n] for stage in ('ab','ba') for name in ('779','candidate')]
+    if n in (30,50) and all('parts' in r for r in pairs):
+        for k in ('mean','p95'):
+            print('::notice title=Fill::',n,'input',k,*[part+'='+'/'.join(str(r['parts'][part][k]) for r in pairs)
+                  for part in ('ready','click','select','insert','read')])
     print('::notice title=Comparison::',n,'pages',*[k+'='+'/'.join(str(r.get(k)) for r in pairs) for k in
           ('startupMs','readyMs','actionsMs','fillP95Ms','sendP95Ms','longTasks','heapMiB','retainedMiB','rssMiB')])
 (out/'performance.tsv').write_text('\n'.join(table)+'\n')
@@ -144,6 +153,11 @@ if current['status']=='completed':
                            'PASS shared transcript uses only the recording page for automatic translation',
                            'PASS Google mini independent taskbar window','PASS Google mini WebView2 isolation',
                            'PASS workspace replies across reload','PASS Telegram Web k','PASS Telegram Web a',
+                           'PASS ambiguous contact and note snapshots','PASS recovered account list',
+                           'PASS prepared panel excludes retained bridge data','PASS bridge diff: every step',
+                           'PASS separate account numbers and web ports','PASS prepared panel rejects duplicate cdpPort recovery',
+                           'PASS prepared panel rejects duplicate webPort recovery','PASS account delete: 6/6',
+                           'PASS signal import','PASS native startup without Node or web',
                            'PASS responsive workspace through paused browser','PASS WhatsApp empty drawer',
                            'PASS imports retain concurrent replies and terms without restoring removed rows'):
                 if anchor in line and '::notice' not in line and 'anchor' not in line:

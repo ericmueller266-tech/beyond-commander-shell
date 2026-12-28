@@ -41,16 +41,21 @@ async function panel(page, session, measureEntry=false) {
     } while (Date.now() < deadline);
     assert.fail(`Panel condition ${predicate} not reached: ${JSON.stringify(state)}`);
   }
-  async function click(key, twice = false) {
+  async function click(key, twice = false, marks) {
     const state = await until(s => s[key]?.clickable && !s[key].disabled);
     const {x,y} = state[key];
+    if (marks) marks.ready = performance.now();
     if (twice) await page.mouse.dblclick(x,y);
     else await page.mouse.click(x,y);
   }
-  async function fill(key, value) {
-    await click(key);
+  // 记录驱动端实际经过的时间，不加浏览器往返。各段均包含自动化协议开销。
+  async function fill(key, value, marks) {
+    await click(key, false, marks);
+    if (marks) marks.clicked = performance.now();
     await page.keyboard.press('Control+a');
+    if (marks) marks.selected = performance.now();
     await page.keyboard.insertText(value);
+    if (marks) marks.inserted = performance.now();
     await until(s => s[key].value === value);
   }
   // Keep a non-editable message menu focused for two paints. A check after

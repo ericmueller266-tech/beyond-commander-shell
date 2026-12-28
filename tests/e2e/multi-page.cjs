@@ -81,7 +81,7 @@ async function run(browser,seed,count,rounds){
  }
  assert.equal(chatRoutes.length,12,'Review the platform matrix after adding a route');
  assert.equal(tabs.length,count??12);console.log('Open pages',tabs.length);
- const ready=performance.now(), timings=[];
+ const ready=performance.now(), timings=[], fillSteps=[];
  for(const t of tabs)await t.page.evaluate(()=>{
    const n=document.querySelector('#conversation-message-list');
    let i=0,last;
@@ -150,9 +150,13 @@ async function run(browser,seed,count,rounds){
    switches.push(performance.now()-switching);
    const read=async()=>page.evaluate(()=>[sent,draft]);
    if(pass===0){
+     const marks=count?{}:null;
      const start=performance.now();
-     await ui.fill('field',body);
-     timings.push(performance.now()-start);
+     await ui.fill('field',body,marks);
+     const finish=performance.now();
+     timings.push(finish-start);
+     if(marks)fillSteps.push({route:site,ready:marks.ready-start,click:marks.clicked-marks.ready,
+       select:marks.selected-marks.clicked,insert:marks.inserted-marks.selected,read:finish-marks.inserted});
    }
    if(pass===1){
      assert.equal((await ui.snapshot()).field.value,body,site);
@@ -208,13 +212,15 @@ async function run(browser,seed,count,rounds){
    }
    const sends=samples.map(s=>s.sendMs);
    const latency={fill:distribution(timings),send:distribution(sends),switch:distribution(switches)};
+   const parts=Object.fromEntries(['ready','click','select','insert','read'].map(
+     k=>[k,distribution(fillSteps.map(s=>s[k]))]));
    const frames=samples.flatMap(s=>s.scrollFrames);
    if(frames.length)latency.scrollFrame=distribution(frames);
-   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,send:sends,switch:switches,
+   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,fillSteps,send:sends,switch:switches,
      scrollFrame:samples.map(s=>s.scrollFrames.map(t=>+t.toFixed(3)))}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
-     latency,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
+     latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
      switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
      fillMs:Math.round(timings.reduce((a,b)=>a+b,0)/timings.length),maxFillMs:Math.round(Math.max(...timings)),
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
