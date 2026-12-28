@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','9b4e4b41c942daf805b7b5cd7bc094c1cb2cf23b')
+          revised=read_notes('candidate-review.tsv','35631f8cb640d762e729c953d583d1039586f7a5')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -90,6 +90,15 @@ jobs:
               status=f'{label} {rev} tracked {len(tree)} whole {complete} partial {partial} other {len(tree)-complete-partial} covered lines {read_lines}'
               print('::notice title=Inventory::'+status)
               with (root/'coverage.txt').open('a') as log: print(status,file=log)
+          with (root/'779.tsv').open(encoding='utf8') as f:
+              pending={}
+              for name,sha,size,n,seen,todo,reason in list(csv.reader(f,delimiter='\t'))[1:]:
+                  if not todo: continue
+                  path=pathlib.Path(name)
+                  pending.setdefault(str(path.parent),[]).append(path.name+'='+str(n or 'bin')+('*' if seen else ''))
+              for directory,files in pending.items():
+                  for i in range(0,len(files),24):
+                      print('::notice title=Unread::todo',directory,*files[i:i+24])
           items = [line.split('\t') for line in git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines()[1:]]
           assert len(items)==259 and sum(r[1]=='P0' for r in items)==43
           assert sum(r[4]=='-' for r in items)==8
@@ -154,6 +163,8 @@ jobs:
           done
           git grep -nIE 'wa-language|signal-translation-panels|launch/LaunchSmoke|translation-review|translation-entities|translation-dialogue|test_eval' "$BASE" -- .github installer | cut -d: -f2- | cut -c1-190 > evidence/suites.txt
           echo "::notice title=Execution::suites $(paste -sd ' ' evidence/suites.txt)"
+          git grep -nIE 'btPageStructure|btExportStructure|btRedact\(|BT-HEALTH|复制诊断|页面结构|GM_setClipboard|#ct-health|location.pathname.slice\(0, 60\)' "$BASE" -- frontend tools tests | cut -d: -f2- | cut -c1-180 > evidence/health.txt
+          echo "::notice title=Diagnostics::health $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/health.txt | paste -sd ' ')"
       - name: Reconcile prior high-priority cases against current references
         run: |
           python3 - <<'PY'

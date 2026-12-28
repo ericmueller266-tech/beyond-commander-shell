@@ -18,7 +18,7 @@ frontend/core/send-gate.js	all	核对主机读、修订号、同一事件许可�
 frontend/core/send-events.js	all	草稿快照、手动确认、图像身份、最终事件及组合输入。不能据此外推真实站点。
 frontend/core/safe-composer.js	all	会话切换、焦点、编辑、配文、未确认回填保稿以及复试，待真实输入法验证。
 frontend/core/translation-scan.js	all	历史目标和缓存释放。52386489751 和 52386666488。
-frontend/core/translation-render.js	all	翻译订阅及 discardRecord 回收；未跟踪完全部上游请求。
+frontend/core/translation-render.js	all	缓存代次、历史消息复用、请求回调前复核气泡新旧与当前会话，移除与移动节点分开处理。
 frontend/ui/menu.js	all	按 ID 选择，进度更新保留按钮，Esc 关闭。
 frontend/ui/menu.html	all	菜单资源和 CSP。
 frontend/ui/menu.css	all	下载列表可滚动，顶部关闭按钮。
@@ -116,7 +116,7 @@ frontend/core/safe-composer-ui.js	all	安全框显示及初次按需请求字库
 tests/e2e/composer-render.cjs	all	五档缩放、明暗、CSS zoom、字库一次加载及表情显示。
 frontend/adapters/composer.js	all	候选编辑器观察队列即时排空，正文与附件分开、可见性复读、控件归属、按钮与键盘派发。画布像素变化不在附件身份内。
 frontend/patch/inject/bt-runtime.js.in	all	桥接、超时、存储事件、样式回收、IME 计数、匹配与活性。准备就绪事件依赖翻译器。
-frontend/patch/contentscript/wbx-translate.js.in	1-343,1076-1092,1976-2050,2490-2565,3440-3467,3505-3671	自定义通道和设置、回复导入取旧快照，持久化按新库算差异；还包括翻译回填、启动、滚动与搜索。779-D2 和 S4。
+frontend/patch/contentscript/wbx-translate.js.in	all	启动与兼容接管、共享配置合并、翻译队列和同意降级、核验及回填、键盘与工具栏、时钟和录音、预览及销毁。S4、D2。未返回的旧通道页只在局部定义。手工复制诊断含路径片段，需复核。
 tests/e2e/crm-store.cjs	all	回收站失败恢复、同号异文、配额失败不换旧撤销点和迟到回执。746-33，749-R1，755-D1/D2，761-D03/D07。
 tests/e2e/crm-no-loss.cjs	all	同名手动合并、版本冲突保留输入、拒绝坏表、撤销点与跨页修改。755-D3，761-D01/D02/D04，R01，769-D5。
 tests/e2e/crm-import.cjs	all	文件读取和解锁乱序、导出选择与损坏快照；仅用合成数据。749-R2。
@@ -141,3 +141,8 @@ frontend/core/translation-style.js	all	翻译显示字号和颜色。
 tests/e2e/wa-language.cjs	all	语言切换、通道降级、限流、热键与侧栏拖动、失焦复位。
 tools/signal-ui-fixes.cjs	344-389	网页桥工具箱、回复面板、样式及侧栏关闭回调。
 frontend/patch/contentscript/wbx-crm.js.in	1620-1765	时区换算与消息选择，角标、草稿和可见性切换。登录检测仍依赖页面密码输入框。
+frontend/core/translation-cache.js	all	内存上限 500 项和 2 MiB，队列等待上限与孤立任务、清空缓存后迟到响应。
+frontend/core/translation-session.js	all	比较选中项、旧版发送模式与状态刷新，未就绪会话停止切换。
+tools/translation-opener.cjs	all	Node 对自然开头和额外代答的区分及与网页条件比对。
+tests/translation-review.cjs	all	生成包抽取核验函数。数字及否定差异不强拦是原有产品行为，空译文拦截。
+tests/translation-cache.cjs	all	旧请求与新请求竞争、清空后不回填并测定缓存。
