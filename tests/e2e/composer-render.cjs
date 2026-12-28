@@ -49,14 +49,22 @@ const path=require('node:path');
         await ui.fill('field','First line\nSecond line');
         for(const zoom of [1.25,1.5,0.8,1]){
           await page.setViewportSize({width:Math.round(720*zoom),height:Math.round(530*zoom)});
-          await page.evaluate(z=>{document.documentElement.style.zoom=z;window.scrollTo(0,90)},zoom);
+          await page.evaluate(z=>{
+            document.documentElement.style.zoom=z;
+            document.querySelector('#main').style.right=z>1?'104px':'84px';
+            window.scrollTo(0,90);
+          },zoom);
+          // The sidebar can reflow before a second CDP call. Compare the
+          // microphone and the overlay in the same layout as the editor.
           const state=await ui.until(({field:f,shield,send})=>f.clickable&&send.clickable&&shield.visible&&
             Math.abs(f.nativeRect.right-shield.x-shield.width/2)<1&&
             Math.abs(f.y-f.nativeRect.top-f.nativeRect.height/2)<1&&
-            send.x-send.width/2>=f.nativeRect.right-1);
-          // With the native draft empty the site displays the microphone.
-          const button=await page.locator('#mic').boundingBox();
-          assert(Math.abs(state.send.x-button.x-button.width/2)<1&&Math.abs(state.send.y-button.y-button.height/2)<1);
+            send.x-send.width/2>=f.nativeRect.right-1&&
+            send.nativeRect.width>0&&send.nativeRect.height>0&&
+            Math.abs(send.x-send.nativeRect.x-send.nativeRect.width/2)<1&&
+            Math.abs(send.y-send.nativeRect.y-send.nativeRect.height/2)<1);
+          assert(Math.abs(state.send.width-state.send.nativeRect.width)<1&&
+            Math.abs(state.send.height-state.send.nativeRect.height)<1);
           assert.equal(state.field.value,'First line\nSecond line');
           assert.deepEqual(await page.evaluate(()=>[bodyText(),sent]),['',[]]);
           console.log('PASS CSS zoom aligns composer, shield and send control',colorScheme,zoom);
