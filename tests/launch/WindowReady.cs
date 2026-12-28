@@ -92,7 +92,7 @@ internal static partial class Core
                 using var page = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
                     Bounds = new Rectangle(-30000, -30000, 320, 240) };
                 W.SetOwner(page.Handle, hostHwnd);
-                W.ShowWindow(page.Handle, W.SW.SHOWNA);
+                if (route != "reveal") W.ShowWindow(page.Handle, W.SW.SHOWNA);
                 ready.SetResult(page.Handle);
                 if (WaitWithoutPumping(resume.SafeWaitHandle, 4000) != 0)
                     resumed.TrySetException(new Exception("拖动主窗同步等待了无响应的浏览器"));
@@ -112,6 +112,34 @@ internal static partial class Core
             tabs.Add(tab);
             activeId = tab.id;
             bool Floating() => tab.OwnsWindow && tab.lifted && W.IsWindowVisible(tab.hwnd) && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
+            if (route is "reveal" or "rapid")
+            {
+                // 首次显示没有先前的隐藏请求。快速切回则要等相同队列里的最后一次显示。
+                tab.mode = "dock"; tab.lifted = false; tab.pipe = background;
+                bool Docked() => tab.OwnsWindow && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
+                if (!Docked() || W.IsWindowVisible(tab.hwnd) != (route == "rapid") || responsive(tab.hwnd, 50))
+                    throw new Exception("未建立停泵的停靠窗口");
+                var before = W.GetForegroundWindow();
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                if (route == "rapid")
+                {
+                    showTab(tab, false);
+                    showTab(tab, true);
+                    showTab(tab, false);
+                }
+                showTab(tab, true);
+                elapsed.Stop();
+                Console.WriteLine($"background tick download={background.newDownload} route={route} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==before}");
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != before)
+                    throw new Exception("停靠窗口恢复显示阻塞工作台或抢占前台");
+                resume.Set();
+                if (!SpinWait.SpinUntil(() => {
+                    Application.DoEvents();
+                    return resumed.Task.IsCompletedSuccessfully && W.IsWindowVisible(tab.hwnd) && responsive(tab.hwnd, 25);
+                }, 3000) || !Docked() || W.GetForegroundWindow() != before || tab.wantShown != true)
+                    throw new Exception("恢复后停靠窗口的最终状态、归属或前台不符");
+                return;
+            }
             if (!Floating() || responsive(tab.hwnd, 50)) throw new Exception("未建立停泵的浮起窗口");
             nint foreground = W.GetForegroundWindow();
             if (background != null)
@@ -228,7 +256,7 @@ internal static partial class Core
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
         CheckGestureWhenBusy();
-        foreach (string route in new[] { "monitor", "direct", "park", "dock" })
+        foreach (string route in new[] { "monitor", "direct", "park", "dock", "reveal", "rapid" })
         {
             CheckBackgroundAfterDownload(false, route);
             CheckBackgroundAfterDownload(true, route);
