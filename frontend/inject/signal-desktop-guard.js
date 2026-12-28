@@ -312,9 +312,12 @@
    if(/AddCaption|SendMedia|MediaEditor|AttachmentPreview|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' ')))return m;
    // Untitled previews can use a plain dialog with no Signal-specific heading.
    const media=m.querySelector('canvas,video,audio,[role=img],[class*="Attachment" i],[data-testid*="preview" i],img:not([class*="emoji" i])');
-   const send=[...m.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>
-     b.matches('input[type=submit],button[type=submit]') ||
-     /send|发送|傳送|送信|enviar|forward|转发|轉發/i.test(buttonName(b)));
+   const buttons=[...m.querySelectorAll('button,[role=button],input[type=submit]')];
+   const namedSend=buttons.some(b=>/send|发送|傳送|送信|enviar|forward|转发|轉發/i.test(buttonName(b)));
+   // File-only previews can lack a thumbnail. An empty chooser or an unrelated
+   // upload form with a generic submit button is not a chat attachment.
+   if(!media && namedSend && [...m.querySelectorAll('input[type=file]')].some(n=>n.files?.length))return m;
+   const send=namedSend || buttons.some(b=>b.matches('input[type=submit],button[type=submit]'));
    return (media && (send || m.querySelector(editFields)) || send && m.querySelector(editFields)) ? m : area;
  }
  // The dialog role moved from the inner React Aria dialog to the outer

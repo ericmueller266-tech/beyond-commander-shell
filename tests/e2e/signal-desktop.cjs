@@ -259,6 +259,47 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal((await session.send('Runtime.evaluate',{contextId,expression:'__sdGate.beat()'})).result.value,true);
    await wide.locator('.ql-editor').evaluate(n=>Object.assign(n.style,{width:'460px',minHeight:'38px'}));
    const panel=await require('../fixtures/safe-panel.cjs')(wide,session);
+   // A file-only dialog may have neither a thumbnail nor a caption field.
+   // A chooser with no selection is still an ordinary control.
+   await wide.evaluate(()=>{
+     const box=document.createElement('div');
+     box.role='dialog';box.id='files';
+     box.innerHTML='<input type="file"><button type="button">Send file</button>';
+     document.body.append(box);
+     window.fileReceipts=[];
+     box.querySelector('button').onclick=()=>fileReceipts.push(box.querySelector('input').files[0]?.name||'empty');
+   });
+   const choose=async name=>wide.locator('#files input').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(name)});
+   const submitFile=wide.locator('#files button');
+   const checks=[];
+   hooks.verifyDraft=async d=>{
+     checks.push([d.stage,d.text]);
+     if(checks.length===1)await choose('second.txt');
+     return 'ok';
+   };
+   try{
+     await submitFile.click();
+     assert.deepEqual(await wide.evaluate(()=>fileReceipts),['empty']);
+     assert.deepEqual(checks,[]);
+     await choose('first.txt');
+     await submitFile.evaluate(b=>{b.type='submit';b.textContent='Import'});
+     await submitFile.click();
+     assert.deepEqual(await wide.evaluate(()=>fileReceipts.splice(1)),['first.txt']);
+     assert.deepEqual(checks,[]);
+     await submitFile.evaluate(b=>{b.type='button';b.textContent='Send file'});
+     await submitFile.click();
+     await wide.waitForFunction(()=>fileReceipts.length>1 || document.querySelector('#ct-toast')?.textContent.includes('无法确认附件说明为空'));
+     assert.deepEqual(await wide.evaluate(()=>fileReceipts),['empty']);
+     assert.deepEqual(checks,[['media','']]);
+     await submitFile.click();
+     await wide.waitForFunction(()=>fileReceipts.length>1);
+     assert.deepEqual(await wide.evaluate(()=>fileReceipts),['empty','second.txt']);
+     assert.deepEqual(checks,[['media',''],['media','']]);
+     console.log('PASS Signal file-only dialog rechecks selection and permits an explicit retry');
+   }finally{
+     delete hooks.verifyDraft;
+     await wide.locator('#files').evaluate(n=>n.remove());
+   }
    await panel.fill('field','新消息');
    await session.send('Runtime.evaluate',{contextId,expression:'__sdBoot=false'});
    await wide.keyboard.insertText('连接断开');
