@@ -32,8 +32,9 @@ async function startupForms(browser) {
           const field=document.querySelector('textarea'),logins=document.querySelector('#signin'),thread=document.querySelector('#reply');
           window.counters={logins:0,sends:0};
           logins.onsubmit=e=>{e.preventDefault();counters.logins++;};
-          thread.onsubmit=e=>{e.preventDefault();counters.sends++;};
-          field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();counters.sends++;}};
+          const receive=e=>{e.preventDefault();counters.sends++;window.freshBody=field.value==='Ready again';};
+          thread.onsubmit=receive;
+          field.onkeydown=e=>{if(e.key==='Enter')receive(e);};
         </script>`}):route.abort());
       await page.goto('https://www.pof.com/inbox');
       const field=page.locator('textarea'),user=page.locator('#user');
@@ -84,6 +85,8 @@ async function startupForms(browser) {
       await field.press('Enter');
       await page.waitForFunction(()=>counters.sends===1).catch(async e=>{await trace('dispatch');throw e;});
       assert.deepEqual(await page.evaluate(()=>counters),{logins:1,sends:1});
+      assert.equal(await page.evaluate(()=>window.freshBody),true,'only the fresh draft can be submitted');
+      assert(log.includes('verifyDraft'),'a ready document must still verify the draft');
       console.log('startup retry',kind,'submitted once');
       assert.deepEqual(errors,[]);
     }finally{await page.close();}
