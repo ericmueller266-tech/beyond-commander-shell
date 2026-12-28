@@ -127,13 +127,49 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       };
     });
     const source=read('app.js');
-    await page.evaluate(js=>{
+    const voiceHandler=source.match(/async function sendVoiceNote\([^)]*\)\s*\{[\s\S]*?\n\}/)?.[0];
+    assert.ok(voiceHandler,'prepared voice note handler');
+    await page.evaluate(([js,voice])=>{
       const state={activeId:'test',conversations:[{id:'test'}]},recipientMatches=()=>true;
-      const $=selector=>document.querySelector(selector),toast=()=>{},typingReady=true,api=async()=>({ok:true});
+      const $=selector=>document.querySelector(selector),toast=()=>{},typingReady=true;
+      const requireSendTarget=()=>true,composerReadyForSend=()=>true,readFileAsBase64=async()=>'AA==';
+      const updateSendEnabled=()=>{},traceRecipient=()=>{},scheduleRefreshActive=()=>{},maybeMarkActiveRead=()=>{};
+      const api=async url=>{
+        if(url.endsWith('/typing'))return {ok:true};
+        if(url!=='/api/conversations/test/send')throw Error('unexpected voice target');
+        return new Promise(resolve=>{window.voiceReceipt=resolve;});
+      };
       let replyClock;
       eval(js);
-    },source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
-      source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")));
+      const send=eval('('+voice+')');
+      window.queueVoice=()=>{
+        window.voiceReceipt=null;
+        window.voiceResult=send('test',{blob:new Blob(),duration:1}).then(()=>true,()=>false);
+      };
+    },[source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
+      source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")),voiceHandler]);
+    const clockButton=page.locator('#replyClockBtn'),timerPanel=page.locator('#bt-reply-clock');
+    const startClock=async()=>{
+      await clockButton.click();
+      await timerPanel.getByText('开始',{exact:true}).click();
+      assert.equal(await clockButton.getAttribute('aria-pressed'),'true');
+    };
+    await startClock();
+    for(const mode of ['restart','failed','mismatch','confirmed']){
+      await page.evaluate(()=>window.queueVoice());
+      await page.waitForFunction(()=>!!window.voiceReceipt);
+      if(mode==='restart'){
+        await timerPanel.getByText('关闭',{exact:true}).click();
+        await startClock();
+      }
+      const ok=await page.evaluate(mode=>{
+        window.voiceReceipt({ok:mode!=='failed',conversationId:mode==='mismatch'?'other':'test'});
+        return window.voiceResult;
+      },mode);
+      assert.equal(ok,mode==='restart'||mode==='confirmed',mode);
+      assert.equal(await clockButton.getAttribute('aria-pressed'),String(mode!=='confirmed'),mode);
+    }
+    console.log('PASS prepared voice receipts preserve restarted and unconfirmed timers');
     await page.evaluate(async js=>{
       const {el}=await import('/picker-dom.js'),{contactClickMatches}=await import('/recipient-guard.js');
       const state={activeId:'a'},openConversation=id=>window.opened=id,traceRecipient=()=>{};

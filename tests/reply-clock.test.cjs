@@ -170,9 +170,11 @@ test('Signal generated send callbacks keep new timers through a delayed receipt'
   // Keep both ID sources. A voice note has an extra await before the POST.
   const bodies=names.map(name=>{
     const voice=name==='sendVoiceNote';
+    const verify=voice?"if (r.conversationId !== id) throw new Error('wrong recipient');":
+      name==='sendMessage'?"if (r.conversationId && r.conversationId !== id) throw new Error('wrong recipient');":'';
     return 'async function '+name+'('+(voice?'id':'')+') {\n  '+
       (voice?'await readFileAsBase64();':'const id = state.activeId;')+
-      "\n  const r = await api(id);\n  if (!r.ok) throw new Error(r.error || 'send failed');\n  if (r.conversationId !== id) throw new Error('wrong recipient');\n}";
+      "\n  const r = await api(id);\n  if (!r.ok) throw new Error(r.error || 'send failed');\n  "+verify+"\n}";
   });
   fs.writeFileSync(file,"const state = {activeId:'one'};\nfunction init(){\n  window.addEventListener('pagehide', () => state.outgoingTyping.stop());\n}\n"+bodies.join('\n'));
   require('../tools/reply-clock.cjs')(dir);
@@ -201,9 +203,15 @@ test('Signal generated send callbacks keep new timers through a delayed receipt'
     await assert.rejects(send('one'),/send failed/);
     assert.equal(f.trigger['aria-pressed'],'true');
     result={ok:true,conversationId:'other'};
-    await assert.rejects(send('one'),/wrong recipient/);
+    if(name.endsWith('Gif'))await send('one');
+    else await assert.rejects(send('one'),/wrong recipient/);
     assert.equal(f.trigger['aria-pressed'],'true');
-    result={ok:true,conversationId:'one'};
+    result={ok:true};
+    if(name==='sendVoiceNote'){
+      await assert.rejects(send('one'),/wrong recipient/);
+      assert.equal(f.trigger['aria-pressed'],'true');
+      result.conversationId='one';
+    }
     const valid=send('one');
     f.select('two');await f.start(60);
     await valid;await settle();

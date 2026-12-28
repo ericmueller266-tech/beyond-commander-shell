@@ -263,3 +263,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-S2	P1	缩短等待仅适用于同步粘贴且具有模型证据	tests/write-checks.cjs	only a synchronous paste with model evidence
 779-M1	P2	后台只卸载原文时移除孤立译文，同页移动保留且重挂不重复	tests/e2e/composer-lifetime.cjs	orphan rows retained=0, move and remount passed
 779-W1	重点复查	双窗口无扩展名下载、删除后点击、菜单刷新与取消	tests/e2e/native-download.cjs	assert.deepEqual(downloads.slice(1)
+779-T1	P2	发送回执只关闭发起时的提醒，重开、失败和回执会话不符均保留	tests/reply-clock.test.cjs	Signal generated send callbacks keep new timers through a delayed receipt
