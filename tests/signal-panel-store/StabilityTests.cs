@@ -281,8 +281,59 @@ internal static class StabilityTests
         finally { root.Delete(true); }
     }
 
+    static void CheckRecoveredAccountData()
+    {
+        var root = Directory.CreateTempSubdirectory("bridge-recovery-");
+        try
+        {
+            var store = new PanelStore(root.CreateSubdirectory("panel").FullName, root.CreateSubdirectory("profiles").FullName);
+            var places = new PanelPlaces { Here = root.FullName, Root = store.Root, UseSystem = false, Env = _ => null,
+                UserProfile = root.FullName, LocalAppData = root.FullName };
+            var panel = new PanelApp(store, places);
+            var failures = new List<string>();
+            foreach (string kind in new[] { "contacts-v1", "notes-v2", "translation-vault", "results", "lan-data" })
+            {
+                store.SaveAccounts(new JsonArray());
+                var backup = File.ReadAllBytes(store.ConfigPath + ".last-good");
+                string oldName = panel.NewAccount();
+                int oldId = (int)store.GetAccounts().Single()["cdpPort"];
+                string Base(int id) => kind switch
+                {
+                    "contacts-v1" or "notes-v2" => Path.Combine(store.Work, kind, id.ToString()),
+                    "results" => Path.Combine(store.Root, "transcription-data", kind, id.ToString()),
+                    _ => Path.Combine(store.Root, kind, id.ToString())
+                };
+                string dir = Directory.CreateDirectory(Base(oldId)).FullName;
+                if (kind == "contacts-v1")
+                    new ContactStore(dir).Write("aci:shared", JsCompat.Parse("""{"revision":0,"fields":{"name":"prior"},"records":[]}"""));
+                if (kind == "notes-v2")
+                    new LocalNotesStore(Path.Combine(store.Work, "notes.json"), dir).Set("cid", "prior");
+                string marker = Path.Combine(dir, "marker");
+                File.WriteAllText(marker, "keep");
+                // The backup may predate the last successful primary write.
+                File.WriteAllBytes(store.ConfigPath + ".last-good", backup);
+                File.Delete(store.ConfigPath);
+                string nextName = panel.NewAccount(desktopOnly: true);
+                int nextId = (int)store.GetAccounts().Single()["cdpPort"];
+                bool exposed = kind switch
+                {
+                    "contacts-v1" => (string)new ContactStore(Base(nextId)).Read("aci:shared")["fields"]["name"] == "prior",
+                    "notes-v2" => new LocalNotesStore(Path.Combine(store.Work, "notes.json"), Base(nextId)).Read("cid") == "prior",
+                    _ => File.Exists(Path.Combine(Base(nextId), "marker"))
+                };
+                if (oldName == nextName || oldId == nextId || exposed || File.ReadAllText(marker) != "keep")
+                    failures.Add($"{kind} reused={oldId == nextId} exposed={exposed}");
+                Directory.Move(dir, Path.Combine(root.FullName, "saved-" + kind));
+            }
+            if (failures.Count > 0) throw new Exception("Recovered identity: " + string.Join(", ", failures));
+            Console.WriteLine("PASS recovered account list never assigns retained bridge data to a new account");
+        }
+        finally { root.Delete(true); }
+    }
+
     public static void Run()
     {
+        CheckRecoveredAccountData();
         CheckAmbiguousSnapshots();
         CheckNestedAccountDelete();
         CheckProfileOwnership();
