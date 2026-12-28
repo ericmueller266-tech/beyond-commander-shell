@@ -94,6 +94,37 @@ async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
       assert.deepEqual(next[kind],[...fixture('concurrent')[kind],...fixture('incoming')[kind]]);
     }
     await root.getByRole('heading',{name:'incoming',exact:true}).waitFor();
+    await file.setInputFiles({name:'broken.json',mimeType:'application/json',buffer:Buffer.from('{')});
+    await root.locator('.bp-status').filter({hasText:'备份不是有效 JSON'}).waitFor();
+    assert.equal(writes.length,1);
+    // A second choice supersedes a slow read. Observe both handlers completing,
+    // so that an unwanted late save cannot pass merely because it has not run yet.
+    await run(()=>{
+      const input=document.querySelector('#bt-translation-productivity input[type=file]');
+      const onChange=input.onchange;
+      input.onchange=function(event){
+        const name=this.files[0].name;
+        const result=onChange.call(this,event);
+        if(name==='slow.json')globalThis.slowDone=result;
+        return result;
+      };
+      const read=File.prototype.text;
+      File.prototype.text=function(){
+        if(this.name!=='slow.json')return read.call(this);
+        File.prototype.text=read;
+        return new Promise(resolve=>{globalThis.releaseSlow=()=>resolve(read.call(this));});
+      };
+    });
+    await file.setInputFiles(fileFor('slow'));
+    assert.ok(await run(()=>typeof globalThis.releaseSlow==='function'));
+    await file.setInputFiles(fileFor('latest'));
+    await root.getByRole('heading',{name:'latest',exact:true}).waitFor();
+    await run(async()=>{globalThis.releaseSlow();await globalThis.slowDone;});
+    assert.equal(writes.length,2);
+    for(const kind of ['phrases','terms']){
+      assert.deepEqual(writes[1].before[kind],next[kind]);
+      assert.deepEqual(writes[1].next[kind],[...next[kind],...fixture('latest')[kind]]);
+    }
     console.log('PASS imports retain concurrent replies and terms without restoring removed rows',web?'web':'bridge');
   } finally {
     if(hooks)hooks.sharedReplies=previous;
