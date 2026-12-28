@@ -2675,6 +2675,7 @@ function setupShortcut(parent,current,update){
     }
     // ---- 录音转写（右边侧栏「录音」）：录音和转写都在指挥舱主程序里做（Core.W6_Listen.cs），这里只显示和翻译
     const listenResults = [];
+    let listenOwner = null;
     let listenBox = null, listenPoll = 0, listenShownRun = -1, listenBusy = false;
     const listenHost = (op, timeout = 15000) => {
         const rt = globalThis.__btRuntime;
@@ -2714,7 +2715,19 @@ function setupShortcut(parent,current,update){
         if (listenBusy) return;
         listenBusy = true;
         renderListenPane();
-        try { listenApply(await listenHost(op)); }
+        try {
+            // 宿主共享录音进度。只有拿到本页开始回执的那次录音才可自动使用本页通道。
+            let owner = null;
+            if (op === 'listenStart') {
+                sync();
+                listenOwner = null;
+                owner = { chat: webChatKey(), revision: chatRevision, config: configRev };
+            }
+            const result = await listenHost(op);
+            if (owner && result?.state === 'recording' && Number.isSafeInteger(result.run))
+                listenOwner = { ...owner, run: result.run };
+            listenApply(result);
+        }
         catch (e) { notify(e?.message || '录音失败'); }
         finally { listenBusy = false; renderListenPane(); }
     }
@@ -2726,7 +2739,15 @@ function setupShortcut(parent,current,update){
             listenShownRun = st.run;
             const item = { text: st.text, note: st.note || '', at: new Date(), zh: '', zhState: 'idle' };
             listenResults.unshift(item); if (listenResults.length > 10) listenResults.pop();
-            listenTranslate(item);
+            const owner = listenOwner;
+            listenOwner = null;
+            if (owner?.run === st.run) sync();
+            if (TC.isChineseText(item.text) || (owner && owner.run === st.run &&
+                owner.chat === webChatKey() && owner.revision === chatRevision && owner.config === configRev)) {
+                listenTranslate(item);
+            } else {
+                item.zhState = 'manual';
+            }
         }
     }
     function listenSchedule() {
@@ -2781,12 +2802,14 @@ function setupShortcut(parent,current,update){
             const time = item.at.toTimeString().slice(0, 5);
             make('div', time + (item.note ? ' · ' + item.note : ''), card).className = 'bt-listen-meta';
             const orig = make('p', item.text, card); orig.className = 'bt-listen-text';
-            const zh = make('p', item.zhState === 'working' ? '翻译中…' : item.zhState === 'error' ? '翻译失败：' + (item.zhError || '') : item.zhState === 'same' ? '（原文就是中文）' : item.zh, card);
+            const zh = make('p', item.zhState === 'manual' ? '录音来自其他页面，或聊天、设置已变化，未自动翻译' :
+                item.zhState === 'working' ? '翻译中…' : item.zhState === 'error' ? '翻译失败：' + (item.zhError || '') :
+                item.zhState === 'same' ? '（原文就是中文）' : item.zh, card);
             zh.className = 'bt-listen-zh';
             const acts = make('div', null, card); acts.className = 'bt-listen-acts';
             button('复制原文', acts, () => listenCopy(item.text)).className = 'bt-quiet';
             if (item.zh) button('复制中文', acts, () => listenCopy(item.zh)).className = 'bt-quiet';
-            if (item.zhState === 'error') button('重新翻译', acts, () => listenTranslate(item)).className = 'bt-quiet';
+            if (item.zhState === 'error' || item.zhState === 'manual') button('重新翻译', acts, () => listenTranslate(item)).className = 'bt-quiet';
         }
         listenBox.replaceWith(box); listenBox = box;
         listenSchedule();
