@@ -13,6 +13,28 @@ internal sealed partial class PanelApp
 {
     // ---------------- 新建 ----------------
 
+    // 副本可能早于最后一次保存。即便账号表没有这一行，旧编号下的资料也不能交给新账号。
+    bool HasBridgeData(int id)
+    {
+        string key = id.ToString();
+        foreach (string path in new[] {
+            Path.Combine(Store.Root, "lan-data", key),
+            Path.Combine(Store.Work, "contacts-v1", key),
+            Path.Combine(Store.Work, "notes-v2", key),
+            Path.Combine(Store.Root, "translation-vault", key),
+            Path.Combine(Store.Root, "transcription-data", "results", key)
+        })
+        {
+            try { _ = File.GetAttributes(path); return true; }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new PanelStoreException("无法确认旧账号资料归属，已停止新建账号。", userFacing: true);
+            }
+        }
+        return false;
+    }
+
     public string NewAccount(JsonNode workspace = null, bool desktopOnly = false, string existingDir = "")
     {
         string name = null;
@@ -37,7 +59,7 @@ internal sealed partial class PanelApp
             while (web <= AccountRunner.MaxWebPort && used.Contains(web)) web++;
             used.Add(web);
             int cdp = 9223;
-            while (cdp <= 65535 && (used.Contains(cdp) || Path.Exists(Path.Combine(Store.Root, "lan-data", cdp.ToString())))) cdp++;
+            while (cdp <= 65535 && (used.Contains(cdp) || HasBridgeData(cdp))) cdp++;
             if (web > AccountRunner.MaxWebPort || cdp > 65535) throw new PanelStoreException("没有可用端口");
             name = "Account" + n;
             string dir = Path.Combine(Store.DataRoot, name);
