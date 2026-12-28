@@ -1209,9 +1209,14 @@ async function checkBackgroundRefresh(page, session, ui) {
 // Exercise the overlay at normal widths and the guarded native editor
 // on the same hosts in the compact fixtures below.
 async function checkSiblingReply(page,ui,site,event){
+  // Inserting the first paragraph can move the empty fixture by a full
+  // line. Require the overlay to follow it before sampling mouse coordinates.
+  await ui.until(({field})=>field.clickable && field.visible && field.nativeRect &&
+    Math.abs(field.y-field.nativeRect.y-field.nativeRect.height/2)<1);
   await ui.fill('field','Hello there 😊');
   await ui.click('send');
   await ui.until(s=>!s.field.busy && !s.field.value);
+  assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊']],site+' first click sends once');
   // The site places its reply beside the form, not inside the editor row.
   await ui.fill('field','OK');
   await page.locator('#main footer').evaluate(n=>n.insertAdjacentHTML('afterbegin',
@@ -1401,7 +1406,7 @@ async function safeRoutes(browser){
       await page.goto(url);
       await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
       await page.locator('#entry').evaluate(mountEditor,editorKind(site));
-      await checkSiblingReply(page,await panel(page,session),site,event);
+      await checkSiblingReply(page,await panel(page,session,true),site,event);
       await checkPlainCommit(page,session,panel,site);
       if(event==='keydown')await checkEnterLanguages(page,session,panel,site);
       assert.deepEqual(errors,[]);
