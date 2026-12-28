@@ -49,3 +49,6 @@ tests/launch/GoogleMini.cs	all	独立原生窗、外部最大化、12 次前台�
 README.md	all	独立小窗、切换应用、主窗收起、应用锁与退出规则。
 tests/e2e/listen-pane.cjs	all	原录音正常、切换与错误路径后运行跨窗口回归。
 tests/e2e/listen-ownership.cjs	all	发起页、已打开和后开页的模拟通道差异，切换通道、同页换人核对请求正文及手动恢复。
+tests/stability.cjs	all	注入包和 Node 保护函数使用相同组确实开头译例，分别校验完整、截断、代答。
+tests/signal-panel-store/TranslationTests.cs	all	动态记录样本下标，完整译文一次，截断或代答严格重试成功后两次，保留与 Node 比较。
+tests/translation-review.cjs	all	核对空值拒绝与数额、否定、语言偏差的非空译文，局部核对不能替代语义判断。

@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','3602f805dc2b872c6b5005a12028cfe0b9d127a3')
+          revised=read_notes('candidate-review.tsv','498750ae985f17a0d56d391a7f294711ceedb291')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -305,7 +305,7 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node --test tests/translation-cache.cjs tests/translation-dialogue.cjs tests/translation-review.cjs
+          node --test tests/translation-cache.cjs tests/translation-dialogue.cjs tests/translation-review.cjs tests/stability.cjs
           node tests/e2e/wa-language.cjs payload/resources/app/patch/inject
       - name: Compare synthetic transcript destinations across independent documents
         run: |

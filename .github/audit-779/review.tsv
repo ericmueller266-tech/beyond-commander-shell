@@ -167,3 +167,5 @@ src/Host/WindowIntent.cs	all	前台看实际句柄，停靠在后台只改位置
 src/Host/CommanderPet.cs	1-172,435-502	桌宠动作、原生叠层和透明特效，普通窗口锚点不可借用全局置顶层。
 src/Core/Core.SignalDesktop.cs	490-528	桌面桥按渲染上下文派发录音与谷歌工具请求，重建上下文重置监听。779-V1/W3。
 frontend/core/rail-channels.js	all	输入、消息与回翻三通道控件映射。
+tests/stability.cjs	all	限流、缓存、翻译上下文、肯定和代答、页面复用，按产物抽取函数，不能还原全部页面事件。
+tests/signal-panel-store/TranslationTests.cs	all	内存 HttpClient 对照 Node 路由、限流恢复、URL 还原、严格重试、队列取消、截断、诊断，保留重试头的参考差异。
