@@ -504,14 +504,17 @@ jobs:
             $lines = & ./proof/LaunchSmoke.exe $mode 2>&1
             $result = $LASTEXITCODE
             $lines | ForEach-Object {
-              if ("$_" -match '^(::notice title=Window::Google |PASS Google mini )') {
+              if ("$_" -match '^(::notice title=Window::(Google|Workspace) |PASS Google mini |PASS workspace replies )') {
                 "$_" | Add-Content google.txt
                 Write-Host "$_"
+              } elseif ("$_" -match '(workspace (receipt timeout|reply crossed reload|fixture navigation)|[A-Za-z]+Exception|tests[\\/]launch[\\/][A-Za-z]+.cs:line [0-9]+)') {
+                Write-Host "::notice title=Window detail::$($Matches[1])"
               } elseif ("$_" -match 'Google mini: ([A-Za-z0-9 .,/-]+)') {
                 Write-Host "::notice title=Window fault::Google $($Matches[1])"
               }
             }
             if ($result -ne 0 -or !($lines -match '^PASS Google mini ')) { throw "$mode failed" }
+            if ($mode -eq '--google-mini' -and !($lines -match '^PASS workspace replies ')) { throw "missing workspace check" }
           }
       - uses: actions/upload-artifact@v4
         if: always()

@@ -278,8 +278,10 @@ internal static partial class Core
                         await Task.Delay(10);
                     }
                     Require(blocked.IsDisposed && loads == 5 && !retry.Enabled && view.Visible, "replacement browser");
+                    var env = view.CoreWebView2.Environment;
                     mini.Close();
                     Require(view.IsDisposed, "browser disposal");
+                    await CheckWorkspaceReplies(env);
                 }
                 catch (Exception ex) { error = ex; }
                 finally { Application.ExitThread(); }
