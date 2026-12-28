@@ -134,7 +134,6 @@ internal static partial class Core
         try
         {
             bool visible = W.IsWindowVisible(t.hwnd);
-            const bool covered = false;   // R59e：只有拖动 / 缩放指挥舱时才显示加载动画，其他时候直接换
             if (up && (activeTab() != t || overlay || themeSyncBusy || hostGesture || away())) return;
             bool focusWasIn = focusInsideBrowser(t, W.ForegroundFocus());
             if (up && (composingInPage(t) || !focusWasIn || W.GetForegroundWindow()!=hostHwnd || t.shellEditing || t.addressEditing)) return;
@@ -143,7 +142,6 @@ internal static partial class Core
             if (visible)
             {
                 if (t.lifted) placeLiftedNow(t);
-                if (covered) W.ShowWindow(t.hwnd, W.SW.SHOWNA);
                 if (t.lifted && focusWasIn && W.GetForegroundWindow() == hostHwnd) W.SetForegroundWindow(t.hwnd);
             }
         }
