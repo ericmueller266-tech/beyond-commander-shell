@@ -42,11 +42,17 @@ jobs:
           def git(*args):
               return subprocess.check_output(['git', *args])
           root = pathlib.Path('evidence')
-          notes={}
-          for line in pathlib.Path('.github/audit-779/review.tsv').read_text(encoding='utf8').splitlines():
-              name,span,why=line.split('\t')
-              notes[name]=(span,why)
+          def read_notes(file,ref):
+              notes={}
+              for line in pathlib.Path('.github/audit-779',file).read_text(encoding='utf8').splitlines():
+                  name,span,why=line.split('\t')
+                  assert name not in notes,name
+                  notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
+              return notes
+          notes=read_notes('review.tsv',os.environ['BASE'])
+          revised=read_notes('candidate-review.tsv','7ef1a22633983b9ebe96b5797ef6d077bfdb11d9')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
+              complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
               if label == '779':
                   assert len(tree) == 816, len(tree)
@@ -65,19 +71,25 @@ jobs:
                       except ValueError:
                           n, todo = '', '待核实资源或编码'
                       seen,reason='',''
-                      if name in notes and n and (label=='779' or sha==git('rev-parse',os.environ['BASE']+':'+name).decode().strip()):
-                          span,reason=notes[name]
+                      row=revised.get(name,notes.get(name)) if label=='candidate' else notes.get(name)
+                      if row and n and sha==row[2]:
+                          span,reason,_=row
                           cursor,gaps=1,[]
                           seen=f'1-{n}' if span=='all' else span
                           for segment in seen.split(','):
                               a,b=map(int,segment.split('-'))
                               assert cursor<=a<=b<=n, (name,a,b,n)
+                              read_lines+=b-a+1
                               if a>cursor: gaps.append(f'{cursor}-{a-1}')
                               cursor=b+1
                           if cursor<=n: gaps.append(f'{cursor}-{n}')
                           todo=','.join(gaps)
+                          if gaps: partial+=1
+                          else: complete+=1
                       tsv.writerow([name,sha,len(data),n,seen,todo,reason])
-              print(label,rev,len(tree))
+              status=f'{label} {rev} tracked {len(tree)} whole {complete} partial {partial} other {len(tree)-complete-partial} covered lines {read_lines}'
+              print('::notice title=Inventory::'+status)
+              with (root/'coverage.txt').open('a') as log: print(status,file=log)
           items = [line.split('\t') for line in git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines()[1:]]
           assert len(items)==259 and sum(r[1]=='P0' for r in items)==43
           assert sum(r[4]=='-' for r in items)==8
@@ -117,6 +129,32 @@ jobs:
           git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
           git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
+          cat evidence/coverage.txt >> evidence/resume.txt
+      - name: Reconcile prior high-priority cases against current references
+        run: |
+          python3 - <<'PY'
+          import csv, pathlib
+          def read(name):
+              return list(csv.reader(pathlib.Path(name).read_text(encoding='utf-8-sig').splitlines()[1:],delimiter='\t',quoting=csv.QUOTE_NONE))
+          before=read('evidence/history.tsv')
+          now={row[0]:row[1:] for row in read('evidence/candidate-registry.tsv')}
+          high=[]
+          repos=[]
+          for key,level,title,oldpath,oldneedle,_,_ in before:
+              rank,_,path,needle=now[key]
+              assert level==rank
+              lines=pathlib.Path(path).read_text(encoding='utf-8-sig').splitlines()
+              hits=[] if needle=='-' else [i for i,s in enumerate(lines,1) if needle in s]
+              if level=='P0':
+                  assert hits,key
+                  high.append(f'{key} {path} {hits[0]} {title}')
+              repos.append([key,level,title,oldpath,oldneedle,path,needle,','.join(map(str,hits))])
+          assert len(high)==43
+          for i in range(0,len(high),5):
+              print('::notice title=Case::'+' | '.join(high[i:i+5]))
+          with open('evidence/history-current.tsv','w',encoding='utf8') as f:
+              csv.writer(f,delimiter='\t',lineterminator='\n').writerows([['编号','级别','条目','原文件','原锚点','候选文件','候选锚点','候选定位'],*repos])
+          PY
       - uses: actions/setup-node@v4
         with:
           node-version: 22
