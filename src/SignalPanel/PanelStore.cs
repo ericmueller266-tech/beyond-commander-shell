@@ -366,12 +366,22 @@ internal sealed class PanelStore
         return list.All(item => item is JsonObject && HasText(item["name"]) && (!accounts || HasText(item["dataDir"])));
     }
 
-    // 运行记录按账号名索引，进程按资料目录识别。两者都要唯一，导入资料也不能被迁移清理波及。
-    internal static void CheckAccountOwnership(JsonArray rows, string root, string dataRoot)
+    // 同一份旧账号表可能混用数字和字符串，检查身份时须按启动器实际使用的数字比较。
+    internal static int PsInt(JsonNode n)
+    {
+        string s = Str(n).Trim();
+        if (int.TryParse(s, out int i)) return i;
+        return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? (int)Math.Round(d, MidpointRounding.ToEven) : 0;
+    }
+
+    // cdpPort 是资料分区编号，webPort 是访问入口。两者分别唯一，不把未分配的 0 当成共享身份。
+    internal static void CheckAccountOwnership(JsonArray rows, string root, string dataRoot, bool deleting = false)
     {
         if (rows == null || !ValidRows(rows, true)) throw new PanelStoreException("账号列表格式无效，原文件已保留。");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var storageIds = new HashSet<int>();
+        var webPorts = new HashSet<int>();
         foreach (var row in rows)
         {
             string dir;
@@ -382,6 +392,10 @@ internal sealed class PanelStore
             }
             if (!names.Add(Str(row["name"])) || !dirs.Add(dir))
                 throw new PanelStoreException("账号名称或资料目录重复，已暂停使用。请检查账号配置。");
+            int id = PsInt(row["cdpPort"]), port = PsInt(row["webPort"]);
+            if ((id > 0 && !storageIds.Add(id)) || (port > 0 && !webPorts.Add(port)))
+                throw new PanelStoreException(deleting ? "账号目录或端口与其他账号共用，已拒绝删除" :
+                    "账号资料编号或网页端口重复，已暂停使用。请核对账号配置。", userFacing: true);
             if (row["imported"] is JsonValue value && value.TryGetValue(out bool imported) && imported &&
                 (PanelPaths.Inside(dataRoot, dir) || PanelPaths.Inside(dir, dataRoot) ||
                  PanelPaths.Inside(root, dir) || PanelPaths.Inside(dir, root)))

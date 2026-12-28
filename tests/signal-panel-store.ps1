@@ -7,7 +7,7 @@ $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($panel, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ('SignalPanel.ps1 has syntax errors: ' + (($parseErrors | ForEach-Object { $_.Message }) -join '; ')) }
 $names = 'Write-Log', 'Read-JsonList', 'Read-LastGoodAccounts', 'Restore-Accounts', 'Write-AtomicText', 'Write-JsonList', 'Acquire-AccountsLock', 'Save-Accounts', 'Get-Accounts', 'Get-Runtime'
-if ($PreparedPanel) { $names += 'Test-SignalProfileDir', 'Test-SignalBridgeData', 'New-Account', 'As-Int' }
+if ($PreparedPanel) { $names += 'Test-SignalProfileDir', 'Test-SignalBridgeData', 'New-Account', 'As-Int', 'Assert-AccountPorts' }
 $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $n.Name }, $true))
 foreach ($name in $names) { if (-not ($defs | Where-Object { $_.Name -eq $name })) { throw "SignalPanel.ps1 no longer defines $name" } }
 foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }

@@ -162,7 +162,7 @@ internal static class AccountDataDelete
         string config = Path.Combine(root, "accounts.json"), work = Path.Combine(root, "signalwebapp-main");
         Ancestors(config); Ancestors(dataRoot);
         if (PanelPaths.ReadJson(config) is not JsonArray accounts) throw new PanelStoreException("账号配置无效");
-        PanelStore.CheckAccountOwnership(accounts, root, dataRoot);
+        PanelStore.CheckAccountOwnership(accounts, root, dataRoot, deleting: true);
         var rows = accounts.Where(a => a is JsonObject o && o["name"] is JsonValue v && v.TryGetValue(out string s) && s == name).ToList();
         if (rows.Count != 1) throw new PanelStoreException("账号不存在或重复");
         var a = (JsonObject)rows[0];

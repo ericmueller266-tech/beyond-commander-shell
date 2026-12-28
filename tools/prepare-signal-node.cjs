@@ -342,6 +342,26 @@ if (!s.includes('BT_ACCOUNT_RECOVERY_V2')) {
             if (!($row.name -is [string]) -or !$row.name.Trim() -or !($row.dataDir -is [string]) -or !$row.dataDir.Trim()) { throw '账号列表格式无效，原文件已保留。' }
         }`);
 }
+// 同一个编号会打开同一份跟进和备注。结构完整的冲突主表不能被较旧的副本自动替换。
+if (!s.includes('function Assert-AccountPorts(')) {
+  const save = '    function Save-Accounts($items) {';
+  once(save, `    function Assert-AccountPorts($accounts) {
+        $entries = @($accounts)
+        if ($entries.Count -eq 1 -and $entries[0] -is [array]) { $entries = @($entries[0]) }
+        foreach ($field in 'cdpPort','webPort') {
+            $used = [Collections.Generic.HashSet[int]]::new()
+            foreach ($entry in $entries) {
+                $number = [int]$entry.$field
+                if ($number -gt 0 -and !$used.Add($number)) { throw '账号资料编号或网页端口重复，已暂停使用。请核对账号配置。' }
+            }
+        }
+    }
+` + save + '\n        Assert-AccountPorts $items');
+  const fail = "        if ($why) {\n            $leaf = Split-Path -Leaf $path";
+  once(fail, '        if (!$why -and $path -eq $ConfigPath) { Assert-AccountPorts $data }\n' + fail);
+  const read = '            $list = @($raw | ConvertFrom-Json)';
+  once(read, read + '\n            Assert-AccountPorts $list');
+}
 if(!s.includes('BT_DESKTOP_REFRESH_V2')){
   once('        Save-Accounts $items\n        return "Account$n"', '        Save-Accounts $items\n        $script:desktopView = $null # BT_DESKTOP_REFRESH_V2\n        return "Account$n"');
   s=s.replaceAll('$view = Get-DesktopView\n', '$view = Get-DesktopView | Select-Object signal,accounts\n');

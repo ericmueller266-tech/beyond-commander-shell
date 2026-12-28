@@ -37,13 +37,7 @@ internal sealed class AccountRunner
     }
 
     static string S(JsonNode n) => PanelStore.Str(n);
-    static int I(JsonNode n)
-    {
-        string s = S(n).Trim();
-        if (int.TryParse(s, out int i)) return i;
-        if (double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d)) return (int)Math.Round(d, MidpointRounding.ToEven);
-        return 0;
-    }
+    static int I(JsonNode n) => PanelStore.PsInt(n);
     static bool Truthy(JsonNode n) => n is JsonValue v && ((v.TryGetValue(out bool b) && b) || (v.TryGetValue(out double d) && d != 0) || (v.TryGetValue(out string s) && s != ""));
 
     public JsonObject FindAccount(string name) =>

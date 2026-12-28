@@ -51,12 +51,7 @@ internal sealed partial class PanelApp
         return true;
     }
 
-    static int PsInt(JsonNode n)
-    {
-        string s = S(n).Trim();
-        if (int.TryParse(s, out int i)) return i;
-        return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? (int)Math.Round(d, MidpointRounding.ToEven) : 0;
-    }
+    static int PsInt(JsonNode n) => PanelStore.PsInt(n);
 
     public static string AccountNumber(JsonObject account)
     {
