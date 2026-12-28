@@ -60,7 +60,7 @@
 746-59	P2	手动复查优先	tests/launch/Program.cs	manual recheck lost to the previous inspection
 746-60	P1	损坏数据隔离	tests/signal-panel-store/StabilityTests.cs	Reject("invalid mutation"
 746-61	P2	低采样率录音	tests/launch/Program.cs	wav.Length != 32044
-746-62	P3	扩展枚举	src/Modules/ExtensionManifests.cs	-
+746-62	P3	扩展枚举	tests/launch/StorageSnapshots.cs	extension enumeration, disabled state, localized name and folder fallback
 746-63	P2	深色菜单	tests/e2e/signal-entry.cjs	Signal menu contrast
 746-64	P2	重复挂载样式	tests/patch-inject.cjs	collected styles are removed from later scans
 746-65	P3	废弃工作台入口	tests/e2e/host-loading.cjs	-

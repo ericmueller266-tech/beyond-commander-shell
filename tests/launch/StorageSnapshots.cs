@@ -56,6 +56,31 @@ internal static partial class Core
         finally { Directory.Delete(root, true); }
     }
 
+    static void CheckExtensionListing(string root)
+    {
+        // 只用临时清单，不加载扩展，也不读取本机浏览器配置。
+        string profile = Path.Combine(root, "fixture-profile");
+        string id = new string('a', 32), component = new string('b', 32);
+        string dir = Path.Combine(profile, "Extensions", id, "1.0");
+        DurableFile.WriteText(Path.Combine(dir, "manifest.json"),
+            """{"name":"__MSG_title__","action":{"default_popup":"/open.html"}}""");
+        DurableFile.WriteText(Path.Combine(dir, "_locales", "zh_CN", "messages.json"),
+            """{"TITLE":{"message":"示例"}}""");
+        var scanned = ExtensionManifests.Read(profile).Single();
+        if (scanned.id != id || scanned.name != "示例" || scanned.popup != "open.html" || scanned.off)
+            throw new Exception("Extension folder fallback lost the action or localized name");
+        var settings = new JsonObject {
+            [id] = new JsonObject { ["path"] = "missing", ["disable_reasons"] = new JsonArray(1) },
+            [component] = new JsonObject { ["location"] = 5, ["manifest"] = JsonNode.Parse("""{"name":"component","action":{}}""") }
+        };
+        DurableFile.WriteText(Path.Combine(profile, "Secure Preferences"),
+            new JsonObject { ["extensions"] = new JsonObject { ["settings"] = settings } }.ToJsonString());
+        var declared = ExtensionManifests.Read(profile).Single();
+        if (declared.id != id || !declared.off || declared.name != scanned.name || declared.popup != scanned.popup)
+            throw new Exception("Extension state or missing-path fallback changed");
+        Console.WriteLine("PASS extension enumeration, disabled state, localized name and folder fallback");
+    }
+
     static void CheckStorageSnapshots()
     {
         CheckCrmWindowBases();
@@ -66,6 +91,7 @@ internal static partial class Core
         try
         {
             Js.UiSched = TaskScheduler.Default;
+            CheckExtensionListing(root);
             const string name = "2026-03-04";
             var backup = Path.Combine(root, "backups", "daily", name);
             var patch = Path.Combine(backup, "patch-data", Path.GetFileName(file));
