@@ -49,36 +49,6 @@ internal static partial class Core
         Js.Fire(Js.Catch(patchEval(page, expression, 2500)));
     }
 
-    // 只在同一组从属窗口内查找，遇到工作台就停止，避免在轮询中遍历整个桌面。
-    static bool IsAboveInWorkspace(nint upper, nint lower)
-    {
-        for (int i = 0; i < 32 && upper != 0 && upper != hostHwnd; i++)
-        {
-            upper = W.GetWindow(upper, W.GW_HWNDNEXT);
-            if (upper == lower) return true;
-        }
-        return false;
-    }
-
-    // 停靠浏览器与桌宠、小窗都是工作台的同级从属窗口。页面放在两个工具下方。
-    static nint WorkspaceAnchor()
-    {
-        nint pet = desktopPet?.WorkspaceAnchor(hostHwnd) ?? 0;
-        if (googleWindow is not { Visible:true, IsHandleCreated:true } window ||
-            W.GetWindow(window.Handle, GW_OWNER) != hostHwnd || !W.IsWindowVisible(window.Handle)) return pet;
-        return pet != 0 && IsAboveInWorkspace(window.Handle, pet) ? pet : window.Handle;
-    }
-
-    // 原生停靠页被点击后 Windows 会把它提升到同级工具窗上面。仅修复这个顺序，
-    // 不激活小窗，不越过当前前台的其他应用。
-    static void KeepGoogleAbove(Tab tab)
-    {
-        if (googleWindow is not { Visible:true, IsHandleCreated:true } window ||
-            (tab.mode != "dock" && !tab.lifted) || !tab.OwnsWindow || hostGesture ||
-            W.GetForegroundWindow() != tab.hwnd || W.GetWindow(tab.hwnd, GW_OWNER) != hostHwnd) return;
-        if (!IsAboveInWorkspace(tab.hwnd, window.Handle)) return;
-        nint anchor = WorkspaceAnchor();
-        if (anchor != 0 && W.GetForegroundWindow() == tab.hwnd)
-            W.SetWindowPos(tab.hwnd, anchor, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOOWNERZORDER | W.SWP.NOACTIVATE | W.SWP.ASYNC);
-    }
+    // 浏览器只能参照普通窗口排序，不能跟随置顶的翻译框进入置顶层。
+    static nint WorkspaceAnchor() => desktopPet?.WorkspaceAnchor(hostHwnd) ?? 0;
 }

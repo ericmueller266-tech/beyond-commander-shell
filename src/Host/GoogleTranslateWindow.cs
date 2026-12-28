@@ -33,6 +33,8 @@ internal sealed class GoogleTranslateWindow : Form
         DoubleBuffered = ResizeRedraw = true;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = MaximizeBox = MinimizeBox = false;
+        // 停靠页激活时会立即升到普通从属窗口上方，等轮询纠正会短暂遮住翻译框。
+        TopMost = true;
         workspace = Owner = owner;
         var work = Screen.FromControl(owner).WorkingArea;
         int ScalePx(int n) => (int)Math.Round(n * owner.DeviceDpi / 96.0);
