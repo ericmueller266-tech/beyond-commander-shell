@@ -1324,6 +1324,11 @@ internal static partial class Core
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
         if(args is ["--window-ready"]){CheckWindowReady().GetAwaiter().GetResult();return 0;}
         if(args is ["--config-recovery"]){CheckConfigRecovery();return 0;}
+        if(args is ["--client-fixture", var clientToken])
+        {
+            using var done = EventWaitHandle.OpenExisting(clientToken);
+            return done.WaitOne(15000) ? 0 : 1;
+        }
         if(args is ["--exit-fixture"])return 0;
         if(args is ["--browser-profiles"]){CheckBrowserProfiles().GetAwaiter().GetResult();return 0;}
         if(args is ["--workspace-files"]){CheckStorage();return 0;}

@@ -92,6 +92,36 @@ internal static partial class Core
             throw new Exception("Early child exit went to the wrong owner");
     }
 
+    static void CheckClientOwnership()
+    {
+        string name = "BeyondClient-" + Guid.NewGuid().ToString("N");
+        using var done = new EventWaitHandle(false, EventResetMode.ManualReset, name);
+        var exe = Environment.ProcessPath;
+        string[] args = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+            ? [typeof(Core).Assembly.Location, "--client-fixture", name] : ["--client-fixture", name];
+        using var own = HiddenLaunch.Start(exe, args) ?? throw new Exception("Cannot start owned client fixture");
+        using var other = HiddenLaunch.Start(exe, args) ?? throw new Exception("Cannot start second client fixture");
+        var previous = (adsServiceChild, adsGuiChild);
+        try
+        {
+            adsServiceChild = null;
+            adsGuiChild = own;
+            StopAdsClient(other);
+            if (!HiddenLaunch.Live(other) || !HiddenLaunch.Live(own)) throw new Exception("Client ownership mismatch");
+            StopAdsClient(own);
+            if (!own.WaitForExit(5000) || HiddenLaunch.Live(own)) throw new Exception("Owned client remained active");
+            StopAdsClient(own);
+            if (!HiddenLaunch.Live(other)) throw new Exception("Reopened client terminated");
+        }
+        finally
+        {
+            (adsServiceChild, adsGuiChild) = previous;
+            done.Set();
+        }
+        if (!other.WaitForExit(5000) || other.ExitCode != 0) throw new Exception("Unrelated client did not exit normally");
+        Console.WriteLine("PASS 只结束本次启动的客户端，不接管同名进程");
+    }
+
     static async Task CheckStartingSelection()
     {
         var prior = (config, activeId, activeSlot, selectionEpoch, hostLayoutEpoch, awaitingHostRect,
@@ -333,6 +363,7 @@ internal static partial class Core
         await CheckIndependentNavigation();
         await CheckStartingSelection();
         await CheckEarlyProcessExit();
+        CheckClientOwnership();
         CheckProfileIdentity();
         CheckMenuRequests();
         CheckBrowserMemory();

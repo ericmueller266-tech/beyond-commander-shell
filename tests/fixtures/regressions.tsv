@@ -232,3 +232,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-D3	P1	异步导出按点击时确认的范围和密码生成资料包，避免额外带出客户资料	tests/e2e/crm-import.cjs	导出等待快照期间改选范围或修改密码不影响已确认的资料包
 769-L2	P2	录音末包越过十分钟时保留限额内的音频并通过转写长度检查	tests/launch/Program.cs	final audio packet fits transcription limit
 769-Q3	P2	仅一个线程池工作线程时仍能验证文件锁争用和释放重试	tests/launch/FinalHardening.cs	lease did not retry
+769-H2	P1	退出时不接管用户重新打开的同名客户端	tests/launch/BrowserProfiles.cs	只结束本次启动的客户端，不接管同名进程
