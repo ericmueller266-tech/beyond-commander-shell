@@ -721,14 +721,24 @@ async function checkSignalWebSend(browser,origin){
     await waitForResponses(2);
     assert(await focused(input),'Send click should return focus');
     assert.deepEqual(requests.at(-1),['a','a','Next']);
+    const begin=async()=>{
+      await trigger.click();
+      await Promise.all([waitForPulse(true),page.locator('#bt-reply-clock').getByText('开始',{exact:true}).click()]);
+      assert.equal(await trigger.getAttribute('aria-pressed'),'true');
+    };
+    await begin();
     pending=Promise.withResolvers();
     await input.fill('Still here');
     await Promise.all([page.waitForRequest(origin+'/api/conversations/a/send'),send.click()]);
+    await Promise.all([waitForPulse(false),page.locator('#bt-reply-clock').getByText('关闭',{exact:true}).click()]);
+    await begin();
     const search=page.locator('#search');
     await search.click();
     pending.resolve({ok:true,conversationId:'a'});
     await waitForResponses(3);
     assert(await focused(search),'late send completion must leave deliberate search focus alone');
+    assert.equal(await trigger.getAttribute('aria-pressed'),'true','late confirmation stopped the next timer');
+    assert.equal(requests.length,3,'a timer restart cannot replay the message');
     assert.deepEqual(requests.at(-1),['a','a','Still here']);
     console.log('PASS Signal button focus recovery and deliberate focus change during send');
     pending=Promise.withResolvers();
@@ -743,6 +753,8 @@ async function checkSignalWebSend(browser,origin){
     assert.equal(await input.inputValue(),'For B');
     assert.equal(await recover.count(),0);
     await open('a');
+    await page.waitForFunction(()=>document.querySelector('#replyClockBtn').ariaPressed==='true');
+    await Promise.all([waitForPulse(false),page.locator('#bt-reply-clock').getByText('关闭',{exact:true}).click()]);
     await recover.click();
     assert.equal(await input.inputValue(),'Second draft');
     await input.fill('');
