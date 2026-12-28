@@ -7,6 +7,8 @@ import re
 import subprocess
 import zipfile
 import io
+import time
+import csv
 
 repo = os.environ['GITHUB_REPOSITORY']
 head = os.environ['GITHUB_SHA']
@@ -21,9 +23,15 @@ for line in (audit/'SHA256SUMS').read_text().splitlines():
     body = (audit/filename).read_bytes()
     assert hashlib.sha256(body).hexdigest() == digest
     (out/filename).write_bytes(body)
-for file in ('installer.txt', 'crm.txt'):
+for file in ('installer.txt', 'crm.txt', 'startup.txt', 'clock-results.txt'):
     src, = Path('inputs').glob('*/'+file)
     (out/file).write_bytes(src.read_bytes())
+assert (out/'crm.txt').read_text().splitlines()==['baseline kept=0 exit=79','candidate kept=1 exit=0']
+assert len((out/'installer.txt').read_text().splitlines())==2
+startup=(out/'startup.txt').read_text().splitlines()
+assert sorted(startup)==sorted([f'startup form {mode} {state} 0' for mode in ('host','extension') for state in ('visible','hidden')]
+                                +[f'startup retry {mode} submitted once' for mode in ('host','extension')])
+assert '# fail 0' in (out/'clock-results.txt').read_text().splitlines()
 levels = {}
 trends = []
 for stage in ('nightly','weekly','ab','ba'):
@@ -47,6 +55,7 @@ for stage in ('nightly','weekly','ab','ba'):
                 row = json.loads(line[5:])
                 size = row['pages']
                 row['startupMs'] = starts[size]
+                assert size not in rows
                 rows[size] = row
             if line.startswith('SAMPLES '):
                 detail.append(json.loads(line[8:]))
@@ -55,6 +64,9 @@ for stage in ('nightly','weekly','ab','ba'):
                 trends.append(dict(stage=stage,round=int(idx),**json.loads(sample)))
         if stage != 'nightly':
             assert list(rows) == [1,5,10,20,25,30,50] == [s['pages'] for s in detail]
+            for sample in detail:
+                frame_count=sum(map(len,sample['scrollFrame']))
+                assert rows[sample['pages']]['latency'].get('scrollFrame',{}).get('n',0)==frame_count
         (out/f'{stage}-{name}.json').write_text(json.dumps(dict(meta=meta,metrics=rows,raw=detail),indent=2))
 (out/'resources.json').write_text(json.dumps(trends,indent=2))
 table=['顺序\t页数\t指标\t779\t候选\t候选减779']
@@ -70,8 +82,10 @@ for stage in ('ab','ba'):
                 a,b=[v['latency'].get(key,{}).get(k) for v in (before,after)]
                 delta=round(b-a,2) if None not in (a,b) else 'NA'
                 table.append(f'{stage}\t{n}\t{key}.{k}\t{a}\t{b}\t{delta}')
-        print('::notice title=Comparison::',stage,n,'pages',*[f'{k}={before.get(k)}/{after.get(k)}' for k in
-              ('actionsMs','fillP95Ms','sendP95Ms','longTasks','heapMiB','retainedMiB','rssMiB')])
+for n in levels['ab']['779']:
+    pairs=[levels[stage][name][n] for stage in ('ab','ba') for name in ('779','candidate')]
+    print('::notice title=Comparison::',n,'pages',*[k+'='+'/'.join(str(r.get(k)) for r in pairs) for k in
+          ('startupMs','readyMs','actionsMs','fillP95Ms','sendP95Ms','longTasks','heapMiB','retainedMiB','rssMiB')])
 (out/'performance.tsv').write_text('\n'.join(table)+'\n')
 
 def api(route):
@@ -80,6 +94,13 @@ def api(route):
 runs = json.loads(api('workflows/build.yml/runs?head_sha='+head+'&event=push'))['workflow_runs']
 current, = [r for r in runs if r['head_branch']=='codex/full-audit-779' and r['head_sha']==head]
 rid=str(current['id'])
+# The Windows packaging job can still be queued behind an earlier independent run.
+for _ in range(30):
+    if current['status']=='completed':
+        break
+    time.sleep(90)
+    current=json.loads(api('runs/'+rid))
+    assert current['head_sha']==head
 jobs=json.loads(api('runs/'+rid+'/jobs?per_page=100'))['jobs']
 status={j['name']:j['conclusion'] for j in jobs}
 steps=['任务\t结论\t链接\t步骤\t执行结果']
@@ -98,7 +119,9 @@ if current['status']=='completed':
         for line in z.read(member).decode('utf-8','replace').splitlines():
             files.update(re.findall(r'\+ node (tests/[a-zA-Z0-9_./-]+\.cjs)',line))
             for anchor in ('PASS isolated damaged CRM window baselines','PASS extension enumeration, disabled state',
-                           'PASS accepted paste times out','PASS native browser download','PASS live composer candidates'):
+                           'PASS accepted paste times out','PASS native browser download','PASS live composer candidates',
+                           'PASS composer font fallback timeout','startup retry extension submitted once',
+                           'PASS prepared voice receipts','startup retry host submitted once'):
                 if anchor in line and '::notice' not in line and 'anchor' not in line:
                     marks.add(anchor)
     (out/'invocations.txt').write_text('\n'.join(sorted(files|marks))+'\n')
@@ -109,3 +132,42 @@ with (out/'resume.txt').open('a') as f:
     f.write('AB 为正式版先测，BA 为候选先测。毫秒和 MiB，RSS 为进程求和，含共享页重复。NA 表示无样本。\n')
     f.write('核对各步骤和未读区间。静态引用和命令调用不能证明每个分支均走到。禁止据此直接合并。\n')
     f.write(json.dumps(status)+'\n')
+
+records=['工作流\t运行链接\t提交\t尝试\t开始(UTC)\t状态\t结论']
+for page in range(1,6):
+    prior=json.loads(api('runs?branch=codex%2Ffull-audit-779&event=push&per_page=100&page='+str(page)))['workflow_runs']
+    for item in prior:
+        assert item['head_branch']=='codex/full-audit-779'
+        records.append('\t'.join([item['name'],item['html_url'],item['head_sha'],str(item['run_attempt']),
+                                  item['created_at'],item['status'],item['conclusion'] or 'pending']))
+    if len(prior)<100: break
+(out/'attempts.tsv').write_text('\n'.join(records)+'\n')
+refs=['产物\t保留至 UTC\t链接\tGitHub 摘要']
+ranges={}
+for run_id in [rid,run]:
+    for art in json.loads(api('runs/'+run_id+'/artifacts?per_page=100'))['artifacts']:
+        link=f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{art['id']}"
+        refs.append('\t'.join([art['name'],art['expires_at'],link,art.get('digest') or '']))
+        if run_id!=rid or not re.fullmatch('ranges-(workspace|translation|whatsapp|regression|sites)',art['name']): continue
+        body=api(f"artifacts/{art['id']}/zip")
+        if art.get('digest'): assert 'sha256:'+hashlib.sha256(body).hexdigest()==art['digest']
+        with zipfile.ZipFile(io.BytesIO(body)) as pack:
+            tsv=pack.read(art['name']+'.tsv')
+        (out/(art['name']+'.tsv')).write_bytes(tsv)
+        for line in tsv.decode().splitlines():
+            if not line: continue
+            key,level,path,suite,count=line.split('\t')
+            ranges.setdefault(key,[]).append((suite,int(count),status.get('e2e ('+suite+')')))
+(out/'artifacts.tsv').write_text('\n'.join(refs)+'\n')
+with (out/'history-current.tsv').open() as f:
+    rows=list(csv.reader(f,delimiter='\t'))
+with (out/'history-execution.tsv').open('w') as f:
+    writer=csv.writer(f,delimiter='\t',lineterminator='\n')
+    writer.writerow([*rows[0],'V8测试区间与套件','提交定位','复审限制'])
+    for row in rows[1:]:
+        key=row[0]
+        proof=' | '.join(f'{s} max={n} job={r}' for s,n,r in ranges.get(key,[])) or '缺少唯一执行区间'
+        link=f"https://github.com/{repo}/blob/{head}/{row[5]}"
+        if row[7]: link+='#L'+row[7].split(',')[0]
+        writer.writerow([*row,proof,link,'区间可含多条语句，未观察到不等于未执行，须结合断言核对'])
+print('::notice title=Trace::',len(rows)-1,'registry rows',len(ranges),'unique anchors observed incl. added cases')
