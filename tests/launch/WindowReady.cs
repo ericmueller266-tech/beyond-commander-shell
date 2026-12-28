@@ -121,6 +121,7 @@ internal static partial class Core
                 tab.pipe = background;
                 activeId = null;
                 void Hide() { if (direct) showTab(tab, false); else imeLiftTick(); }
+                void State(string stage) => Console.WriteLine($"window state {stage} visible={Convert.ToInt32(W.IsWindowVisible(tab.hwnd))} owner={Convert.ToInt32(W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd)} foreground={Convert.ToInt32(W.GetForegroundWindow()==foreground)} own={Convert.ToInt32(tab.OwnsWindow)}");
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 Hide();
                 elapsed.Stop();
@@ -135,12 +136,16 @@ internal static partial class Core
                 resume.Set();
                 resumed.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 Hide();
-                if (!SpinWait.SpinUntil(() => !W.IsWindowVisible(tab.hwnd), 1000) || !tab.OwnsWindow ||
+                bool hidden = SpinWait.SpinUntil(() => !W.IsWindowVisible(tab.hwnd), 1000);
+                State("hidden");
+                if (!hidden || !tab.OwnsWindow ||
                     W.GetWindow(tab.hwnd, GW_OWNER) != hostHwnd || W.GetForegroundWindow() != foreground)
                     throw new Exception("Background browser lost ownership or remained visible after recovery");
                 activeId = tab.id;
                 showTab(tab, true);
-                if (!SpinWait.SpinUntil(Floating, 1000) || W.GetForegroundWindow() != foreground)
+                bool shown = SpinWait.SpinUntil(Floating, 1000);
+                State("reopen");
+                if (!shown || W.GetForegroundWindow() != foreground)
                     throw new Exception("Reopening the recovered browser failed or stole foreground");
                 return;
             }

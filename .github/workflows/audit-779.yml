@@ -401,7 +401,12 @@ jobs:
               [STAThread]
               public static int Main(string[] args) {
                   try { Core.WindowAudit(bool.Parse(args[0]),bool.Parse(args[1])); return 0; }
-                  catch (Exception e) { Console.WriteLine("window failure "+e.GetType().Name); return 1; }
+                  catch (Exception e) {
+                      var trace = new System.Diagnostics.StackTrace(e,true);
+                      var frame = trace.GetFrames().FirstOrDefault(f => f.GetFileName()?.EndsWith("WindowReady.cs") == true);
+                      Console.WriteLine($"window failure {e.GetType().Name} line {frame?.GetFileLineNumber() ?? 0}");
+                      return 1;
+                  }
               }
           }
           '@ | Set-Content -Encoding utf8NoBOM tests/launch/AuditEntry.cs
@@ -410,7 +415,7 @@ jobs:
           $bad=0
           foreach ($mode in 'False False','True False','False True','True True') {
             $proc=Start-Process dotnet -ArgumentList "proof/LaunchSmoke.dll $mode" -PassThru -WindowStyle Hidden -Wait -RedirectStandardOutput "$mode.txt"
-            Get-Content "$mode.txt" | Where-Object {$_ -match '^(background tick download=(True|False) direct=(True|False) elapsed=\d+ watchdog=(True|False) foreground=(True|False)|window failure \w+|PASS responsive workspace through paused browser download=(True|False) direct=(True|False))$'} | ForEach-Object {
+            Get-Content "$mode.txt" | Where-Object {$_ -match '^(background tick download=(True|False) direct=(True|False) elapsed=\d+ watchdog=(True|False) foreground=(True|False)|window failure \w+ line \d+|PASS responsive workspace through paused browser download=(True|False) direct=(True|False)|window state [a-z0-9= ]+)$'} | ForEach-Object {
               Write-Host "::notice title=Background window::$_"
               Add-Content window.txt $_
             }
