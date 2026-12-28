@@ -109,9 +109,12 @@ internal sealed class LoopbackRecorder : IDisposable
         short x = (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue);
         lock (gate)
         {
+            // 设备按整包交付，转写按输出样本数限时。末包只保留上限以内的样本。
+            const int limit = OutRate * MaxSeconds;
+            if (samples.Count >= limit) return;
             samples.Add(x);
             phase -= rate;
-            if (phase >= rate) { samples.Add(x); phase -= rate; }
+            if (phase >= rate && samples.Count < limit) { samples.Add(x); phase -= rate; }
         }
     }
 
@@ -203,6 +206,7 @@ internal sealed class LoopbackRecorder : IDisposable
                             }
                             float a = Math.Abs(s); if (a > peak) peak = a;
                             Push(s, rate);
+                            if (samples.Count >= OutRate * MaxSeconds) break;
                         }
                     }
                     finally { capture.ReleaseBuffer(frames); }

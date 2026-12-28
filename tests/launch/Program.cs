@@ -1260,6 +1260,18 @@ internal static partial class Core
                 throw new Exception("unexpected WAV duration or signal at " + rate);
         }
         Console.WriteLine("PASS 8 to 768 kHz synthetic input preserves WAV duration and signal");
+        using (var capture = new LoopbackRecorder())
+        {
+            // 自动停止按整包判断，最后一包可能横跨转写服务的时长上限。
+            const int rate = 8000;
+            for (int i = 0; i < rate * LoopbackRecorder.MaxSeconds + 80; i++) capture.Push(0.5f, rate);
+            var wav = capture.Wav();
+            SignalBridge.BridgeSpeech.CheckWave(wav);
+            if (capture.Seconds != LoopbackRecorder.MaxSeconds || wav.Length != 44 + 600 * 32000 ||
+                BitConverter.ToInt32(wav, 40) != wav.Length - 44 || BitConverter.ToInt16(wav, wav.Length - 2) != 16384)
+                throw new Exception("unexpected WAV at the recording limit");
+            Console.WriteLine("PASS final audio packet fits transcription limit");
+        }
         listenRec = new LoopbackRecorder();
         listenState = "recording";
         listenFinish("stopped");
