@@ -160,6 +160,16 @@ static partial class BridgeDiffTests
             Add(Op("contact.write", ("dir", C), ("id", "aci:zone-line-end"), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = tz }, ["records"] = new JsonArray() })));
             Add(Op("contact.read", ("dir", C), ("id", "aci:zone-line-end")));
         }
+        // 固定样本独立于生成表，才能发现本机 ICU 不枚举的合法名称。
+        foreach (string tz in new[] { "Europe/Kyiv", "Pacific/Kanton", "Asia/Kashgar", "europe/kyiv", "Europe/Kiev", "Pacific/Enderbury" })
+        {
+            string id = "aci:alias-" + tz.Replace('/', '-');
+            foreach (string value in new[] { tz + "/Invalid", tz })
+            {
+                Add(Op("contact.write", ("dir", C), ("id", id), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = value }, ["records"] = new JsonArray() })));
+                Add(Op("contact.read", ("dir", C), ("id", id)));
+            }
+        }
         foreach (string tz in new[] { "asia/tokyo", "+05:30", "Mars/Olympus", "PRC", "Etc/GMT+13" })
             Add(Op("contact.write", ("dir", C), ("id", "aci:tz"), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = tz }, ["records"] = new JsonArray() })));
         foreach (string recs in new[] { """[{"id":"a","content":"x","time":1},{"id":"a","content":"y","time":2}]""", "[{\"id\":\"" + new string('i', 101) + "\",\"content\":\"x\",\"time\":1}]",
@@ -395,6 +405,19 @@ static partial class BridgeDiffTests
         for (int i = 0; i < ops.Count; i++)
         {
             JsCompat.IsString(ops[i]["id"], out string id);
+            if (id?.StartsWith("aci:alias-", StringComparison.Ordinal) == true && (string)ops[i]["op"] == "contact.write")
+            {
+                string zone = (string)ops[i]["input"]["fields"]["timezone"];
+                bool valid = !zone.EndsWith("/Invalid", StringComparison.Ordinal);
+                foreach (var rows in new[] { nodeResults, csResults })
+                {
+                    var saved = rows[i + 1]["value"];
+                    Check((bool)rows[i]["ok"] == valid && (bool)rows[i + 1]["ok"] &&
+                        JsCompat.IsNumber(saved?["revision"], out double revision) && revision == (valid ? 1 : 0) &&
+                        ((string)saved?["fields"]?["timezone"] ?? "") == (valid ? zone : ""),
+                        "bridge diff: zone alias persistence " + zone + (rows == nodeResults ? " Node" : " native"));
+                }
+            }
             if (id is "broken" or "aci:extra" || (string)ops[i]["legacy"] is "broken" or "aci:extra")
                 Check(!(bool)nodeResults[i]["ok"] && !(bool)csResults[i]["ok"], "bridge diff: reject corrupted contact " + (string)ops[i]["op"]);
             if (id == "keep" && (string)ops[i]["op"] == "contact.read")

@@ -488,7 +488,7 @@ jobs:
           return BridgeDiffTests.RunStorage(args[0], args[1]);
           static partial class BridgeDiffTests {
               internal static int RunStorage(string src, string root) {
-                  StoreDiff(src, Path.GetFullPath("tests/bridge-diff/store-driver.mjs"), "node", root);
+                  StoreDiff(src, Path.GetFullPath("tests/bridge-diff/store-driver.mjs"), Path.GetFullPath("payload/Signal-web/bundled/node/node.exe"), root);
                   return fails;
               }
           }
