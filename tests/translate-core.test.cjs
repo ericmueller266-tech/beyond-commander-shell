@@ -6,6 +6,35 @@ const fs = require("node:fs");
 const path = require("node:path");
 const core = require(path.join(__dirname, "../payload/resources/app/patch/contentscript/bt-translate-core.js"));
 
+test("repeated glossary candidates inspect bounded Unicode word boundaries", () => {
+  for (const target of ["contentscript/wbx-translate.js", "inject/bundle-isolated.js", "inject/signal-desktop.js"]) {
+    const code = fs.readFileSync(path.join(__dirname, "../payload/resources/app/patch", target), "utf8");
+    const matcher = code.match(/function prodContains\([\s\S]*?(?=function matchedTerms\()/);
+    assert.ok(matcher, target);
+    // Count inspected substrings instead of depending on wall time or machine load.
+    const sandbox = { units: 0 };
+    const contains = require("node:vm").runInNewContext(`
+      const slice = String.prototype.slice;
+      String.prototype.slice = function (...args) {
+        const result = slice.apply(this, args);
+        units += result.length;
+        return result;
+      };
+      ${matcher[0]}
+      prodContains
+    `, sandbox);
+    const input = "a".repeat(1200);
+    assert.equal(contains(input, "A"), false);
+    assert.ok(sandbox.units <= input.length * 4, target + " copied " + sandbox.units + " UTF-16 units");
+    assert.ok(contains(input + " 😀A🎯", "a"));
+    assert.ok(contains("希望早点回家", "早点"));
+    for (const neighbor of ["𠮷", "𐐀", "ü", "7", "_"]) {
+      assert.equal(contains(neighbor + "cat", "cat"), false);
+      assert.equal(contains("cat" + neighbor, "CAT"), false);
+    }
+  }
+});
+
 test("Chinese detection: whole test list (eval/testset/langid.jsonl)", () => {
   const rows = fs
     .readFileSync(path.join(__dirname, "../eval/testset/langid.jsonl"), "utf8")

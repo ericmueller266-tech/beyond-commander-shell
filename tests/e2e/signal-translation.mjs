@@ -4,6 +4,13 @@ import {pathToFileURL} from 'node:url';
 const load=file=>import(pathToFileURL(path.resolve(process.argv[2],file)));
 const {translate,looksLikeAnswer}=await load('src/translation-service.js');
 const {uiError}=await load('public/ui-errors.js');
+{
+  const {matchedTerms}=await load('public/translation-productivity.js');
+  const words={terms:[{id:'t1',source:'a',target:'A',language:'en'}]};
+  const text='a'.repeat(4000)+' 𠮷A a𐐀';
+  assert.deepEqual(matchedTerms(words,text,'en'),[]);
+  assert.deepEqual(matchedTerms(words,text+' 😀A!','en'),words.terms);
+}
 const input={provider:'openai',model:'gpt-4o-mini',key:'mock',to:'en',text:'我当然想在这里长期发展。这里有很多机会，我也想多留点时间陪家人。明年有机会的话我们可以一起去旅行。',context:['prior message marker']};
 const english='Of course I want to stay here long term. There are many opportunities here, and I want more time with my family. We could travel together next year if we get the chance.';
 const reply=t=>Response.json({choices:[{message:{content:t}}]});

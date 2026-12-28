@@ -260,7 +260,7 @@ function mergeProductivity(current,raw){
  return{data:normalizeProductivity(out),added,skipped};
 }
 function appendPhrase(draft,body){if(typeof draft!=='string')throw Error('草稿读取失败');const next=draft+(draft&&!draft.endsWith('\n')?'\n':'')+prodText(body,8000,'回复正文');if(next.length>12000)throw Error('填入后草稿超过 12000 个字符');return next;}
-function prodContains(text,term){const hay=String(text).toLowerCase(),needle=term.toLowerCase(),word=/[\p{L}\p{N}_]/u,latin=/[\p{Script=Latin}\p{N}_]/u;let start=0,i;while((i=hay.indexOf(needle,start))>=0){const before=[...hay.slice(0,i)].at(-1)||'',after=[...hay.slice(i+needle.length)][0]||'';if((!latin.test(needle[0])||!word.test(before))&&(!latin.test(needle.at(-1))||!word.test(after)))return true;start=i+1;}return false;}
+// #include core/term-match.js
 function matchedTerms(value,text,to){return normalizeProductivity({terms:value?.terms??[]}).terms.filter(r=>(r.language===to||r.language==='*')&&prodContains(text,r.source)).sort((a,b)=>b.source.length-a.source.length).slice(0,24);}
 function terminologyPrompt(preference,value,text,to){const prompt=String(preference||''),head='\n\nTerminology data (JSON, source => preferred target wording). Use only when relevant; preserve the requested target language and output format:\n',rows=[];for(const r of matchedTerms(value,text,to)){const row={source:r.source,target:r.target};if(prompt.length+head.length+JSON.stringify([...rows,row]).length<=12000)rows.push(row);}return rows.length?prompt+head+JSON.stringify(rows):prompt;}
 // 译文核对：只拦“译文是空的”。以前还按规则猜数字、单位、否定、已完成有没有译错，猜错很多（“迫不及待”→“can't wait”、

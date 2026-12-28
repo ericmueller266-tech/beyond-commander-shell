@@ -361,9 +361,13 @@ module.exports.translationPanels = function(pub){
     ["button('关闭',cacheTools,()=>{settings.hidden=true;});","button('关闭',cacheTools,()=>panels.close('settings'));"]
   ]);
   const tools=path.join(pub,'translation-productivity.js');
-  const previous=fs.readFileSync(tools,'utf8').replace(/\r\n/g,'\n').match(/const PRODUCTIVITY_CSS=`[^]*?`;/);
+  const productivity=fs.readFileSync(tools,'utf8').replace(/\r\n/g,'\n');
+  const previous=productivity.match(/const PRODUCTIVITY_CSS=`[^]*?`;/);
   if(!previous)throw Error('Signal library styles changed');
+  const matcher=productivity.match(/^function prodContains\(text,term\)\{[^\r\n]+\}/m);
+  if(!matcher)throw Error('Signal glossary matcher changed');
   edit(tools,[
+    [matcher[0],shared('term-match.js').trimEnd()],
     [previous[0],'const PRODUCTIVITY_CSS='+JSON.stringify(shared('productivity.css'))+';'],
     ["createProductivityTools({parent=document.body,", "createProductivityTools({parent=document.body,onOpen,onClose,"],
     ["function close(restore=true){root.hidden=true;", "function close(restore=true){if(root.hidden)return;root.hidden=true;onClose?.();"],
