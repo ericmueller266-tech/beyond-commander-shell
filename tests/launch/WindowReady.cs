@@ -143,7 +143,9 @@ internal static partial class Core
                     throw new Exception("Background browser lost ownership or remained visible after recovery");
                 activeId = tab.id;
                 showTab(tab, true);
-                bool shown = SpinWait.SpinUntil(Floating, 1000);
+                // 异步显示期间目标窗口会向 owner 发消息。让宿主照常派发，
+                // 停泵期间的计时及前台断言不使用这个循环。
+                bool shown = SpinWait.SpinUntil(() => { Application.DoEvents(); return Floating(); }, 1000);
                 State("reopen");
                 if (!shown || W.GetForegroundWindow() != foreground)
                     throw new Exception("Reopening the recovered browser failed or stole foreground");
