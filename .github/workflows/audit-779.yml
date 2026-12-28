@@ -67,10 +67,15 @@ jobs:
                       seen,reason='',''
                       if name in notes and n and (label=='779' or sha==git('rev-parse',os.environ['BASE']+':'+name).decode().strip()):
                           span,reason=notes[name]
-                          a,b=(1,n) if span=='all' else map(int,span.split('-'))
-                          assert 1<=a<=b<=n, (name,a,b,n)
-                          seen=f'{a}-{b}'
-                          todo=','.join(x for x in [f'1-{a-1}' if a>1 else '',f'{b+1}-{n}' if b<n else ''] if x)
+                          cursor,gaps=1,[]
+                          seen=f'1-{n}' if span=='all' else span
+                          for segment in seen.split(','):
+                              a,b=map(int,segment.split('-'))
+                              assert cursor<=a<=b<=n, (name,a,b,n)
+                              if a>cursor: gaps.append(f'{cursor}-{a-1}')
+                              cursor=b+1
+                          if cursor<=n: gaps.append(f'{cursor}-{n}')
+                          todo=','.join(gaps)
                       tsv.writerow([name,sha,len(data),n,seen,todo,reason])
               print(label,rev,len(tree))
           items = [line.split('\t') for line in git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines()[1:]]
@@ -106,8 +111,26 @@ jobs:
           git fetch --no-tags --depth=1 --filter=blob:none origin 13767995f1a9b1014e68a8ae7278143052b73b11
           test "$(git rev-parse FETCH_HEAD)" = 13767995f1a9b1014e68a8ae7278143052b73b11
           git -c core.quotePath=false ls-tree -r FETCH_HEAD > evidence/payload-tree.txt
+          git grep -nIE 'replyClock\?*\.sent|captureSend|installReplyClock|reply-clock\.cjs' "$BASE" -- frontend src installer tests tools > evidence/clock.txt
+          cut -d: -f2-3 evidence/clock.txt | while read -r point; do echo "::notice title=Clock caller::$point"; done
+          python3 - <<'PY'
+          import subprocess, re, io, zipfile
+          names=subprocess.check_output(['git','ls-tree','-r','--name-only','FETCH_HEAD']).decode().splitlines()
+          zips=[n for n in names if n.lower().endswith('signalwebapp-main.zip')]
+          assert len(zips)==1, zips
+          raw=subprocess.check_output(['git','show','FETCH_HEAD:'+zips[0]])
+          with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+              app,=[n for n in bundle.namelist() if n.endswith('public/app.js')]
+              js=bundle.read(app).decode('utf-8-sig').replace('\r\n','\n')
+          print('::notice title=Bridge input::','zip entries',len(bundle.namelist()),'files',len(names),'prior clock','function installReplyClock(' in js)
+          for match in re.finditer(r'async function send(?:Message|VoiceNote|Gif|AdultGif)\([^)]*\)\s*\{.*?(?=\n(?:async )?function |\Z)',js,re.S):
+              start=js.count('\n',0,match.start())+1
+              for i,line in enumerate(match[0].splitlines(),start):
+                  if re.search(r'async function send|\b(?:const|let|var) id\b|\bawait\b|if \(!r\.ok\)|\bactiveId\b',line):
+                      print('::notice title=Bridge clock::',i,line.strip().split("'/api/")[0][:115])
+          PY
           git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
-          git diff --binary "$BASE" HEAD -- src frontend tests > evidence/product-and-regressions.patch
+          git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
           cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4

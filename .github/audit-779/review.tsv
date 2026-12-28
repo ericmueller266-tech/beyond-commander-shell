@@ -35,12 +35,12 @@ tests/e2e/stability-run.cjs	all	种子、轮数与最终断言校验。
 tests/e2e/multi-page.cjs	all	每页 700 行、轮次全量历史比对、手势到模拟点击及堆采样。
 tests/e2e/signal-official.cjs	all	空白测试档案、版本升级和握手，不验证线上聊天。
 tests/e2e/safe-composer.cjs	all	真实 Lexical 夹具，表情残留、菜单和焦点、双草稿、迟到模型、编辑及配文取消。新增超时重试。
-tests/e2e/sites-send-safety.cjs	1-132	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
+tests/e2e/sites-send-safety.cjs	1-132,1668-1869	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
 tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌脚本和模拟响应。
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-269	读取失败和信号桌面上下文片段。
+tests/launch/Program.cs	1-269,2260-2372	读取失败和信号桌面上下文片段。
 tests/launch/FinalHardening.cs	all	写入超时、语音资源租约、限流、队列、事务恢复、旧设置清理。未找到直接对应重复查询的唯一断言。
 tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
 tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
@@ -74,3 +74,8 @@ frontend/ui/personalize.js	all	主题预览、编辑、保存和取消。Indexed
 frontend/ui/index.html	all	先初始化外观，后加载主工作台和玻璃背景；顶栏、导航、锁屏及对话框。
 frontend/ui/glass.js	all	动态背景容器、开屏及工作台监听。启动时容器创建晚于外观脚本。
 frontend/ui/theme.js	all	首屏主题和宽度范围，存储不可读时按默认样式启动。
+docs/audit749/README.md	1-62	旧评审目录与处理结果，仍需按现有源码复查。
+docs/audit755/README.md	1-66	D3 未涉及单独窗口的损坏基线。Q2 和 Q3 核实事项分类。
+tools/reply-clock.cjs	all	构建网页桥时挂载四种成功回执，按会话停止，需核对重启冲突。
+frontend/core/reply-clock.js	all	提醒按文档和会话键隔离，切换和过期后通知单独保留。回执需核对任务身份。
+tests/reply-clock.test.cjs	all	前台切换和重新开启的单元用例，未覆盖网页桥在途回执。
