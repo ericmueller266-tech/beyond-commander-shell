@@ -112,7 +112,13 @@ jobs:
           test "$(git rev-parse FETCH_HEAD)" = 13767995f1a9b1014e68a8ae7278143052b73b11
           git -c core.quotePath=false ls-tree -r FETCH_HEAD > evidence/payload-tree.txt
           git grep -nIE 'replyClock\?*\.sent|captureSend|installReplyClock|reply-clock\.cjs' "$BASE" -- frontend src installer tests tools > evidence/clock.txt
-          cut -d: -f2-3 evidence/clock.txt | while read -r point; do echo "::notice title=Clock caller::$point"; done
+          git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
+          git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
+          echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
+          cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
+      - name: Inspect pinned bridge send boundaries
+        run: |
+          echo "::notice title=Clock caller::$(cut -d: -f2-3 evidence/clock.txt | paste -sd ' ')"
           python3 - <<'PY'
           import subprocess, re, io, zipfile
           names=subprocess.check_output(['git','ls-tree','-r','--name-only','FETCH_HEAD']).decode().splitlines()
@@ -125,14 +131,12 @@ jobs:
           print('::notice title=Bridge input::','zip entries',len(bundle.namelist()),'files',len(names),'prior clock','function installReplyClock(' in js)
           for match in re.finditer(r'async function send(?:Message|VoiceNote|Gif|AdultGif)\([^)]*\)\s*\{.*?(?=\n(?:async )?function |\Z)',js,re.S):
               start=js.count('\n',0,match.start())+1
+              excerpt=[]
               for i,line in enumerate(match[0].splitlines(),start):
                   if re.search(r'async function send|\b(?:const|let|var) id\b|\bawait\b|if \(!r\.ok\)|\bactiveId\b',line):
-                      print('::notice title=Bridge clock::',i,line.strip().split("'/api/")[0][:115])
+                      excerpt.append(str(i)+' '+line.strip().split("'/api/")[0][:85])
+              print('::notice title=Bridge clock::',' '.join(excerpt))
           PY
-          git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
-          git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
-          echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
-          cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -244,11 +248,9 @@ jobs:
               assert job['head_sha']=='b09be46f100fa3db3cace407375d0af66e3ed8ec'
               print('::notice title=Prior job::',job['name'],job['id'],job['conclusion'])
               if job['conclusion']!='failure': continue
-              log=read('jobs/'+str(job['id'])+'/logs').decode('utf8','replace')
-              if not log:
-                  archive=zipfile.ZipFile(io.BytesIO(read('runs/52387250361/logs')))
-                  log='\n'.join(archive.read(p).decode('utf8','replace') for p in archive.namelist()
-                                if job['name'] in p and p.endswith('.txt'))
+              archive=zipfile.ZipFile(io.BytesIO(read('runs/52387250361/logs')))
+              log='\n'.join(archive.read(p).decode('utf8','replace') for p in archive.namelist()
+                            if job['name'] in p and p.endswith('.txt'))
               assert log
               commands=re.findall(r'\+ node (tests/[a-zA-Z0-9_./-]+\.cjs)',log)
               frames=re.findall(r'(?:tests|frontend|tools)/[a-zA-Z0-9_./-]+\.[cm]?js:\d+(?::\d+)?',log)
