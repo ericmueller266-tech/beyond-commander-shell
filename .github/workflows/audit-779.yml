@@ -398,7 +398,17 @@ jobs:
           if ($LASTEXITCODE) { throw 'dictionaries' }
           & $node tools/update-js-lower-map.cjs
           if ($LASTEXITCODE) { throw 'casing' }
+          $zones = 'src/SignalBridge/TimeZoneNames.cs'
+          $original = Get-Content $zones -Raw
           ./tools/Update-SignalTimeZones.ps1 -Node $node
+          $updated = Get-Content $zones -Raw
+          $before = [regex]::Matches($original, '"[^"]+"').Value
+          $after = [regex]::Matches($updated, '"[^"]+"').Value
+          $delta = Compare-Object -ReferenceObject $before -DifferenceObject $after -CaseSensitive
+          Write-Host "::notice title=Tables::Windows ICU $((Get-Item $env:WINDIR\System32\icu.dll).VersionInfo.FileVersion) source $($before.Count) generated $($after.Count)"
+          foreach ($d in ($delta | Select-Object -First 12)) {
+            Write-Host "::notice title=Tables::Zone $($d.SideIndicator) $($d.InputObject)"
+          }
           $failed = @()
           foreach ($file in 'BridgeIdioms.json','JsLowerMap.cs','TimeZoneNames.cs') {
             git diff --exit-code --quiet HEAD -- "src/SignalBridge/$file"
@@ -414,7 +424,9 @@ jobs:
           Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $unpacked
           $file = Join-Path $env:RUNNER_TEMP 'emoji-test.txt'
           Invoke-WebRequest 'https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt' -OutFile $file -TimeoutSec 35
-          Write-Host "::notice title=Tables::Corpus SHA256 $((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)"
+          $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+          if ($hash -ne '1D8A944F88D7952F7EF7C5167FEF3C67995BCAE24543949710231B03A201ACDA') { throw 'Changed Unicode input' }
+          Write-Host "::notice title=Tables::Corpus SHA256 $hash"
           & ./payload/Signal-web/bundled/node/node.exe tests/bridge-diff/generate-reactions.mjs (Join-Path $unpacked 'signalwebapp-main/src/server.js') $file
           if ($LASTEXITCODE) { throw 'reactions' }
           git diff --exit-code --quiet HEAD -- src/SignalBridge/BridgeReactions.cs
