@@ -428,6 +428,13 @@ internal static partial class Core
         }
         var clean = new UnreadPreview(new string('李',23)+"😊", new string('文',150));
         Check(clean.Sender.Length == 23 && clean.Snippet.Length == 120, "bounded text and intact surrogate pairs");
+        foreach (var glyph in new[]{"🥹","👍🏽","👨‍👩‍👧‍👦","🇩🇪","1️⃣","❤️"})
+        {
+            var cut = new UnreadPreview(new string('a',25-glyph.Length)+glyph,new string('b',121-glyph.Length)+glyph);
+            Check(cut.Sender == new string('a',25-glyph.Length) && cut.Snippet == new string('b',121-glyph.Length), "no partial emoji in truncated preview");
+            var fit = new UnreadPreview("",new string('x',120-glyph.Length)+glyph+"!");
+            Check(fit.Snippet.EndsWith(glyph,StringComparison.Ordinal),"keep complete final emoji");
+        }
         var sample = Add("客服");
         ConfirmUnread(sample, 0, new(), Read);
         ConfirmUnread(sample, 1, new(), () => Task.FromResult(new UnreadPreview(" ", "\n")));

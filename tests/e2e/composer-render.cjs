@@ -25,12 +25,15 @@ const path=require('node:path');
       const ui=await panel(page,cdp,true);
       await ui.until(s=>s.shield.visible&&s.field.clickable);
       const sizes=[];
-      for(const [name,value] of [['short','早安 😊'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){
+      for(const [name,value] of [['short','早安 😊'],['emoji','🥹😁😄🫶🏽🫡🫨👩‍💻'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){
         await ui.fill('field',value);
+        if(name==='emoji')await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs') && f.status==='loaded'));
         const s=await ui.until(({field:f,send,shield})=>send.visible&&send.clickable&&shield.visible&&f.clickable&&
           Math.abs(f.nativeRect.right-shield.x-shield.width/2)<1&&
           (name==='long'?f.scrollHeight>f.height&&f.height>=60:name==='multi'?f.height>=63:f.height===21&&f.scrollHeight===21));
         const {field,shield,send}=s;
+        assert.equal(field.value,value);
+        if(name==='emoji')assert.match(field.fontFamily,/Segoe UI Emoji.*Commander Pictographs/);
         const rect=field.nativeRect;
         assert(field.width>0&&field.x+field.width/2<=shield.x-shield.width/2+1);
         assert(shield.x+shield.width/2<=rect.x+rect.width+1);

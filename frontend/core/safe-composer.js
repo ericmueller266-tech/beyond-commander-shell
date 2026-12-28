@@ -408,6 +408,7 @@ function createSafeComposer(parent) {
         host.style.setProperty('--composer-bg',bg);
         host.style.setProperty('--composer-fg',dark?'#f7f8f8':'#111b21');
         host.style.setProperty('--composer-font',style.fontFamily);
+        ensureComposerPictographs(field.value,layout);
         host.style.setProperty('--accent',dark?'#5bc993':'#087456');
         host.style.setProperty('--warning',dark?'#ffb4a8':'#ae2920');
         host.hidden=false;

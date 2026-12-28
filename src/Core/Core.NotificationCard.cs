@@ -11,7 +11,11 @@ internal static partial class Core
         bool overClose;
         protected bool Hovered { get; private set; }
         protected virtual float Remaining => 0;
-        protected string Heading, Detail;
+
+        NotificationText headingText = new("");
+        protected NotificationText detailText = new("");
+        protected string Heading { get => headingText.Original; set { if (Heading != value) { headingText.Dispose(); headingText = new(value); } } }
+        protected string Detail { get => detailText.Original; set { if (Detail != value) { detailText.Dispose(); detailText = new(value); } } }
         protected int UnreadTotal;
         protected bool wrap;
         protected abstract void OpenTarget();
@@ -70,7 +74,11 @@ internal static partial class Core
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) HideNoActivate();
+            if (disposing) {
+                HideNoActivate();
+                headingText.Dispose();
+                detailText.Dispose();
+            }
             base.Dispose(disposing);
         }
 
@@ -149,7 +157,7 @@ internal static partial class Core
                 using var body = BrandTheme.UiFont(10);
                 using var g = CreateGraphics();
                 g.TextRenderingHint = CardHint;
-                bool needsWrap = g.MeasureString(Detail, body).Width > DetailWidth(ClientSize.Width);
+                bool needsWrap = g.MeasureString(detailText.Layout, body).Width > DetailWidth(ClientSize.Width);
                 if (wrap != needsWrap) {
                     wrap = needsWrap;
                     SetBoundsNoActivate(Left, Top, Width, S(wrap ? 132 : 108));
@@ -221,10 +229,10 @@ internal static partial class Core
             g.DrawString(label, small, textInk, new Rectangle(S(41), S(2), Width-S(80)-badge, S(36)), line);
             using var closeInk = new SolidBrush(overClose ? p.Hot : p.Title);
             g.DrawString("×", title, closeInk, CloseBox, centered);
-            g.DrawString(Heading, title, titleInk, new Rectangle(S(13), S(37), Width-S(26), S(32)), line);
+            headingText.Draw(g, title, titleInk, new Rectangle(S(13), S(37), Width-S(26), S(32)), line);
             var detailBox = new Rectangle(S(14), S(69), DetailWidth(Width), Height-S(80));
             using var multiline = wrap ? BodyFormat() : null;
-            g.DrawString(Detail, body, textInk, detailBox, multiline ?? line);
+            detailText.Draw(g, body, textInk, detailBox, multiline ?? line);
         }
     }
 
@@ -317,7 +325,7 @@ internal static partial class Core
             using var g=card.CreateGraphics();
             g.TextRenderingHint=CardHint;
             using var format=BodyFormat();
-            int lines=(int)Math.Ceiling(g.MeasureString(text,font,card.DetailWidth(w),format).Height);
+            int lines=(int)Math.Ceiling(g.MeasureString(card.detailText.Layout,font,card.DetailWidth(w),format).Height);
             int h=Math.Min(area.Height-20,Math.Clamp(lines+card.S(88),card.S(118),card.S(300)));
             card.SetBoundsNoActivate(area.Left+(area.Width-w)/2,area.Top+Math.Min(card.S(54),area.Height-h-10),w,h);
             BrandTheme.RoundWindow(card,card.S(14));

@@ -950,6 +950,38 @@ internal static partial class Core
         return result;
     }
 
+    static void CheckNotificationPictographs()
+    {
+        using var font = BrandTheme.UiFont(10);
+        using var format = new StringFormat(StringFormatFlags.LineLimit) {Trimming=StringTrimming.EllipsisCharacter};
+        using var stream = typeof(NotificationText).Assembly.GetManifestResourceStream("Beyond.Pictographs");
+        using var archive = new System.IO.Compression.ZipArchive(stream);
+        if (archive.Entries.Count != 3963 || archive.Entries.Any(entry=>entry.Length==0))
+            throw new Exception("incomplete Unicode 18 notification assets");
+        var seen = new HashSet<string>();
+        foreach (string glyph in new[]{"🥹","😁","😄","🫠","👩‍💻","🇩🇪","👍🏽","1️⃣","❤️","❤‍🔥","👨‍👩‍👧‍👦"})
+        {
+            using var label = new NotificationText(glyph);
+            if (label.Layout.Length != 1 || label.Original != glyph)
+                throw new Exception("notification did not keep one cell per complete emoji");
+            using var image = new Bitmap(100, 60);
+            image.SetResolution(144,144);
+            using var g = Graphics.FromImage(image);
+            label.Draw(g,font,Brushes.Black,new Rectangle(0,0,100,60),format);
+            using var bytes = new MemoryStream();
+            image.Save(bytes,System.Drawing.Imaging.ImageFormat.Png);
+            if (!seen.Add(Convert.ToBase64String(bytes.ToArray())))
+                throw new Exception("two emoji rendered as the same missing glyph");
+        }
+        using var longText = new NotificationText(string.Concat(Enumerable.Repeat("🥹😁😄",18)));
+        using var wrapped = new Bitmap(520, 180);
+        wrapped.SetResolution(144,144);
+        using var canvas = Graphics.FromImage(wrapped);
+        longText.Draw(canvas,font,Brushes.Black,new Rectangle(0,0,520,180),format);
+        if (!Enumerable.Range(0,520).Any(x=>Enumerable.Range(40,120).Any(y=>wrapped.GetPixel(x,y).A>0)))
+            throw new Exception("emoji run did not wrap into the next line");
+        Console.WriteLine("PASS notification emoji, joined sequences, flags, keycaps and 54-glyph wrapping");
+    }
     static void CheckNativeTypography()
     {
         using (var activation = new ActivationForm("示例提示", "DEMO-1234-5678-0000") { ShowInTaskbar=false, Opacity=0 })
@@ -1522,6 +1554,7 @@ internal static partial class Core
         if(args is ["--notice-tiers"]){
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             CheckNativeTypography();
+            CheckNotificationPictographs();
             WarnCard.CheckRouting();
             var leak = TR_KIND["leak"].text("WhatsApp");
             if(!leak.Contains("WhatsApp") || !leak.Contains("撤回") || leak.Contains("放中文"))

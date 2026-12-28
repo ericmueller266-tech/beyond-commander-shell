@@ -313,5 +313,44 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
     assert.deepEqual(await history(),['The next message','Another message']);
     assert.equal(await native(),'');
     console.log('PASS Signal search, login, phone, verification, rename and button-only dialog are independent of chat');
+
+    const {page:sample,panel:composer}=await openSignal();
+    const icons='🥹😁😄';
+    await composer.fill('field','Hi ');
+    await sample.locator('#faces').click();
+    const item=sample.locator('.FunStaticEmoji');
+    for(const glyph of icons){
+      await item.evaluate((span,c)=>{span.dataset.emoji=span.textContent=c;},glyph);
+      await item.click();
+    }
+    await composer.until(s=>s.field.value==='Hi '+icons);
+    assert.equal(await sample.locator('.ql-editor').innerText().then(s=>s.trim()),'');
+    await sample.keyboard.press('Escape');
+    await sample.waitForFunction(()=>closes===1);
+    await sample.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs') && f.status==='loaded'));
+    const family=(await composer.snapshot()).field.fontFamily;
+    assert.match(family,/Segoe UI Emoji.*Commander Pictographs/);
+    // The runner's system font can already cover these. Also draw the packaged
+    // face alone and distinguish each glyph from the missing-character box.
+    for(const fonts of [family,'"Commander Pictographs"']){
+      const distinct=await sample.evaluate(async ({fonts,icons})=>{
+        await document.fonts.ready;
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=64;
+        const ctx=canvas.getContext('2d');
+        ctx.font='32px '+fonts;
+        return new Set([...'\u{10ffff}'+icons].map(icon=>{
+          ctx.clearRect(0,0,64,64);
+          ctx.fillText(icon,2,44);
+          return canvas.toDataURL();
+        })).size;
+      },{fonts,icons});
+      assert.equal(distinct,4,'each picker glyph must render distinctly');
+    }
+    await composer.click('field');
+    await sample.keyboard.press('Enter');
+    await sample.waitForFunction(()=>sent.length===1);
+    assert.deepEqual(await sample.evaluate(()=>sent),['Hi '+icons]);
+    console.log('PASS Signal native emoji use offline fallback and submit original text once');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

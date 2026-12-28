@@ -18,6 +18,22 @@ function warnComposer(el){
     composerWarning.style.left=Math.max(half,Math.min(innerWidth-half,r.left+r.width/2))+'px';
     composerWarning.style.top=Math.max(8,Math.min(innerHeight-8,r.top-8)-composerWarning.offsetHeight)+'px';
 }
+function composerPictographs(){
+// #composer-pictographs
+}
+// Some native pickers use images for emoji newer than the installed system font.
+// Keep the actual Unicode text intact. Register a last resort once, without a URL.
+let pictographsRequested=false;
+function ensureComposerPictographs(value,layout){
+    if(pictographsRequested || !/[\ud83c-\ud83e]/.test(value))return;
+    pictographsRequested=true;
+    try{
+        const bytes=Uint8Array.from(atob(composerPictographs()),c=>c.charCodeAt(0));
+        const face=new FontFace('Commander Pictographs',bytes);
+        face.load().then(()=>{document.fonts.add(face);layout();}).catch(()=>{});
+    }catch{ /* A font error must never disable the safe composer. */ }
+}
+
 function buildSafeComposer(parent) {
     const host=make('div',null,parent);
     host.id='bt-safe-composer';
@@ -33,7 +49,7 @@ section,aside,button{pointer-events:auto}
 section{height:100%;display:flex;align-items:center;gap:4px;background:var(--composer-bg);color:var(--composer-fg);cursor:text}
 textarea::placeholder{color:var(--composer-fg);opacity:.64}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--composer-font);padding:0;margin:0;caret-color:#21c063;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;scrollbar-width:thin}
+textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--composer-font,sans-serif),"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji","Commander Pictographs";padding:0;margin:0;caret-color:#21c063;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;scrollbar-width:thin}
 textarea::-webkit-scrollbar{width:4px}
 textarea::-webkit-scrollbar-thumb{background:color-mix(in srgb,currentColor 28%,transparent);border-radius:4px}
 textarea::-webkit-scrollbar-button{display:none}

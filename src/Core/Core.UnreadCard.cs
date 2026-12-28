@@ -18,8 +18,15 @@ internal static partial class Core
         {
             var value = System.Text.RegularExpressions.Regex.Replace(text ?? "", @"[\s\p{Cc}\u202A-\u202E\u2066-\u2069]+", " ").Trim();
             if (value.Length <= limit) return value;
-            if (char.IsHighSurrogate(value[limit-1])) limit--;
-            return value[..limit].TrimEnd();
+            // A preview may end inside a skin tone, a flag or a family sequence.
+            int end = 0;
+            while (end < limit)
+            {
+                int next = end + System.Globalization.StringInfo.GetNextTextElementLength(value.AsSpan(end));
+                if (next > limit) break;
+                end = next;
+            }
+            return value[..end].TrimEnd();
         }
 
         public string Detail => string.IsNullOrEmpty(Sender) ? Snippet :

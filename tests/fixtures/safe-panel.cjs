@@ -16,6 +16,7 @@ async function panel(page, session, measureEntry=false) {
           const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
           return [el.dataset.safe, {focused:this.activeElement===el,value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, busy:el.ariaBusy==='true', readOnly:el.readOnly, x, y,
             width:b.width, height:b.height, scrollHeight:el.scrollHeight, scrollTop:el.scrollTop, label:el.ariaLabel,
+            fontFamily:el.tagName==='TEXTAREA'?getComputedStyle(el).fontFamily:undefined,
             visible:b.width>0&&b.height>0&&getComputedStyle(el).visibility==='visible',
             clickable:el.contains(this.elementFromPoint(x,y))}];
         }));
