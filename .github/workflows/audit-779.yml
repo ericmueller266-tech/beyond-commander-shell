@@ -772,6 +772,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.408
+      - name: Locate resource prompts and confirmation choices
+        shell: pwsh
+        run: |
+          git grep -nE 'resourceOkToOpen|resourceAskedAt|MessageBoxButtons.YesNoCancel|Guard.Parse\(' -- src tests/launch | ForEach-Object {Write-Host "::notice title=Resource::$($_)"}
       - name: Exercise a visible background window with its message pump paused
         shell: pwsh
         run: |
@@ -782,6 +786,7 @@ jobs:
               internal static void WindowAudit(bool download, string route) {
                   if (route=="close") { CheckNavClose().GetAwaiter().GetResult(); return; }
                   config=new Config { ownBar=true };
+                    if (route=="resource") { CheckResourceChoice(); return; }
                   CheckBackgroundAfterDownload(download, route);
               }
           }
@@ -819,6 +824,12 @@ jobs:
             Write-Host "::notice title=Tabs::$_"
           }
           if ($close.ExitCode -ne 0 -or !(Select-String -LiteralPath close.txt -SimpleMatch "PASS concurrent tab close")) { $bad++ }
+            $resource = Start-Process dotnet -ArgumentList "proof/LaunchSmoke.dll False resource" -PassThru -WindowStyle Hidden -Wait -RedirectStandardOutput resource.txt
+            Get-Content resource.txt | Where-Object {$_ -match '^(resource declined first=(True|False) second=(True|False) dialogs=\d+|window failure \w+ line \d+|PASS resource decline never grants another open)$'} | ForEach-Object {
+              Add-Content window.txt $_
+              Write-Host "::notice title=Choice::$_"
+            }
+            if ($resource.ExitCode -ne 0 -or !(Select-String -LiteralPath resource.txt -SimpleMatch "PASS resource decline")) { $bad++ }
           if ($bad) {throw "$bad window cases failed"}
       - uses: actions/upload-artifact@v4
         if: always()

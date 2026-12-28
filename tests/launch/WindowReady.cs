@@ -336,11 +336,63 @@ internal static partial class Core
         }
     }
 
+    static void CheckResourceChoice()
+    {
+        var prior = (healthNow.cpu, healthNow.at, healthCpuHigh, resourceAskedAt, resourceAsking, SynchronizationContext.Current);
+        using var reply = new System.Windows.Forms.Timer { Interval = 20 };
+        var answer = DialogResult.No;
+        int shown = 0;
+        bool reentered = false, wrongDefault = false;
+        reply.Tick += (_, _) =>
+        {
+            var dialog = Application.OpenForms.OfType<BrandDialog>().FirstOrDefault(d =>
+                d.Visible && d.Text.StartsWith("电脑资源紧张", StringComparison.Ordinal));
+            if (dialog == null) return;
+            reply.Stop();
+            shown++;
+            wrongDefault |= dialog.AcceptButton is not BrandButton { DialogResult: DialogResult.No };
+            reentered |= resourceOkToOpen("chrome:nested");
+            dialog.ButtonsUi.Single(b => b.DialogResult == answer).PerformClick();
+        };
+        bool Request(string key)
+        {
+            healthNow.cpu = 95;
+            healthNow.at = Now;
+            healthCpuHigh = 3;
+            reply.Start();
+            try { return resourceOkToOpen(key); }
+            finally { reply.Stop(); }
+        }
+        try
+        {
+            resourceAskedAt = 0;
+            bool first = Request("chrome:one");
+            bool second = Request("chrome:two");
+            Console.WriteLine($"resource declined first={first} second={second} dialogs={shown}");
+            if (first || second || shown != 2) throw new Exception("拒绝打开后另一请求未再次确认");
+            answer = DialogResult.Yes;
+            if (!Request("chrome:two") || shown != 3 || !Request("chrome:three") || shown != 3)
+                throw new Exception("明确同意后未沿用一分钟内的选择");
+            resourceAskedAt -= 61000;
+            answer = DialogResult.No;
+            if (Request("chrome:four") || shown != 4 || reentered || wrongDefault)
+                throw new Exception("提示到期、重入或默认选择异常");
+            Console.WriteLine("PASS resource decline never grants another open");
+        }
+        finally
+        {
+            (healthNow.cpu, healthNow.at, healthCpuHigh, resourceAskedAt, resourceAsking) =
+                (prior.cpu, prior.at, prior.healthCpuHigh, prior.resourceAskedAt, prior.resourceAsking);
+            SynchronizationContext.SetSynchronizationContext(prior.Current);
+        }
+    }
+
     static async Task CheckWindowReady()
     {
         var prior = (Js.UiSched, config);
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
+        CheckResourceChoice();
         CheckGestureWhenBusy();
         foreach (string route in new[] { "monitor", "direct", "park", "dock", "reveal", "rapid", "theme" })
         {
