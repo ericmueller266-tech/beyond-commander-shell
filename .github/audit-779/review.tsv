@@ -146,3 +146,16 @@ frontend/core/translation-session.js	all	比较选中项、旧版发送模式与
 tools/translation-opener.cjs	all	Node 对自然开头和额外代答的区分及与网页条件比对。
 tests/translation-review.cjs	all	生成包抽取核验函数。数字及否定差异不强拦是原有产品行为，空译文拦截。
 tests/translation-cache.cjs	all	旧请求与新请求竞争、清空后不回填并测定缓存。
+src/Core/Core.W6_Listen.cs	all	录音运行号、停止取消、识别状态与本机通道及运行库。整个进程共享结果，出站翻译另由各页决定，需限制主动请求。未操作真实录音设备。
+tests/e2e/listen-pane.cjs	all	翻译菜单、录音启停与错误、复制拒绝、消息与草稿通道及同意切换。原测试单页未区分录音所有者。
+tests/listen-install.cjs	all	兼容生成包截取片段，安装进度、重复点击与旧运行号。
+frontend/core/translation-contacts.js	all	聊天键按环境和会话划分，原键含账号地址才可迁移。pending 不保存。
+frontend/core/translation-scheduler.js	all	版本失效、任务移除、排队与剩余名额、交付日志、恢复地址后缓存及取消回执。
+frontend/core/translation-pipeline.js	all	按出现位置保护网址邮箱，缺失重复拒绝，实体差异仅提示，前台与草稿插队、历史限额。
+tests/e2e/ms-translate-consent.cjs	all	模拟微软失败转谷歌，修改稿不重试，以及日志和页面结构导出不含自由文本。
+src/SignalBridge/BridgeTranslation.Quality.cs	all	对照中英文开头、代答、主语、残缺与回复条数，保留原句中的翻译标签和引号。非语义等价校验。
+tests/translation-dialogue.cjs	all	从生成包抽取检测及实际响应，截断拒绝，修订同句优先级、上下文迁移、跨会话和通道配置隔离。
+CLAUDE.md	all	根目录转引 AGENTS，未触发新发布流程。
+app.manifest	all	asInvoker 和普通浏览器窗口权限一致，长路径声明不代表所有外部工具兼容。
+Program.cs	all	更新退出、解包、守护、Signal 面板及网页桥分流。主窗异常退还窗口、日志及未观察任务处理。
+README.md	all	对照十个网页、双 Telegram 和 Signal 两入口、草稿与发送限制、绿色模式、安装与异常退出。latest 链接为浮动目标，现场账号恢复未验证。
