@@ -400,7 +400,6 @@ const BT_WB_LANGUAGES = [
 function createWorkbenchTabs(host){
  let pendingMemory=null;
  function select(make,label,parent,values,value){const l=make('label',label,parent),n=make('select',undefined,l);n.setAttribute('aria-label',label);for(const [id,name]of values)make('option',name,n).value=id;n.value=value;return n;}
- function current({body}){return body.isConnected&&body.dataset.extraTab;}
  const chat={id:'chat',label:'当前聊天',render({body,make,button,field,message,refresh}){
   const prefs=normalizeChatPreferences(host.getState()),label=host.getLabel(),scope=host.getChatScope();
   make('p','语言、通道、语气和上下文跟着当前聊天保存；新聊天使用所在工作区的默认设置。',body).className='bp-small';
@@ -422,18 +421,6 @@ function createWorkbenchTabs(host){
   async function save(asDefault=false){try{if(scope!==host.getChatScope())throw Error('聊天已切换，请重新打开设置');const next={...Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.value])),lang:lang.value,tone:tone.value,translationContext:Number(context.value)};await host.saveSession(next,{asDefault,label:{title:alias.value,color:color.value}});message(asDefault?'已保存，后续新聊天将使用这些默认值':'当前聊天设置已保存');}catch(e){message(e.message,true);}}
 // #endtarget
   button('保存当前聊天设置',actions,()=>save()).className='bp-primary';button('设为新聊天默认',actions,()=>save(true));button('恢复此聊天默认设置',actions,async()=>{try{if(scope!==host.getChatScope())throw Error('聊天已切换');await host.resetSession();refresh();message('已恢复默认值');}catch(e){message(e.message,true);}});
- }};
- const library={id:'library',label:'统一通道',async render(ui){const {body,make,button,message,refresh,close}=ui;const marker=Symbol();body.__renderMarker=marker;const alive=()=>body.isConnected&&body.dataset.extraTab==='library'&&body.__renderMarker===marker;
-  make('p','本机面板统一保存通道的密钥、接口和模型，Signal 与网页共用；检测只发送固定短句 Hello，可能消耗少量额度。',body).className='bp-small';
-  const actions=make('div',undefined,body);actions.className='bp-row';button('刷新统一库',actions,()=>refresh());button('导入本页已有通道',actions,async()=>{try{const profiles=host.importableProfiles();if(!Object.keys(profiles).length)throw Error('本页没有可导入的已配置通道');await host.library.importProfiles(profiles);await host.libraryChanged();if(alive())refresh();}catch(e){message(e.message,true);}});button('新建或编辑通道',actions,()=>{close(false);host.openProvider();});
-  const list=make('div','正在读取本机统一库…',body);
-  try{await host.library.pull();await host.libraryChanged();if(!alive())return;list.replaceChildren();if(!host.library.state.items.length)make('p','统一库暂时为空。可导入本页已有通道，或到密钥设置中保存通道。',list).className='bp-empty';
-   const pendingCount=Object.keys(host.getState().workbench.pendingShared||{}).length;if(pendingCount)make('p','还有 '+pendingCount+' 个本页通道修改未同步。版本冲突时会保留本页配置，请核对后重新保存。',list);
-   for(const row of host.library.state.items){const p=row.profile,card=make('article',undefined,list);card.className='bp-card';make('h4',p.name||host.providerName(row.id),card);make('p',(p.model||'未填写模型')+' · '+p.apiFormat,card);if(p.baseUrl)make('p',p.baseUrl,card).className='bp-small';make('p',p.key?'已保存密钥 · •••• '+p.key.slice(-4):'未保存密钥或无需认证',card).className='bp-small';const buttons=make('div',undefined,card);buttons.className='bp-row';for(const [lane,title]of [['draft','用于输入'],['bubble','用于消息'],['reverse','用于回翻']])button(title,buttons,async()=>{try{if(await host.useProvider(lane,row.id)!==false)message('已应用到当前聊天');}catch(e){message(e.message,true);}});
-    button('编辑',buttons,()=>{close(false);host.openProvider(row.id);});const status=make('p','',card);status.setAttribute('role','status');button('检测',buttons,async e=>{const b=e.currentTarget;b.disabled=true;status.textContent='检测中…';try{const r=await host.diagnose(row.id,p);if(alive())status.textContent=r.message+' · '+(r.elapsedMs/1000).toFixed(2)+' 秒';}catch{if(alive())status.textContent='检测未完成，请稍后重试';}finally{b.disabled=false;}});
-    button('删除统一条目',buttons,async()=>{if(!confirm('删除此统一通道？已绑定的页面更新后会停止使用；旧版未绑定的本地设置保留。'))return;try{await host.library.remove(row.id);await host.libraryChanged(row.id);if(alive())refresh();}catch(e){message(e.message,true);}});
-   }
-  }catch(e){if(alive()){list.textContent='统一库未连接。请更新并重启本机 Signal 面板；本页原有配置继续可用。';message(e.message,true);}}
  }};
  const memory={id:'memory',label:'修订记忆',render({body,make,button,field,message,refresh}){
   const scope=host.getChatScope();make('p','只保存你明确修订的原文和译文。相同聊天、目标语言和翻译设置下优先复用；删除后恢复使用模型缓存。',body).className='bp-small';
@@ -858,8 +845,6 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     await flushPendingProfiles(cfg,sharedLibrary);const result=mergeCommanderProfiles(cfg,sharedLibrary.state);if(!result.changed)return;const old=cfg;cfg=result.next;if(!await saveCfg(result.affectsActive)){cfg=old;throw Error('统一配置已读取，但本页保存失败');}refreshWebSessionControls();}
     function dropPendingWebShared(id){const pending={...cfg.workbench.pendingShared};delete pending[id];cfg={...cfg,workbench:{...cfg.workbench,pendingShared:pending}};}
     async function pullWebLibrary(){try{await sharedLibrary.pull();if(!settings?.isConnected)await mergeWebLibrary();}catch{}}
-    function importableWebProfiles(){const out={};for(const [id,p]of Object.entries(cfg.profiles)){if(!isAIProvider(id)&&id!=='deepl')continue;if(!p.key&&!(isCustomProvider(id)&&p.authMode==='none'))continue;try{out[id]=isCustomProvider(id)?normalizeCustomProfile(id,p):{...p,model:normalizeModel(id,p.model||MODELS[id]||''),apiFormat:normalizeAPIFormat(id,p.apiFormat)};}catch{}}return out;}
-    function diagnoseWeb(id,p){return runChannelDiagnostic(id,{...p,model:p.model||MODELS[id]||''},request=>new Promise((resolve,reject)=>{GM.xmlHttpRequest({...request,onload:r=>resolve({status:r.status,text:r.responseText}),onerror:()=>reject(Error('network')),ontimeout:()=>reject(Object.assign(Error('timeout'),{name:'TimeoutError'})),onabort:()=>reject(Object.assign(Error('aborted'),{name:'AbortError'}))});}));}
     function webInstruction(lane,text,to,mode='translate'){return isAIProvider(cfg[lane])?terminologyPrompt(withAddress(tonePrompt(getCustomPrompt(cfg.prompts,mode==='reply'?'reply':lane),cfg.tone),lane),cfg.productivity,text,to):'';}
     function webVariant(lane,text,to,contextMessages=[],mode='translate'){return JSON.stringify([channelSignature(lane),promptSignature(webInstruction(lane,text,to,mode)),...(contextMessages.length?[contextSignature(contextMessages)]:[])]);}
     function webReviewRecord(){const r=currentReview();return r?{scope:webChatKey(),lane:'draft',to:r.language,source:r.original,text:r.translated,variant:r.memoryVariant||webVariant('draft',r.original,r.language,r.contextMessages||[]),context:r.contextMessages||[],configRevision:r.config}:null;}
@@ -914,10 +899,13 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     }
     let correctionEditId=0;
     function openMessageCorrection(el){const r=records.get(el);if(!r||!r.ready||r.src!==original(el)||!sameBubble(el,r))return notify('请等当前译文完成后再修订');r.editId=++correctionEditId;workbenchUI.seedMemory({scope:webChatKey(),lane:'bubble',to:r.to,source:r.src,text:r.output||r.text.textContent,variant:r.memoryVariant,context:r.contextMessages,configRevision:configRev,editId:r.editId});productivity.open('memory');}
-    const workbenchUI=createWorkbenchTabs({getState:()=>cfg,getChatScope:webChatKey,getLabel:webLabel,providers:()=>[['off','关闭'],...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))],providerName:id=>PROVIDERS.find(([v])=>v===id)?.[1]||id,contextPreview:count=>getRecentContext(editor,count),library:sharedLibrary,libraryChanged:mergeWebLibrary,importableProfiles:importableWebProfiles,diagnose:diagnoseWeb,openProvider:id=>openSettings(id),
+    const workbenchUI=createWorkbenchTabs({
+        getState:()=>cfg,getChatScope:webChatKey,getLabel:webLabel,
+        providers:()=>[['off','关闭'],...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))],
+        contextPreview:count=>getRecentContext(editor,count),
         async saveSession(next,{asDefault,label}){if(!webChatKey())throw Error('请先打开聊天');validateToneBudget(cfg.prompts,next.tone);const old=cfg,nextWB=normalizeWorkbench({...cfg.workbench,labels:{...cfg.workbench.labels,[environmentScope()]:label},...(asDefault?{defaultsByScope:{...cfg.workbench.defaultsByScope,[environmentScope()]:next}}:{})});cfg={...cfg,...next,workbench:rememberChat(nextWB,environmentScope(),webChatKey(),next)};if(!await saveCfg()){cfg=old;throw Error('聊天设置保存失败');}try{const response=await chrome.runtime.sendMessage({channel:'__bt_translation_context_v46',label});if(response?.ok)__btContextInfo=response.value;}catch{}refreshWebSessionControls();scheduleScan();},
         async resetSession(){const old=cfg,nextWB={...cfg.workbench,chats:{...cfg.workbench.chats}};delete nextWB.chats[webChatKey()];cfg={...cfg,...chatPreferences(nextWB,environmentScope(),webChatKey()),workbench:nextWB};lastWebPreference=JSON.stringify(normalizeChatPreferences(cfg));if(!await saveCfg()){cfg=old;throw Error('恢复设置失败');}refreshWebSessionControls();scheduleScan();},
-        async useProvider(lane,id){if(cfg.workbench.pendingShared[id]){if(!confirm('本页有未同步修改。使用统一库版本会替换本页这个通道的配置，是否继续？'))return false;dropPendingWebShared(id);await mergeWebLibrary();}cfg[lane]=id;if(!await saveCfg())throw Error('保存失败');refreshWebSessionControls();scheduleScan();},getReviewRecord:webReviewRecord,saveCorrection:saveWebCorrection,
+        getReviewRecord:webReviewRecord,saveCorrection:saveWebCorrection,
         async forgetCorrection(id){const old=cfg;cfg={...cfg,workbench:{...cfg.workbench,memory:cfg.workbench.memory.filter(r=>r.id!==id)}};if(!await saveCfg()){cfg=old;throw Error('删除修订失败');}refreshCorrection(old.workbench.memory.find(r=>r.id===id),old.workbench);scheduleScan();}
     });
     setInterval(()=>{if(!document.hidden)void pullWebLibrary();},30000);
