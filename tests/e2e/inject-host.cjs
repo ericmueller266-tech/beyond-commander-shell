@@ -80,7 +80,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
         case 'hello': return;
         case 'composerFont':
           if(Object.keys(m.data).length)throw Error('font request may not include chat content');
-          v=fs.readFileSync(path.resolve(__dirname,'../../frontend/fonts/Pictographs.woff2'),'base64');
+          v=hooks.composerFont?await hooks.composerFont():fs.readFileSync(path.resolve(__dirname,'../../frontend/fonts/Pictographs.woff2'),'base64');
           break;
         case 'verifyDraft': {
           if(m.data.text.length>12000){v='block';break;}

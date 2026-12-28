@@ -318,7 +318,7 @@ jobs:
           import os,re,subprocess,io,zipfile,json
           def api(route):
               return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route])
-          for run,sha in [(52392157311,'7e0372305006f1997d10c889cc7d47fbb083547a'),(52388603185,'295f315893d6a4e93c7b0accab6361cd585ade26'),(52389157268,'0caa0d18d85f938f21d76101edc3223220adab06')]:
+          for run,sha in [(52393228273,'1d040d792f476a383df11d8b721d4c70b2f3047e'),(52388603185,'295f315893d6a4e93c7b0accab6361cd585ade26'),(52389157268,'0caa0d18d85f938f21d76101edc3223220adab06')]:
               path='runs/'+str(run)
               jobs=json.loads(api(path+'/jobs?per_page=100'))['jobs']
               print('::notice title=Steps::',run,[(j['name'],j['id'],j['status'],j['conclusion']) for j in jobs if j['conclusion'] not in ('skipped','success')])
@@ -335,6 +335,25 @@ jobs:
                   points=re.findall(r'PASS [A-Za-z0-9_ .-]{4,70}',text)
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
+  fonts:
+    if: contains(github.event.head_commit.message, '[font-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check system fallback, invalid bytes and real bridge timeout
+        run: |
+          set -eo pipefail
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 esbuild@0.25.12 lexical@0.28.0
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node tests/e2e/composer-render.cjs payload/resources/app/patch/inject | tee "$RUNNER_TEMP/glyph.log"
+          grep -E '^PASS composer font fallback (offline|corrupt|timeout)$' "$RUNNER_TEMP/glyph.log" | sed 's/^/::notice title=Font fallback::/'
   clock:
     if: contains(github.event.head_commit.message, '[clock-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest

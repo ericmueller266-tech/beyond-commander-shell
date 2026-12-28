@@ -6,6 +6,62 @@ const panel=require('../fixtures/safe-panel.cjs');
 const {attach,store,hooks}=require('./inject-host.cjs');
 const path=require('node:path');
 
+// Observe the actual isolated runtime and font decoder without changing their deadlines.
+async function fontFallback(browser,mode,errors){
+  const page=await browser.newPage({serviceWorkers:'block'});
+  page.on('pageerror',e=>errors.push(e.message));
+  let release;
+  const delayed=new Promise(done=>{release=done;});
+  hooks.composerFont=async()=>{
+    if(mode==='offline')throw Error('no font available');
+    if(mode==='timeout')return delayed;
+    return Buffer.from('invalid woff2').toString('base64');
+  };
+  try{
+    await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html;charset=utf-8',body:html}):r.abort());
+    const cdp=await page.context().newCDPSession(page),log=[];
+    await attach(cdp,log);
+    await page.goto('https://web.whatsapp.com/');
+    await mount(page);
+    const ui=await panel(page,cdp,true);
+    await ui.until(s=>s.shield.visible&&s.field.clickable);
+    const {frameTree}=await cdp.send('Page.getFrameTree');
+    const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+    const watch=await cdp.send('Runtime.evaluate',{contextId,expression:`(()=>{
+      const signal=tag=>document.documentElement.dataset.fontFailure=tag;
+      const host=__btRuntime.host;
+      __btRuntime.host=function(op,data,ms){
+        const promise=host.apply(this,arguments);
+        if(op==='composerFont')promise.catch(e=>signal(e.fromHost?'offline':ms===6000?'timeout':'unexpected'));
+        return promise;
+      };
+      const load=FontFace.prototype.load;
+      FontFace.prototype.load=function(){
+        const promise=load.apply(this,arguments);
+        if(this.family.includes('Commander Pictographs'))promise.catch(()=>signal('corrupt'));
+        return promise;
+      };
+    })()`});
+    assert(!watch.exceptionDetails);
+    await ui.fill('field','Plain text');
+    assert(!log.includes('composerFont'));
+    await ui.fill('field','One 🫨');
+    await page.waitForFunction(tag=>document.documentElement.dataset.fontFailure===tag,mode);
+    assert.equal((await ui.snapshot()).field.value,'One 🫨');
+    release(require('node:fs').readFileSync(path.resolve(__dirname,'../../frontend/fonts/Pictographs.woff2'),'base64'));
+    await ui.fill('field','Next 🧑🏽‍💻');
+    const state=await ui.until(s=>s.shield.visible&&s.field.clickable&&s.send.clickable);
+    assert.equal(state.field.value,'Next 🧑🏽‍💻');
+    assert.equal(log.filter(op=>op==='composerFont').length,1);
+    assert.deepEqual(await page.evaluate(()=>[bodyText(),sent,[...document.fonts].some(f=>f.family.includes('Commander Pictographs'))]),['',[],false]);
+    console.log('PASS composer font fallback',mode);
+  }finally{
+    release(null);
+    delete hooks.composerFont;
+    await page.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   const errors=[];
@@ -112,6 +168,7 @@ const path=require('node:path');
       console.log('PASS',colorScheme,scale,JSON.stringify(sizes));
       await page.close();
     }
+    for(const mode of ['offline','corrupt','timeout'])await fontFallback(browser,mode,errors);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
