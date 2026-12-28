@@ -43,6 +43,15 @@ const UI = path.resolve(process.argv[2]);
   await nav(2);
   assert.equal(await downloads.getAttribute('data-state'),'');
   await nav(1);
+  for(const width of [640,760,761,780,900,1280]){
+    await page.setViewportSize({width,height:800});
+    const fits=await page.evaluate(()=>{
+      const boxes=['navReload','navAddr','navDownloads','navClock','navNative','wMin','wMax','wClose']
+        .map(id=>document.getElementById(id).getBoundingClientRect());
+      return boxes.every((b,i)=>b.left>=0 && b.right<=innerWidth && b.width>=15 && (!i||boxes[i-1].right<=b.left));
+    });
+    assert.ok(fits,'download, navigation and window controls must not overlap at '+width);
+  }
   const panel=await browser.newPage({viewport:{width:372,height:320}});
   panel.on('pageerror',e=>errors.push(e.message));
   await panel.addInitScript(()=>{
