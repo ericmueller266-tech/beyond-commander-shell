@@ -68,7 +68,7 @@ const panel=require('../fixtures/safe-panel.cjs');
       trigger.onclick=()=>{
         const menu=document.createElement('div');
         menu.role='menu';
-        menu.innerHTML='<button role="menuitem"><span data-icon="reply"></span>回复</button><button role="menuitem">复制</button>';
+        menu.innerHTML='<button role="menuitem"><span data-icon="reply"></span>回复</button><button role="menuitem">反应</button><button role="menuitem">复制</button>';
         const shell=document.createElement('div');
         const owner=document.querySelector('#app');
         if(trigger.dataset.mode==='modal'){
@@ -82,9 +82,15 @@ const panel=require('../fixtures/safe-panel.cjs');
         menu.firstElementChild.focus();
         menu.onkeydown=e=>{if(e.key==='Escape'){close();trigger.focus();}};
         menu.lastElementChild.onclick=close;
+        menu.children[1].onclick=()=>{message.dataset.reaction='👍';close();};
         menu.firstElementChild.onclick=()=>{
           document.querySelector('[data-reply-to]')?.remove();
-          document.querySelector('footer').insertAdjacentHTML('afterbegin','<div data-testid="reply-context" data-reply-to="q1">引用文字</div>');
+          const quote = document.createElement('div');
+          quote.dataset.testid='reply-context';
+          quote.dataset.replyTo=trigger.dataset.mode==='replace'?'q2':'q1';
+          quote.innerHTML='引用文字<button aria-label="取消引用">×</button>';
+          quote.lastElementChild.onclick=()=>quote.remove();
+          document.querySelector('footer').prepend(quote);
           document.querySelector('#entry').focus();
           requestAnimationFrame(close);
         };
@@ -97,7 +103,32 @@ const panel=require('../fixtures/safe-panel.cjs');
     });
     const menuTrigger=page.getByRole('button',{name:'消息菜单'});
     const menuReply=page.getByRole('menuitem',{name:'回复'});
-    for(const dismiss of ['escape','modal','reply','click']){
+    const {root}=await session.send('DOM.getDocument');
+    const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#bt-safe-composer'});
+    const {node}=await session.send('DOM.describeNode',{nodeId,pierce:true});
+    const {object}=await session.send('DOM.resolveNode',{backendNodeId:node.shadowRoots[0].backendNodeId});
+    const observe=async functionDeclaration=>{
+      const {result,exceptionDetails}=await session.send('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration,returnByValue:true});
+      assert(!exceptionDetails,exceptionDetails?.exception?.description);
+      return result.value;
+    };
+    await page.keyboard.press('Shift+ArrowLeft');
+    await observe(`function(){
+      const nodes=['field','shield','send'].map(k=>this.querySelector('[data-safe="'+k+'"]'));
+      const [field]=nodes, selected=()=>[field.selectionStart,field.selectionEnd];
+      const start=selected().join();
+      if(field.selectionStart===field.selectionEnd)throw Error('expected a real selection');
+      let frames=0, missed=0, changed=0;
+      const check=()=>{
+        frames++;
+        if(!this.host.isConnected||nodes.some(n=>!n.isConnected||!n.offsetWidth||!n.offsetHeight||getComputedStyle(n).visibility!=='visible'))missed++;
+        if(selected().join()!==start||field.value!=='草稿😎')changed++;
+        this.frame=requestAnimationFrame(check);
+      };
+      this.stats=()=>({frames,missed,changed});
+      check();
+    }`);
+    for(const dismiss of ['escape','modal','reaction','reply','replace','click']){
       await menuTrigger.evaluate((b,mode)=>b.dataset.mode=mode,dismiss);
       await menuTrigger.click();
       await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
@@ -108,14 +139,27 @@ const panel=require('../fixtures/safe-panel.cjs');
       assert.equal(await native(),'');
       if(dismiss==='escape')await page.keyboard.press('Escape');
       else if(dismiss==='modal')await page.getByRole('menuitem',{name:'复制'}).click();
+      else if(dismiss==='reaction')await page.getByRole('menuitem',{name:'反应'}).click();
       else if(dismiss==='click')await menuReply.click();
       else await page.keyboard.press('Enter');
       await menuReply.waitFor({state:'detached'});
+      if(dismiss==='reaction')assert.equal(await page.locator('#message').getAttribute('data-reaction'),'👍');
+      if(dismiss==='replace'){
+        assert.equal(await page.locator('[data-reply-to=q2]').count(),1);
+        await page.getByRole('button',{name:'取消引用'}).click();
+        assert.equal(await page.locator('[data-reply-to]').count(),0);
+      }
       assert.deepEqual(await sent(),[]);
     }
     await ui.until(s=>s.field.focused && s.field.value==='草稿😎');
     assert.equal(await page.evaluate(()=>hiddenFrames),0,'reply never unmounts or hides the composer');
     assert.equal(await page.locator('[data-reply-to=q1]').count(),1);
+    const stats=await observe('function(){cancelAnimationFrame(this.frame);return this.stats();}');
+    console.log('WhatsApp menu visibility and selection',stats);
+    assert(stats.frames>=12);
+    assert.equal(stats.missed,0,'reply actions keep the original field, shield and send control mounted');
+    assert.equal(stats.changed,0,'menu actions preserve the selected draft range');
+    await page.keyboard.press('End');
     await page.keyboard.insertText('!');
     await wait('草稿😎!');
     await enter();await wait('Hello');

@@ -75,6 +75,23 @@ const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 
   assert.deepEqual([...new Set(asked.map(a => a.replace(' UA', '')))].filter(h => !h.startsWith('127.0.0.1')).sort(), ['api.open-meteo.com', 'api.weather.gov', 'earthquake.usgs.gov', 'geocoding-api.open-meteo.com', 'news.google.com', 'translate.googleapis.com']);
   await page.waitForTimeout(1500);
   assert.equal(store[CRM]['msgr:42'].timezone, 'America/Chicago', 'timezone saved');
+  const {frameTree} = await s.send('Page.getFrameTree');
+  const {executionContextId} = await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+  const stamp = await s.send('Runtime.evaluate',{contextId:executionContextId,returnByValue:true,expression:`(() => {
+    const node = document.createElement('time');
+    node.dateTime = '2026-01-10T18:00:00Z';
+    const original = JSON.stringify;
+    let copied = 0;
+    JSON.stringify = function (value, ...rest) {
+      if (value?.['msgr:42']) copied++;
+      return original.call(this, value, ...rest);
+    };
+    try { return {clock:__btCustomerStamp(node), copied}; }
+    finally { JSON.stringify = original; }
+  })()`});
+  assert(!stamp.exceptionDetails,stamp.exceptionDetails?.exception?.description);
+  assert.match(stamp.result.value.clock,/12:00/);
+  assert.equal(stamp.result.value.copied,0,'customer timestamp must not serialize the contact table');
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('PASS customer city: local time, weather, official alerts, earthquakes, news');

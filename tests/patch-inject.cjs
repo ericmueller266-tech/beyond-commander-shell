@@ -121,18 +121,50 @@ test('no extension is loaded once a profile is migrated', () => {
   assert.match(cs, /if \(!patchMigrated\(key\) && !greenFor\(key\)\) args\.AddRange\(/);
 });
 
-function loadCompatRuntime() {
+function loadCompatRuntime(overrides = {}) {
   const noop = () => {};
-  function Document() {} Document.prototype.createElement = noop;
+  function Document() {}
+  Document.prototype.createElement = function () {
+    return {ownerDocument:this, isConnected:true, getRootNode:() => this};
+  };
   const win = { location: { href: 'http://127.0.0.1:7790/?workspace=1', origin: 'http://127.0.0.1:7790' }, Document,
     document: { readyState: 'complete', hidden: false, documentElement: {}, addEventListener: noop },
     MutationObserver: class { observe() {} }, addEventListener: noop, setInterval: noop, setTimeout, clearTimeout, crypto: require('node:crypto').webcrypto, console };
   win.top = win; win.window = win;
+  Object.setPrototypeOf(win.document, Document.prototype);
   const ctx = vm.createContext(win);
-  Object.assign(ctx, {Request, Response, Headers, URL, DOMException, atob});
+  Object.assign(ctx, {Request, Response, Headers, URL, DOMException, atob}, overrides);
   vm.runInContext(fs.readFileSync(path.join(tmp, 'inject/bt-runtime.js'), 'utf8'), ctx);
   return ctx;
 }
+
+test('detached styles stop polling after collection and owned styles remount once', () => {
+  let sync, reads = 0;
+  const refs = [];
+  const ctx = loadCompatRuntime({
+    WeakRef:class {
+      constructor(node) { this.node = node; refs.push(this); }
+      deref() { reads++; return this.node; }
+    },
+    CSSStyleSheet:class { replaceSync(text) { this.text = text; } },
+    setInterval(fn, delay) { if (delay === 1000 && fn.name === 'syncStyles') sync = fn; }
+  });
+  const doc = ctx.document;
+  doc.adoptedStyleSheets = [];
+  // 模拟回收结果，避免依赖特定引擎触发 GC 的时机。
+  for (let i = 0; i < 50; i++) doc.createElement('style');
+  sync();
+  assert.equal(doc.adoptedStyleSheets.length, 50);
+  for (const ref of refs.slice(1)) ref.node = undefined;
+  refs[0].node.isConnected = false;
+  sync();
+  assert.equal(doc.adoptedStyleSheets.length, 0);
+  refs[0].node.isConnected = true;
+  reads = 0;
+  sync(); sync();
+  assert.equal(reads, 2, 'collected styles are removed from later scans');
+  assert.equal(doc.adoptedStyleSheets.length, 1);
+});
 
 test('compat fetch releases abort listeners after success, host failure and cancellation', async () => {
   const {getEventListeners} = require('node:events');

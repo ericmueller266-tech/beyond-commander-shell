@@ -1,129 +1,129 @@
 编号	等级	核对内容	关联入口	用例定位文本
-746-1	P1	损坏配置和重复字段	tests/launch/StorageSnapshots.cs	-
-746-2	P1	浏览器路径含空格或中文	tests/launch/BrowserProfiles.cs	-
-746-3	P2	比特列表截断	tests/launch/BrowserProfiles.cs	-
-746-4	P2	AdsPower 异常分页	tests/launch/BrowserProfiles.cs	-
-746-5	P2	释放与关窗状态	tests/launch/BrowserProfiles.cs	-
-746-6	P2	本机 IPv6 地址	tests/launch/BrowserProfiles.cs	-
-746-7	P2	环境排序与占位	tests/launch/BrowserProfiles.cs	-
-746-8	P1	删除归属与固定项	tests/launch/BrowserProfiles.cs	-
+746-1	P1	损坏配置和重复字段	tests/launch/StorageSnapshots.cs	Reject(patch, duplicate)
+746-2	P1	浏览器路径含空格或中文	tests/launch/BrowserProfiles.cs	Browser process profile mismatch
+746-3	P2	比特列表截断	tests/launch/BrowserProfiles.cs	Missing totalNum lost second page
+746-4	P2	AdsPower 异常分页	tests/launch/BrowserProfiles.cs	Malformed AdsPower page accepted
+746-5	P2	释放与关窗状态	tests/launch/BrowserProfiles.cs	释放失败仍显示独立窗口
+746-6	P2	本机 IPv6 地址	tests/launch/BrowserProfiles.cs	Local browser endpoint mismatch
+746-7	P2	环境排序与占位	tests/launch/BrowserProfiles.cs	AdsPower order or pending workspace lost
+746-8	P1	删除归属与固定项	tests/launch/BrowserProfiles.cs	Profile volume or file index does not match Win32
 746-9	P3	移除过期同步入口	src/Core/Core.D2_Crm.cs	-
-746-10	P2	同进程窗口聚合与关闭	tests/launch/BrowserProfiles.cs	-
-746-11	P2	菜单与前台交接	tests/launch/BrowserProfiles.cs	-
-746-12	P1	退出遇异常列表	tests/launch/BrowserProfiles.cs	-
-746-13	P2	非 ASCII 数字角标	tests/launch/BrowserProfiles.cs	-
-746-14	P1	多开进程回收	tests/launch/BrowserProfiles.cs	-
-746-15	P2	旧配置与备份迁移	tests/launch/Program.cs	-
-746-16	P1	安装时自定义窗口标题	tests/setup-close-title.ps1	-
-746-17	P2	快捷方式参数	installer/ShortcutAppearance.ps1	-
-746-18	P2	旧版 Signal 导入	tests/signal-import.ps1	-
-746-19	P2	城市选择遇迟到结果	tests/e2e/crm-city.cjs	-
-746-20	P2	网页桥城市字段	tests/e2e/signal-translation.mjs	-
-746-21	P2	切聊天后通道提示	tests/e2e/signal-translation-panels.cjs	-
-746-22	P2	严格重试和服务标记	tests/e2e/signal-translation-panels.cjs	-
+746-10	P2	同进程窗口聚合与关闭	tests/launch/BrowserProfiles.cs	Shared process was counted more than once
+746-11	P2	菜单与前台交接	tests/launch/BrowserProfiles.cs	Dismissed menu accepted delayed resize
+746-12	P1	退出遇异常列表	tests/launch/BrowserProfiles.cs	Malformed activity treated as closed
+746-13	P2	非 ASCII 数字角标	tests/launch/BrowserProfiles.cs	Localized title disrupted unread counts
+746-14	P1	多开进程回收	tests/launch/BrowserProfiles.cs	Early child exit went to the wrong owner
+746-15	P2	旧配置与备份迁移	tests/launch/Program.cs	Legacy backup content changed
+746-16	P1	安装时自定义窗口标题	tests/setup-close-title.ps1	Custom host title not recognized
+746-17	P2	快捷方式参数	tests/setup-close-title.ps1	Shortcut dialog construction not tested
+746-18	P2	旧版 Signal 导入	tests/signal-import.ps1	bad imported row:
+746-19	P2	城市选择遇迟到结果	tests/e2e/crm-city.cjs	late city response must not set a different city’s timezone
+746-20	P2	网页桥城市字段	tests/e2e/signal-translation-panels.cjs	staleSave:await page.evaluate
+746-21	P2	切聊天后通道提示	tests/e2e/signal-translation-panels.cjs	destination,serviceTitle,retryHint
+746-22	P2	严格重试和服务标记	tests/e2e/signal-translation-panels.cjs	retryHint:'同一通道重试成功
 746-23	P0	POF 后台刷新保留当前和暂存草稿	tests/e2e/sites-send-safety.cjs	POF background refresh with current, parked, native and empty drafts
 746-24	P0	整栏重挂仍有草稿	tests/e2e/safe-composer.cjs	field.value,'Reply in B','remount '
 746-25	P0	视频来源和附件标识变化后取消配文	tests/e2e/wa-send-safety.cjs	await expectSent('caption recheck after changing '
-746-26	P2	WhatsApp 侧栏和独立时区	tests/e2e/wa-language.cjs	-
-746-27	P2	历史消息去重	tests/e2e/history-scan-benchmark.cjs	-
-746-28	P2	损坏的首页配置	tests/e2e/signal-entry.cjs	-
-746-29	P2	地址数量和存储失败	tests/e2e/signal-entry.cjs	-
-746-30	P3	重复开关面板	tests/e2e/signal-entry.cjs	-
-746-31	P2	翻译审阅截断	tests/translation-review.cjs	-
-746-32	P1	媒体切换与预览	tests/e2e/safe-composer.cjs	-
+746-26	P2	WhatsApp 侧栏和独立时区	tests/e2e/wa-language.cjs	assert.equal(await page.locator('#ct-border-style').count(),1)
+746-27	P2	历史消息去重	tests/e2e/history-scan-benchmark.cjs	列表直属文本和子消息重复
+746-28	P2	损坏的首页配置	tests/e2e/signal-entry.cjs	assert.deepEqual(await saved(),data)
+746-29	P2	地址数量和存储失败	tests/e2e/signal-entry.cjs	assert.deepEqual(await saved(),full.slice(0,59))
+746-30	P3	重复开关面板	tests/e2e/signal-entry.cjs	assert.equal(await listeners(),start)
+746-31	P2	翻译审阅截断	tests/translation-review.cjs	missing or truncated translation checks fail immediately
+746-32	P1	媒体切换与预览	tests/e2e/sites-send-safety.cjs	must not transfer files to a different chat
 746-33	P0	整包失败保留客户和撤销点	tests/e2e/crm-store.cjs	import and undo keep settings, customers and recovery data together
-746-34	P2	提交与概览刷新	tests/e2e/signal-entry.cjs	-
+746-34	P2	提交与概览刷新	tests/e2e/signal-entry.cjs	assert.match(await page.locator('#imNote').textContent(),/导入完成.*刷新失败/)
 746-35	P0	全选失败转移焦点后不得退格	tests/e2e/wa-send-safety.cjs	deletes:0,otherKeys:[],other:'another draft'
-746-36	P1	异常终止的翻译	tests/signal-panel-store/BridgeDiffTests.cs	-
-746-37	P2	取消排队与复用	tests/signal-panel-store/StabilityTests.cs	-
+746-36	P1	异常终止的翻译	tests/signal-panel-store/TranslationTests.cs	Truncated translation accepted or misclassified:
+746-37	P2	取消排队与复用	tests/signal-panel-store/StabilityTests.cs	Translation queue did not drain
 746-38	P3	移除旧管理入口	tests/e2e/bundle-references.cjs	-
-746-39	P1	损坏账号行与副本	tests/signal-panel-store/AccountTests.cs	-
-746-40	P1	旧账号隔离与端口冲突	tests/signal-panel-store/AccountTests.cs	-
-746-41	P2	增删账号后列表	tests/signal-panel-store/AccountAdminTests.cs	-
-746-42	P2	等长媒体换源	tests/signal-panel-store/BridgeDiffTests.cs	-
-746-43	P1	大库写入与重读	tests/signal-panel-store/DataTests.cs	-
-746-44	P2	启动时退出	tests/signal-panel-store/ProcessTests.cs	-
-746-45	P2	媒体格式与失败恢复	tests/win/media-format-real.mjs	-
-746-46	P3	启动顺序与副本修复	tests/signal-panel-store/AccountTests.cs	-
-746-47	P2	搜索翻译缓存回收	tests/signal-panel-store/BridgeDiffTests.cs	-
-746-48	P1	候选与完成状态	tests/signal-panel-store/BridgeDiffTests.cs	-
-746-49	P2	账号与顶栏时区	tests/e2e/nav-clock.cjs	-
-746-50	P2	体检迟到与面板关闭	tests/e2e/host-loading.cjs	-
-746-51	P1	离线编辑和共享库	tests/launch/Program.cs	-
-746-52	P1	环境数据校验	tests/launch/Program.cs	-
-746-53	P1	旧共享库备份	tests/launch/StorageSnapshots.cs	-
-746-54	P1	升级回退不完整	tests/upgrade-panel-flag.ps1	-
-746-55	P1	离线评测输出保留	tests/eval-run.cjs	-
-746-56	P2	分片续跑	tests/eval-run.cjs	-
-746-57	P2	桌宠切换与撤销	tests/e2e/pet-actions.cjs	-
-746-58	P2	桌宠合并	tests/e2e/pet-actions.cjs	-
-746-59	P2	手动复查优先	tests/launch/Program.cs	-
-746-60	P1	损坏数据隔离	tests/signal-panel-store/DataTests.cs	-
-746-61	P2	低采样率录音	tests/launch/Program.cs	-
+746-39	P1	损坏账号行与副本	tests/signal-panel-store/Program.cs	unrecoverable accounts reject mutation
+746-40	P1	旧账号隔离与端口冲突	tests/signal-panel-store/AccountTests.cs	start: web port taken -> clear error
+746-41	P2	增删账号后列表	tests/signal-panel-store/AccountAdminTests.cs	remove: account and its data removed
+746-42	P2	等长媒体换源	tests/signal-panel-store/MediaTests.cs	same-length replacement after cache expiry cannot reuse old ETag
+746-43	P1	大库写入与重读	tests/signal-panel-store/ExtrasTests.cs	JSON indentation cannot make saved data unreadable
+746-44	P2	启动时退出	tests/signal-panel-store/AccountTests.cs	exit: drain active start and clear pending
+746-45	P2	媒体格式与失败恢复	tests/win/media-format-real.mjs	不是动图（
+746-46	P3	启动顺序与副本修复	tests/signal-panel-store/Program.cs	two distinct broken runtime files backed up without delay
+746-47	P2	搜索翻译缓存回收	tests/signal-panel-store/AdultGifTests.cs	GIF search: failed lookup cannot evict its newer successful retry
+746-48	P1	候选与完成状态	tests/signal-panel-store/TranslationTests.cs	"candidates":[null,{"finishReason":"MAX_TOKENS"
+746-49	P2	账号与顶栏时区	tests/e2e/nav-clock.cjs	等待新顶栏时不能沿用另一个账号的时区
+746-50	P2	体检迟到与面板关闭	tests/e2e/host-loading.cjs	assert.equal(await page.locator('#modalTitle').textContent(), '保留当前操作'
+746-51	P1	离线编辑和共享库	tests/launch/Program.cs	First offline edit overwrote a shared reply with a colliding ID
+746-52	P1	环境数据校验	tests/launch/StorageSnapshots.cs	Malformed workspace collection not recovered
+746-53	P1	旧共享库备份	tests/launch/StorageSnapshots.cs	Reject(replies, library.Replace("\"phrases\":[]", "\"phrases\":[null]"))
+746-54	P1	升级回退不完整	tests/upgrade-panel-flag.ps1	Rollback changed an earlier file before checking the last backup
+746-55	P1	离线评测输出保留	tests/eval-run.cjs	evaluation preserves raw rows
+746-56	P2	分片续跑	tests/eval-run.cjs	checks resume identity and rejects invalid shards offline
+746-57	P2	桌宠切换与撤销	tests/e2e/pet-actions.cjs	cancel discards the preview even for the same skin id
+746-58	P2	桌宠合并	tests/e2e/pet-actions.cjs	one option per saved pet while editing
+746-59	P2	手动复查优先	tests/launch/Program.cs	manual recheck lost to the previous inspection
+746-60	P1	损坏数据隔离	tests/signal-panel-store/StabilityTests.cs	Reject("invalid mutation"
+746-61	P2	低采样率录音	tests/launch/Program.cs	wav.Length != 32044
 746-62	P3	扩展枚举	src/Modules/ExtensionManifests.cs	-
-746-63	P2	深色菜单	tests/e2e/signal-entry.cjs	-
-746-64	P2	重复挂载样式	tests/e2e/bundle-references.cjs	-
+746-63	P2	深色菜单	tests/e2e/signal-entry.cjs	Signal menu contrast
+746-64	P2	重复挂载样式	tests/patch-inject.cjs	collected styles are removed from later scans
 746-65	P3	废弃工作台入口	tests/e2e/host-loading.cjs	-
-746-66	P2	弹窗遮罩	tests/launch/Program.cs	-
-746-67	P2	文字绘制和滚动	tests/launch/Program.cs	-
-746-68	P3	窄框和选取清理	tests/e2e/signal-picker-focus.cjs	-
-746-69	P2	脚本错误断言	tests/e2e/wa-bubble-style.cjs	-
-746-70	P2	消息预览点击保护	tests/e2e/signal-desktop.cjs	-
-746-71	P2	双世界与部分注册	tests/e2e/bundle-references.cjs	-
-746-72	P3	托盘测试路径编码	tests/signal-tray.ps1	-
-746-73	P1	损坏的折叠状态	tests/e2e/host-loading.cjs	-
-746-74	P2	账号行与分组	tests/e2e/host-loading.cjs	-
-746-75	P2	追问保留新输入	tests/e2e/ai-scan.cjs	-
-746-76	P3	语言表和粤语	tests/e2e/settings-layout.cjs	-
-746-77	P2	顶栏文字	tests/e2e/host-loading.cjs	-
-746-78	P2	主题与动效	tests/e2e/host-loading.cjs	-
-746-79	P2	结果重号	tests/test_eval_score.py	-
-746-80	P2	字面大小写	tests/test_eval_score.py	-
-746-81	P2	缺失记录配对	tests/test_eval_score.py	-
-746-82	P3	中位数与内存缺值	tests/test_eval_score.py	-
-746-83	P2	锁屏迟到回执	tests/e2e/host-loading.cjs	-
-746-84	P2	防重复保存	tests/e2e/host-loading.cjs	-
-746-85	P2	反复打开菜单	tests/e2e/host-loading.cjs	-
-746-86	P2	切设置标签后更新	tests/e2e/settings-layout.cjs	-
-746-87	P2	历史插入后首次按键	tests/e2e/multi-page.cjs	-
+746-66	P2	弹窗遮罩	tests/dialogcover/Program.cs	已观测到停靠窗口重新显示或收到隐藏请求
+746-67	P2	文字绘制和滚动	tests/branddialog/Program.cs	cannot scroll to the final line
+746-68	P3	窄框和选取清理	tests/e2e/signal-picker-focus.cjs	assert(field.scrollHeight>field.height)
+746-69	P2	脚本错误断言	tests/e2e/wa-bubble-style.cjs	bubble rendering and reload must preserve page execution
+746-70	P2	消息预览点击保护	tests/e2e/signal-desktop.cjs	hover preview must not select the conversation
+746-71	P2	双世界与部分注册	tests/patch-inject.cjs	no additions to the page global
+746-72	P3	托盘测试路径编码	tests/signal-tray.ps1	released badge still present
+746-73	P1	损坏的折叠状态	tests/e2e/host-loading.cjs	折叠记录格式异常时工作台仍能启动
+746-74	P2	账号行与分组	tests/e2e/host-loading.cjs	未分组的 Signal 桌面账号也要出现在罗盘中
+746-75	P2	追问保留新输入	tests/e2e/ai-scan.cjs	failed follow-up preserves newer input
+746-76	P3	语言表和粤语	tests/e2e/settings-layout.cjs	粤语只能出现一次
+746-77	P2	顶栏文字	tests/e2e/host-loading.cjs	比特浏览器 编号 34
+746-78	P2	主题与动效	tests/e2e/host-loading.cjs	assert.equal(compass[mode][1], 'paused', mode)
+746-79	P2	结果重号	tests/test_eval_score.py	def test_rejects_duplicate_comet_system
+746-80	P2	字面大小写	tests/test_eval_score.py	def test_case_sensitive_literal
+746-81	P2	缺失记录配对	tests/test_eval_score.py	def test_unscored_pair_not_counted_as_complete
+746-82	P3	中位数与内存缺值	tests/test_eval_score.py	def test_variant_latency_and_memory
+746-83	P2	锁屏迟到回执	tests/e2e/host-loading.cjs	.lock-dlg-err:not(:empty)
+746-84	P2	防重复保存	tests/e2e/host-loading.cjs	assert.deepEqual(delayedSaves, [['pin', 1, false], ['ai', 1, false]]
+746-85	P2	反复打开菜单	tests/e2e/host-loading.cjs	连续回退到页面菜单时只监听当前菜单
+746-86	P2	切设置标签后更新	tests/e2e/settings-layout.cjs	更新完成提示不能放在隐藏的分类里
+746-87	P2	历史插入后首次按键	tests/e2e/multi-page.cjs	f.x>=box.x&&f.x<box.x+box.width
 749-R1	P0	坏撤销点拒绝恢复	tests/e2e/crm-store.cjs	assert.deepEqual(local,original)
 749-R2	P0	乱序文件读取仅导入最终选择	tests/e2e/crm-import.cjs	文件读取和解锁乱序都只导入最终选择
-749-R3	P2	视频预览取消	tests/e2e/video-wallpaper.cjs	-
-749-R4	P1	侧栏搜索	tests/e2e/wa-language.cjs	-
-749-R5	P1	后台慢页不阻塞当前页	tests/launch/BrowserProfiles.cs	-
-749-R6	P2	设置失败状态	tests/e2e/settings-layout.cjs	-
-749-R7	P2	限流提示	tests/e2e/settings-layout.cjs	-
-749-H1	P1	损坏结构预览	tests/launch/StorageSnapshots.cs	-
-749-H2	P1	临时占用与旧副本	tests/launch/Program.cs	-
-749-H3	P1	旧明文严格读取	tests/launch/Program.cs	-
-749-H4	P1	同号话术来源	tests/launch/Program.cs	-
-749-H5	P1	回退预检	tests/upgrade-panel-flag.ps1	-
-749-H6	P2	备份互斥	tests/launch/StorageSnapshots.cs	-
-749-H7	P2	手动复查优先级	tests/launch/Program.cs	-
-749-H8	P2	列表顺序与索引	tests/launch/BrowserProfiles.cs	-
-749-H9	P2	恢复中选择	tests/e2e/host-loading.cjs	-
-749-H10	P2	可见页与迟到结果	tests/launch/BrowserProfiles.cs	-
-749-S1	P1	丢失主表与完整副本	tests/signal-panel-store/AccountTests.cs	-
-749-S2	P1	独立账号迁移	tests/signal-panel-store/AccountAdminTests.cs	-
-749-S3	P2	网页桥装配	tests/e2e/signal-translation.mjs	-
-749-S4	P2	窄屏渲染	tests/e2e/signal-translation-panels.cjs	-
-749-S5	P1	窄屏联系人	tests/e2e/signal-translation-panels.cjs	-
+749-R3	P2	视频预览取消	tests/e2e/video-wallpaper.cjs	assert.deepEqual(keys,[saved.wallVideo])
+749-R4	P1	侧栏搜索	tests/e2e/wa-login-guard.cjs	已打开的资料抽屉保持可见
+749-R5	P1	后台慢页不阻塞当前页	tests/launch/BrowserProfiles.cs	已确认可见的当前页仍在等待其他窗口或后台标签
+749-R6	P2	设置失败状态	tests/e2e/settings-layout.cjs	getByText('重试更新',{exact:true}).isVisible(),true
+749-R7	P2	限流提示	tests/e2e/wa-language.cjs	请求过于频繁，60 秒后再试
+749-H1	P1	损坏结构预览	tests/launch/StorageSnapshots.cs	Broken backup accepted
+749-H2	P1	临时占用与旧副本	tests/launch/Program.cs	Locked contact file was modified
+749-H3	P1	旧明文严格读取	tests/launch/Program.cs	Failed to recover legacy settings and preserve corrupt input
+749-H4	P1	同号话术来源	tests/launch/Program.cs	First offline deletion affected an unrelated shared reply
+749-H5	P1	回退预检	tests/upgrade-panel-flag.ps1	Rollback mixed versions before detecting a locked destination
+749-H6	P2	备份互斥	tests/launch/Program.cs	Manual backup overlapped restore
+749-H7	P2	手动复查优先级	tests/launch/Program.cs	manual recheck lost to the previous inspection
+749-H8	P2	列表顺序与索引	tests/launch/BrowserProfiles.cs	AdsPower order or pending workspace lost
+749-H9	P2	恢复中选择	tests/e2e/host-loading.cjs	a reveal or stale reply must not rebuild or switch the selected account
+749-H10	P2	可见页与迟到结果	tests/launch/BrowserProfiles.cs	迟到的旧窗口回执改变了当前顶栏
+749-S1	P1	丢失主表与完整副本	tests/signal-panel-store/Program.cs	missing primary and damaged backup block edits
+749-S2	P1	独立账号迁移	tests/signal-panel-store/DataTests.cs	migration and backup preserve independent imported profile
+749-S3	P2	网页桥装配	tests/signal-dynamic-port.mjs	dynamic-port patch must be present in the prepared bridge
+749-S4	P2	窄屏渲染	tests/e2e/signal-translation-panels.cjs	translation controls dock vertically
+749-S5	P1	窄屏联系人	tests/e2e/signal-translation-panels.cjs	recipient visible alongside account and expanded rail
 749-C1	P0	同一会话编号跨账号隔离草稿与语言	tests/e2e/sites-send-safety.cjs	field.value==='共享编号草稿 '+path
 749-C2	P0	局部拆卸后重建工具栏保留草稿	tests/e2e/safe-composer.cjs	mode==='tab-and-root'
 749-C3	P0	相册改选和 srcset 变化取消配文	tests/e2e/wa-send-safety.cjs	['source','attachment','selection','srcset']
-749-C4	P1	跨区文件输入框	tests/e2e/wa-send-safety.cjs	-
-749-C5	P2	引用与失联	tests/e2e/signal-desktop.cjs	-
-749-C6	P2	拖动撤销	tests/e2e/wa-language.cjs	-
+749-C4	P1	跨区文件输入框	tests/e2e/sites-send-safety.cjs	assert.equal(state.file,mode==='other'?undefined:'previous.mp4',mode)
+749-C5	P2	引用与失联	tests/e2e/signal-desktop.cjs	assert.ok(log.includes('lost hello') && log.includes('hello'))
+749-C6	P2	拖动撤销	tests/e2e/wa-language.cjs	assert.deepEqual(await page.locator('body').evaluate(n=>[n.style.userSelect,n.style.cursor]),['text','auto'])
 755-D1	P0	同号异文合并保留双方	tests/e2e/crm-store.cjs	same ID preserves both versions
 755-D2	P0	损坏回收站不覆盖	tests/e2e/crm-store.cjs	corrupt trash or follow-up records cannot be overwritten
 755-D3	P0	异常空值不传播删除	tests/e2e/crm-no-loss.cjs	异常空值不会映射为清空指令
 755-T1	P1	网址邮箱缺失或重复	tests/e2e/safe-composer.cjs	lost or duplicated address keeps original draft
-755-W2	P1	窗口归还无响应	tests/launch/WindowReady.cs	-
-755-W1	P2	谷歌小窗跳转取消	tests/launch/GoogleMini.cs	-
-755-T2	P2	清缓存时在途翻译	tests/stability.cjs	-
-755-F1	P2	行内片段扫描	tests/e2e/history-scan-benchmark.cjs	-
+755-W2	P1	窗口归还无响应	tests/launch/WindowReady.cs	窗口恢复后未正常收回并遮挡
+755-W1	P2	谷歌小窗跳转取消	tests/launch/GoogleMini.cs	blocked redirect must allow retry
+755-T2	P2	清缓存时在途翻译	tests/translation-cache.cjs	clearing translations separates active requests, waiters and completed cache hits
+755-F1	P2	行内片段扫描	tests/e2e/history-scan-benchmark.cjs	分段正文没有合并
 755-R8	P2	发送成功关闭模拟输入	tests/e2e/safe-composer.cjs	reply timer stops on approved
-755-Q1	P3	引用工具栏跨帧测量	tests/e2e/safe-composer.cjs	-
+755-Q1	P3	引用工具栏跨帧测量	tests/e2e/safe-composer.cjs	assert(Math.abs(button.send.x-mic.x-mic.width/2)<1
 755-Q2	P3	小窗说明	tests/launch/GoogleMini.cs	-
 755-Q3	P3	宿主重复查询	tests/launch/FinalHardening.cs	-
 761-edit	重点复查	WhatsApp 改标点后回车与对勾仅保存原消息	tests/e2e/safe-composer.cjs	WhatsApp edit checkmark and Enter
@@ -143,11 +143,11 @@
 761-D08	P1	损坏的客户资料不导出空备份	tests/e2e/crm-import.cjs	损坏客户表不导出空备份
 761-D09	P1	坏工作区集合拒绝恢复	tests/launch/StorageSnapshots.cs	invalid workspace collection types
 761-D10	P2	缺编号历史跟进可编辑	tests/e2e/crm-no-loss.cjs	仍能原位编辑
-761-D11	P2	客户时区读取开销	tests/e2e/crm-city.cjs	-
+761-D11	P2	客户时区读取开销	tests/e2e/crm-city.cjs	customer timestamp must not serialize the contact table
 761-W1	P2	未读数总和不变时仍更新预览	tests/unread-card/Program.cs	unread preview follows per-page changes
 761-W2	P2	避免重复定位未移动的通知卡	tests/unread-card/Program.cs	only displaced cards receive
 761-WT1	P2	异步回复重排消息循环	tests/unread-card/Program.cs	async two-line resize restacks reply
-761-WT2	P2	原生窗口检查进程隔离	tests/launch/Program.cs	-
+761-WT2	P2	原生窗口检查进程隔离	tests/launch/Program.cs	Browser fixtures left a new synchronization context before native startup
 761-W3	P3	清理无调用的窗口代码	tests/launch/WindowReady.cs	-
 761-W7	P2	挂断后立即重拨和历史通知	tests/e2e/signal-recovery.cjs	quick redial, dismissal, replacement
 761-S7	P0	失败附件保留单次查看并与新稿隔离	tests/e2e/signal-translation.mjs	preserve view once after
@@ -156,22 +156,22 @@
 761-T4	P2	日文回填后核对提示	tests/e2e/signal-translation.mjs	first send still requires review
 761-S6	P2	中文附件名只处理发出副本	tests/e2e/signal-translation.mjs	normal send and forward preserve files
 761-ST1	P2	局部重挂测试保留根	tests/e2e/safe-composer.cjs	if(mode!=='partial')n.remove()
-761-CI1	P2	评测报告写回失败不能通过	tests/release-version.cjs	-
+761-CI1	P2	评测报告写回失败不能通过	tests/release-version.cjs	evaluation report jobs stop on success and fail if all write attempts fail
 761-T3	P2	全部目标语言人工修订	tests/e2e/signal-translation.mjs	correction memory for all menu languages
 761-S5	P1	媒体重连保持账号一致	tests/e2e/sites-send-safety.cjs	reconnected account must agree
 761-W5	P2	比特后台启动不抢前台	tests/launch/BrowserProfiles.cs	比特后台启动不打扰前台
-761-T2	P1	录音通道关闭与选择	tests/e2e/listen-pane.cjs	-
+761-T2	P1	录音通道关闭与选择	tests/e2e/listen-pane.cjs	消息通道关闭时按输入通道翻译
 761-D13	P1	已停止账号不参与更新恢复	tests/signal-panel-store/BackgroundTests.cs	explicit stop
-761-U1	P3	中文目标提示	tests/e2e/settings-layout.cjs	-
-761-T1	P2	西语肯定句上下文	tests/local-translate-accuracy.cjs	-
+761-U1	P3	中文目标提示	tests/e2e/settings-layout.cjs	中文（允许发送中文原文）
+761-T1	P2	西语肯定句上下文	tests/local-translate-accuracy.cjs	Spanish me cuadra only gets the negative reference with an explicit no
 761-D12	P0	损坏跟进不能同步成合法删除	tests/launch/Program.cs	Signal follow-up rejects damaged rows
 761-W4	P1	拖动跳过停泵窗口且可收回	tests/launch/WindowReady.cs	拖动跳过停泵窗口
 761-I1	P1	回退前检查全部目标可写	tests/upgrade-panel-flag.ps1	locked destination rejected
-761-M01	P3	客户记录共享合并逻辑	tests/e2e/crm-store.cjs	-
+761-M01	P3	客户记录共享合并逻辑	tests/e2e/crm-store.cjs	old key removed after merge
 761-B1	P0	网页桥拒绝损坏的联系人	tests/signal-panel-store/BridgeDiffTests.cs	bridge diff: reject corrupted contact
 761-B2	P0	拒绝覆盖损坏的备注	tests/signal-panel-store/BridgeDiffTests.cs	bridge diff: reject damaged note
-761-F1	P2	历史消息扫描成本	tests/e2e/history-scan-benchmark.cjs	-
-761-BT1	P2	模拟账号写入路径隔离	tests/signal-panel-store/FakeApps.cs	-
+761-F1	P2	历史消息扫描成本	tests/e2e/history-scan-benchmark.cjs	缺失或错位
+761-BT1	P2	模拟账号写入路径隔离	tests/signal-panel-store/AccountTests.cs	start: bridge told where Signal's debug port file is
 R01	P0	备份完成后其他页新增跟进时取消整体替换	tests/e2e/crm-no-loss.cjs	面板备份后另一页已保存的跟进不得被整体替换
 R02	P0	翻译偏好并发保存后不允许旧整包导入和撤销	tests/launch/StorageSnapshots.cs	Stale undo erased an acknowledged settings change
 R03	P1	释放未结束时不能提前收回	tests/launch/BrowserProfiles.cs	释放期间的右键收回、侧栏点击、失败回滚与重试
@@ -198,7 +198,7 @@ UX11	回归	普通网页发送与手动确认计时器	tests/fixtures/reply-cloc
 UX12	回归	Telegram 空翻译与草稿回填后重试	tests/e2e/telegram.cjs	restored ProseMirror draft and clean retry
 UX13	回归	保护加载中只阻止聊天操作	tests/e2e/sites-send-safety.cjs	standalone lock, search and button-only popup
 UX14	回归	中日粤目标与原稿保护	tests/e2e/wa-send-safety.cjs	unchanged Chinese source cannot be approved as Cantonese
-UX15	回归	安全框多行与缩放	tests/e2e/composer-render.cjs	-
+UX15	回归	安全框多行与缩放	tests/e2e/composer-render.cjs	assert(field.width>0&&field.x+field.width/2<=shield.x-shield.width/2+1)
 UX16	回归	发送后恢复焦点且不抢主动点击	tests/e2e/safe-composer.cjs	IME isolation and deliberate focus changes
 UX17	回归	谷歌翻译小窗独立开关	tests/e2e/google-mini.cjs	independent dock
 UX18	回归	Signal 翻译失败保留输入	tests/e2e/signal-picker-focus.cjs	empty and wrong-language translation retain draft
@@ -216,3 +216,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-L1	P2	兼容运行时请求结束后移除取消监听	tests/patch-inject.cjs	compat fetch releases abort listeners
 769-S1	P0	Signal 账号重名或资料目录冲突时拒绝使用与恢复	tests/signal-panel-store/StabilityTests.cs	Unsafe profile operations:
 769-Q1	P2	临时目录带 private 时仍准确检查启动报错脱敏	tests/signal-panel-store/AppTests.cs	state hides startup details
+769-Q2	回归	消息菜单选反应和更换或取消引用时逐帧保留选区	tests/e2e/safe-composer.cjs	menu actions preserve the selected draft range
