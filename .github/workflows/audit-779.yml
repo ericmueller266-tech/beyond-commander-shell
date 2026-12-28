@@ -1,0 +1,108 @@
+name: Audit 779 evidence
+on:
+  push:
+    branches: [codex/full-audit-779]
+permissions:
+  contents: read
+env:
+  BASE: 4fb876d56061a7c7bb1bd0c69d479642d21b1079
+  TREE: e5479694c6783f75c725a7569ae7f82a0836dfab
+jobs:
+  evidence:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[checks-only]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Verify exact source, inventory and independent patch replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse 'build-779^{commit}')" = "$BASE"
+          test "$(git rev-parse "$BASE^{tree}")" = "$TREE"
+          git merge-base --is-ancestor "$BASE" HEAD
+          mkdir evidence
+          git diff --check "$BASE" HEAD
+          git -c core.quotePath=false diff --name-status -M "$BASE" HEAD > evidence/changes.tsv
+          git -c core.quotePath=false diff --stat build-775 "$BASE" > evidence/775-779.txt
+          git diff --full-index --binary "$BASE" HEAD > evidence/review.patch
+          (
+            export GIT_INDEX_FILE="$RUNNER_TEMP/replay.index"
+            git read-tree "$BASE"
+            git apply --cached --binary evidence/review.patch
+            test "$(git write-tree)" = "$(git rev-parse 'HEAD^{tree}')"
+          )
+          python3 - <<'PY'
+          import csv, os, subprocess, pathlib
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+          root = pathlib.Path('evidence')
+          for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
+              tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
+              if label == '779':
+                  assert len(tree) == 816, len(tree)
+              with (root / (label+'.tsv')).open('w', encoding='utf-8') as out:
+                  tsv = csv.writer(out, delimiter='\t', lineterminator='\n')
+                  tsv.writerow(['文件','版本','字节','行数','未审范围'])
+                  for entry in tree:
+                      info, name = entry.decode().split('\t',1)
+                      sha = info.split()[2]
+                      data = git('cat-file','blob',sha)
+                      try:
+                          if b'\0' in data:
+                              raise ValueError()
+                          n = len(data.decode('utf-8-sig').splitlines())
+                          todo = '1-'+str(n) if n else '空文件'
+                      except ValueError:
+                          n, todo = '', '待核实资源或编码'
+                      tsv.writerow([name,sha,len(data),n,todo])
+              print(label,rev,len(tree))
+          items = list(csv.reader(git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines(),delimiter='\t'))[1:]
+          with (root / 'history.tsv').open('w', encoding='utf-8') as out:
+              tsv = csv.writer(out,delimiter='\t',lineterminator='\n')
+              tsv.writerow(['编号','级别','核对内容','入口','定位','候选匹配行','执行证据'])
+              for key,level,title,path,needle in items:
+                  hits = [] if needle == '-' else [str(i) for i,s in enumerate(pathlib.Path(path).read_text(encoding='utf-8-sig').splitlines(),1) if needle in s]
+                  tsv.writerow([key,level,title,path,needle,','.join(hits),'待复核'])
+          print('registry',len(items),'P0',sum(r[1]=='P0' for r in items),'unlocated',[r[0] for r in items if r[-1]=='-'])
+          PY
+          printf '%s\n' "$BASE" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$(git rev-parse 'HEAD^{tree}')" > evidence/resume.txt
+          cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-779-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: error
+  installer:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && github.event.created && contains(github.event.head_commit.message, '[checks-only]')
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Compare both published downloads without executing them
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = 'b6919c259786d674d50929e338f75a8b61a70d151383b72f330ccc2c2db1a63a'
+          foreach ($target in 'shell','releases') {
+            $url = "https://github.com/ericmueller266-tech/beyond-commander-$target/releases/download/build-779"
+            $path = Join-Path $env:RUNNER_TEMP "$target.exe"
+            Invoke-WebRequest "$url/BeyondCommander-Setup.exe" -OutFile $path
+            $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            $bytes = (Get-Item -LiteralPath $path).Length
+            if ($digest -ne $expected -or $bytes -ne 72500965) {throw "Unexpected installer on $target"}
+            $sig = (Get-AuthenticodeSignature -LiteralPath $path).Status
+            "$target $bytes $digest $sig" | Tee-Object -FilePath installer.txt -Append
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-verification
+          path: installer.txt
+          retention-days: 14
+          if-no-files-found: error
