@@ -15,10 +15,10 @@ on:
 permissions:
   contents: read
 
-# 连着推了好几次时只编最新的那一次（旧的那次直接取消），免得先推的后编完、把旧安装包标成“最新”
+# 审查分支保留正在执行的诊断。发布分支只编最新提交，避免旧包覆盖新包。
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || format('build-{0}', github.ref_name) }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/codex/full-audit-779' }}
 
 env:
   # Signal 网页桥等外部资源锁定到已验证的版本。网页补丁和工作台使用本仓库源码。

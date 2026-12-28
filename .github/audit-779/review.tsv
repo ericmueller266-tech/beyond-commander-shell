@@ -55,3 +55,15 @@ src/Modules/Maintenance.cs	all	恢复前校验主表、暂存、事务撤销、�
 tests/launch/StorageSnapshots.cs	all	临时目录、旧快照冲突、加密保存与并发撤销。新增客户基线回归。
 tests/launch/LaunchSmoke.csproj	all	宿主共享编译、字体及注入资源，条件复制网页桥。
 src/Core/Core.D2_Crm.cs	all	读取、归一化、三方合并、写盘与广播。单个基线损坏可在归一化后触发误删，候选改为按窗口重建。
+frontend/patch/background/bt-store.js	all	crm-sync 须比对本地快照，若该客户没有并发修改可执行宿主的删除。版本保护及旧版分步清理。
+frontend/adapters/whatsapp.js	all	对话、编辑、配文和名片表单分开，动态监听回收。无 ID 的同名联系人及新菜单结构需现场核验。
+frontend/adapters/telegram.js	all	K 与 A 的编辑器、模型、引用、相册和发送控制分开，依赖 URL、标题及引用识别变化。
+frontend/adapters/facebook.js	all	只在 messages 下启用主编辑器，根页弹窗独立保护。
+frontend/adapters/instagram.js	all	私信、两种域名、弹窗、气泡外观推断与居中提示过滤。首次识别后退路变化。
+frontend/adapters/textnow.js	all	路由参数参与草稿身份。隐藏列重新检测，布局变化时遍历后代有开销。
+frontend/adapters/snapchat.js	all	严格的无按钮回车判据，复读禁用及未知按钮，排除弹窗。
+frontend/adapters/pof.js	all	主列表之后的编辑器。整条气泡提取和发送方推测受头像及布局影响。
+frontend/adapters/badoo.js	all	带语言的消息路径、当前可操作按钮、旧版扩展排除。
+frontend/adapters/google-voice.js	all	账号和消息编号、缩略图就绪与顺序、自然焦点、键盘导航和布局回收。背景图片 URL 不证明解码完成。
+frontend/adapters/signal-desktop.js	all	Quill、表情面板和附件不共用入口。发送超时仅提示，桌面守护与网页桥独立。
+frontend/adapters/secondary.js	all	共用弹窗及原消息快照，要求唯一编辑器与保存控件。媒体节点未换而画布内容变化需继续复核。
