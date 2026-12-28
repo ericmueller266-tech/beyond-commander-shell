@@ -62,15 +62,16 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
         }
         if (mode==='form') return checked('');
         if (!el.getClientRects().length) invalid('unavailable');
-        // Media and Enter-only sends recheck the host's model in the dispatch task.
-        if (typeof tag === 'string' && (mode==='media' || location.protocol === 'file:' ||
+        // Recheck the committed model in the dispatch task. An inspection without a submitter needs no event listeners.
+        const commitProof=mode==='committed';
+        if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
           // Signal has no MAIN guard. Re-read after final acknowledgement as well
           // as before dispatch, with a separate one-use check for the form submit.
-          const suffixes=mode==='media' ? ['', '-click', '-submit', '-enter'] : [''];
+          const suffixes=mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''];
           for (const suffix of suffixes) {
             const event = 'bt-recheck-' + tag + suffix;
             const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
@@ -104,6 +105,8 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
           if (value!==el.value) invalid('mismatch');
           const controlled=probe(()=>reactProps()?.value);
           if (controlled!=null && String(controlled)!==value) invalid('mismatch');
+          // A DOM value or a tracker alone does not prove a framework commit.
+          if (commitProof && typeof controlled!=='string') invalid('unavailable');
           const tracked=probe(()=>el._valueTracker?.getValue());
           if (tracked!==undefined && tracked!==value) invalid('mismatch');
           return checked(value);
@@ -347,13 +350,14 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
             readable++;
           });
           if (readable>1) invalid('ambiguous');
-          if (mode==='media' && !matched) invalid('unavailable');
+          if ((mode==='media' || commitProof) && !matched) invalid('unavailable');
         } else {
           const children=probe(()=>props?.children);
           if (typeof children==='string') add(children);
         }
         const value=probe(()=>props?.value);
         if (typeof value==='string') add(value);
+        if (commitProof && !matched) invalid('unavailable');
         return checked(visible);
-      } catch { return mode==='host' || mode==='media' ? {reason} : null; }
+      } catch { return mode==='host' || mode==='media' || mode==='committed' ? {reason} : null; }
     };

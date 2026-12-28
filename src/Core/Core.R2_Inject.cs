@@ -525,9 +525,9 @@ internal static partial class Core
         }
         if (mode==='form') return checked('');
         if (!el.getClientRects().length) invalid('unavailable');
-        // Media and Enter-only sends recheck the host's model in the dispatch task.
+        // Recheck the committed model in the dispatch task. An inspection without a submitter needs no event listeners.
         const commitProof=mode==='committed';
-        if (typeof tag === 'string' && (mode==='media' || commitProof || location.protocol === 'file:' ||
+        if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode,control);
