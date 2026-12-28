@@ -165,7 +165,20 @@ internal static class StabilityTests
                 accepted.Add(label);
             }
             static bool EqualsBytes(byte[] a, byte[] b) => a == null ? b == null : b != null && a.SequenceEqual(b);
+            JsonArray Shared(string field)
+            {
+                var rows = Valid();
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    rows[i]["cdpPort"] = 9302 + i;
+                    rows[i]["webPort"] = 7802 + i;
+                }
+                rows[1][field] = rows[0][field].DeepClone();
+                return rows;
+            }
             foreach (var (label, conflict) in new (string, JsonArray)[] {
+                ("shared storage number", Shared("cdpPort")),
+                ("shared web port", Shared("webPort")),
                 ("same directory", new(Profile("Account2", external), Profile("Account3", external + "\\"))),
                 ("same name", new(Profile("Account3", external), Profile("account3", managed, false))),
                 ("managed import", new(Profile("Account2", managed))),
@@ -188,6 +201,7 @@ internal static class StabilityTests
             if (!JsonNode.DeepEquals(store.GetAccounts(), Valid())) throw new Exception("Independent profiles were not restored");
             if (accepted.Count != 0) throw new Exception("Unsafe profile operations: " + string.Join(", ", accepted));
             Console.WriteLine("PASS account names and directories isolated on read, write and recovery");
+            Console.WriteLine("PASS separate account numbers and web ports on read, write and recovery");
         }
         finally { root.Delete(true); }
     }

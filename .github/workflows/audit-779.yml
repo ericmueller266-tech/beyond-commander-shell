@@ -359,8 +359,7 @@ jobs:
       - name: Locate ownership checks and storage regression entry points
         run: |
           set -euo pipefail
-          git grep -inE 'cdpPort|webPort|shared port|port shared|共用|端口重复' -- tests/signal-panel-store tests/signal-panel-store.ps1 src/SignalPanel/PanelStore.cs > locations
-          git grep -inE 'PreparedPanel|bridge-diff|only-stability|signal-panel-store|only-store' -- .github/workflows/build.yml tests/signal-panel-store/Program.cs >> locations
+          git grep -inE 'PreparedPanel|signal-panel-store.ps1|Read-JsonList|Read-LastGoodAccounts' -- installer tests tools .github/workflows/build.yml > locations
           python3 - <<'PY'
           from pathlib import Path
           for name in sorted(set(line.split(':')[0] for line in Path('locations').read_text().splitlines())):
@@ -440,7 +439,7 @@ jobs:
         run: |
           dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-stability 2>&1 | Tee-Object -FilePath check.txt
           $code = $LASTEXITCODE
-          Get-Content check.txt | Select-String -Pattern 'Recovered identity:|PASS recovered account|Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 5 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
+          Get-Content check.txt | Select-String -Pattern 'Unsafe profile|PASS separate account|Recovered identity:|PASS recovered account|Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 5 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
           if ($code -ne 0) { exit $code }
           foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
             if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }

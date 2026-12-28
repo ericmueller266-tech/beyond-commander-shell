@@ -82,6 +82,29 @@ try {
         $rejected = $false
         try { Get-Accounts | Out-Null } catch { $rejected = $true }
         Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) 'duplicate identities in a backup stop recovery'
+        foreach ($field in 'cdpPort','webPort') {
+            $duplicate = @($two[0],$two[1].PSObject.Copy())
+            $duplicate[1].$field = $two[0].$field
+            Save-Accounts $two
+            $copy = $ConfigPath + '.last-good'
+            $original = [IO.File]::ReadAllText($ConfigPath)
+            $originalCopy = [IO.File]::ReadAllText($copy)
+            $rejected = $false
+            try { Save-Accounts $duplicate } catch { $rejected = $true }
+            Check ($rejected -and [IO.File]::ReadAllText($ConfigPath) -ceq $original -and [IO.File]::ReadAllText($copy) -ceq $originalCopy) "prepared panel rejects duplicate $field save"
+            Save-Accounts $two
+            Write-JsonList $ConfigPath $duplicate
+            $badMain = [IO.File]::ReadAllText($ConfigPath)
+            $rejected = $false
+            try { Get-Accounts | Out-Null } catch { $rejected = $true }
+            Check ($rejected -and [IO.File]::ReadAllText($ConfigPath) -ceq $badMain -and [IO.File]::ReadAllText($copy) -ceq $originalCopy) "prepared panel rejects duplicate $field primary"
+            Remove-Item -LiteralPath $ConfigPath
+            Write-JsonList $copy $duplicate
+            $badCopy = [IO.File]::ReadAllText($copy)
+            $rejected = $false
+            try { Get-Accounts | Out-Null } catch { $rejected = $true }
+            Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath) -and [IO.File]::ReadAllText($copy) -ceq $badCopy) "prepared panel rejects duplicate $field recovery"
+        }
         Save-Accounts @()
         Check (@(Get-Accounts).Count -eq 0) 'intentional empty account list is still readable'
         $Root = $storage
