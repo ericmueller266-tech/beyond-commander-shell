@@ -293,5 +293,6 @@ async function checkReload(browser){
  assert.deepEqual(await page.locator('body').evaluate(n=>[n.style.userSelect,n.style.cursor]),['text','auto']);
  console.log('PASS sidebar remount, lost pointer capture, width preservation and drag handle recovery');
  await require('./wa-sidebar.cjs')(browser);
+ await require('./replies-import.cjs')(browser);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

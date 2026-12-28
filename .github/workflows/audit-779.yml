@@ -389,7 +389,7 @@ jobs:
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
   sidebar:
-    if: contains(github.event.head_commit.message, '[sidebar-779]')
+    if: contains(github.event.head_commit.message, '[sidebar-779]') || contains(github.event.head_commit.message, '[imports-779]')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -404,7 +404,12 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node tests/e2e/wa-sidebar.cjs payload/resources/app/patch/inject
+      - name: Inspect library writes during file imports
+        if: contains(github.event.head_commit.message, '[imports-779]')
+        run: node tests/e2e/replies-import.cjs payload/resources/app/patch/inject
+      - name: Inspect native drawer edges
+        if: always() && contains(github.event.head_commit.message, '[sidebar-779]')
+        run: node tests/e2e/wa-sidebar.cjs payload/resources/app/patch/inject
   window:
     if: contains(github.event.head_commit.message, '[window-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: windows-latest
@@ -513,7 +518,7 @@ jobs:
           path: clock-results.txt
           retention-days: 14
   prepared-clock:
-    if: contains(github.event.head_commit.message, '[clock-779]')
+    if: contains(github.event.head_commit.message, '[clock-779]') || contains(github.event.head_commit.message, '[imports-779]')
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
