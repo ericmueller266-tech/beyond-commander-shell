@@ -3,7 +3,7 @@ name: build
 # main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
   push:
-    branches: [ main, fix/av-friendly ]
+    branches: [ main, fix/av-friendly, codex/full-audit-779 ]
     # 只改说明文档（README 等 .md）不重新打包，省构建时长
     paths-ignore: [ '**.md' ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
@@ -124,7 +124,7 @@ jobs:
         shell: pwsh
         run: ./installer/Test-Wizard.ps1
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.ref != 'refs/heads/codex/full-audit-779'
         with:
           name: wizard-layout
           path: wizard*.png
@@ -277,9 +277,9 @@ jobs:
           path: media-samples
 
   build:
-    # 只有打包任务会创建 GitHub Release。
+    # 审查分支仅允许读取仓库。此项与审查入口一起撤下后才能用于发布。
     permissions:
-      contents: write
+      contents: read
     needs: [e2e, ffmpeg, wizard, signal-compat]
     runs-on: windows-latest
     steps:
@@ -416,7 +416,7 @@ jobs:
         run: dotnet run --project tests/branddialog/BrandDialogShots.csproj -c Release -- "${{ github.workspace }}/brand-dialog-shots"
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && github.ref != 'refs/heads/codex/full-audit-779'
         with:
           name: brand-dialog-shots
           path: brand-dialog-shots/*.png
@@ -614,7 +614,7 @@ jobs:
         shell: pwsh
         run: ./installer/Test-Wizard.ps1 -InstallOnRunner
       - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('wizard.png') != ''
+        if: always() && github.ref != 'refs/heads/codex/full-audit-779' && hashFiles('wizard.png') != ''
         with:
           name: installer-window
           path: wizard*.png
@@ -628,11 +628,24 @@ jobs:
           Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
 
       - name: Save issuer tool separately from the customer installer
+        if: github.ref != 'refs/heads/codex/full-audit-779'
         uses: actions/upload-artifact@v4
         with:
           name: BeyondLicenseSigner-v2
           path: signer-publish/BeyondLicenseSigner.exe
           retention-days: 14
+
+      - name: Keep audit provenance without installer or screenshots
+        if: github.ref == 'refs/heads/codex/full-audit-779'
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-provenance
+          path: |
+            out/installer-sha256.txt
+            out/build-provenance.txt
+            out/stage-manifest.txt
+          retention-days: 14
+          if-no-files-found: error
 
       - name: Save CI build for offline verification
         if: github.ref == 'refs/heads/fix/av-friendly' || github.head_ref == 'fix/av-friendly'
@@ -741,7 +754,7 @@ jobs:
 
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
-        if: failure() && github.head_ref != 'feat/signal-panel-cs'
+        if: failure() && github.head_ref != 'feat/signal-panel-cs' && github.ref != 'refs/heads/codex/full-audit-779'
         with:
           name: BeyondCommander-Setup
           path: out/BeyondCommander-Setup.exe
