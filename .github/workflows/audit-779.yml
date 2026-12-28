@@ -197,9 +197,9 @@ jobs:
       - name: Report only synthetic submission counts
         if: always()
         run: |
-          grep -E '^startup form (host|extension) (visible|hidden) [0-9]+$' "$RUNNER_TEMP/startup.log" > startup.txt
+          grep -E '^startup form (host|extension) (visible|hidden) [0-9]+$|^startup retry (host|extension) submitted once$' "$RUNNER_TEMP/startup.log" > startup.txt
           while read -r row; do echo "::notice title=Startup::$row"; done < startup.txt
-          test "$(wc -l < startup.txt)" -eq 4
+          test "$(wc -l < startup.txt)" -eq 6
       - uses: actions/upload-artifact@v4
         if: always()
         with:

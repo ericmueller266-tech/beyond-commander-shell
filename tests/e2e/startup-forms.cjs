@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {attach}=require('./inject-host.cjs');
+const {attach,store}=require('./inject-host.cjs');
 
 // The sign-in form can stay mounted when the inbox replaces a landing page.
 // Use independent receivers: typing in one form never authorizes the other.
@@ -25,7 +25,7 @@ async function startupForms(browser) {
         <!doctype html><meta charset="utf-8">
         <form id="signin"><input id="user" type="text" autocomplete="username"><input type="password"><button>Sign in</button></form>
         <main><ul title="message list"><li>Thread A</li></ul>
-          <form id="reply"><textarea placeholder="Message">合成草稿</textarea><button type="submit">Send</button></form>
+          <form id="reply"><textarea style="width:110px" placeholder="Message">合成草稿</textarea><button type="submit">Send</button></form>
           <input type="search">
         </main>
         <script>
@@ -54,6 +54,22 @@ async function startupForms(browser) {
         console.log('startup form',kind,hidden?'hidden':'visible',sends);
         results.push(sends);
       }
+      // The page may already be open when both worlds finish loading.
+      // Keep the original controls and require a fresh gesture after recovery.
+      store['gm:translate:chat-tr-all-v3:https://www.pof.com']={
+        draft:'off',reverse:'off',bubble:'off',lang:'en',livePreview:false,
+        btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true
+      };
+      await attach(session,[]);
+      await page.waitForFunction(()=>['bt-strict-send-guard-ready','bt-strict-translator-ready']
+        .every(type=>!document.dispatchEvent(new Event(type,{cancelable:true}))));
+      assert.equal(await field.inputValue(),'合成草稿');
+      assert.equal(await page.evaluate(()=>counters.sends),0);
+      await field.fill('Ready again');
+      await field.press('Enter');
+      await page.waitForFunction(()=>counters.sends===1);
+      assert.deepEqual(await page.evaluate(()=>counters),{logins:1,sends:1});
+      console.log('startup retry',kind,'submitted once');
       assert.deepEqual(errors,[]);
     }finally{await page.close();}
   }
