@@ -77,7 +77,12 @@ const panel=require('../fixtures/safe-panel.cjs');
       console.log('accepted paste before release',method,JSON.stringify(before));
       assert.deepEqual(before,{submits:0,writes:0},'an accepted, unresolved paste must not be retried or sent');
       assert.equal(settled.field.value,'Delayed paste');
-      assert.match(settled.status.value,/未发送/);
+      // deliver clears aria-busy synchronously. The status belongs to the
+      // next paint, so require both the completed operation and visible notice.
+      const painted=await ui.until(s=>!s.field.busy && s.status.visible && /未发送/.test(s.status.value));
+      assert.match(painted.status.value,/未发送/);
+      assert.equal(painted.field.value,'Delayed paste');
+      assert.deepEqual(await page.evaluate(()=>({submits:sent.length,writes:edits.filter(Boolean).length})),before);
       await page.evaluate(()=>window.completePaste());
       assert.equal(await native(),'Delayed paste');
       assert.deepEqual(await sent(),[]);

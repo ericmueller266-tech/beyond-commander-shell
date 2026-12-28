@@ -823,6 +823,9 @@ jobs:
               passes=re.findall(r'PASS [a-zA-Z0-9_ .,/-]{4,80}',text)
               flags=re.findall(r'"(?:hidden|smooth|compat|reduced|hasVideo|blob|paused|ready|error|network|busy|clickable|focused)":(?:true|false|\d+)',text)
               print('::notice title=Fault::job',job['id'],job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],flush=True)
+              counters=re.findall(r'accepted paste before release (Enter|button) \{"submits":(\d+),"writes":(\d+)\}',text)
+              labels=re.findall(r"actual: '(正在核对草稿…|写入网页失败，未发送。|)'",text)
+              print('::notice title=Context::held',counters,'status',labels,flush=True)
               for label,rows in [('trace',traces),('fault',failures),('pass',passes),('flags',flags)]:
                   print('::notice title=Assertion::',label,rows[-10:][-6:] if label=='pass' else rows[-10:],flush=True)
               assert traces or failures
