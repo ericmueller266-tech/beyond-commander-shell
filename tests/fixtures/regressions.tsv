@@ -223,3 +223,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-R1	P1	嵌套表单旁的稳定引用可回复，核验中换回同一引用仍须保留原稿	tests/e2e/sites-send-safety.cjs	stable sibling reply sends only the confirmed text
 769-H1	P1	无按钮回车仅放行当前安全框核准的中日粤正文且拒绝回放	tests/e2e/sites-send-safety.cjs	confirmed Han body on Enter-only path
 769-I1	P1	回退目标文件与目录冲突时复制前停止，排除冲突可重试	tests/upgrade-panel-flag.ps1	Rollback mixed versions on a file/directory conflict
+769-Z1	P1	页面 CSS 缩放时安全框、绿盾和发送键与原生编辑器保持对齐	tests/e2e/composer-render.cjs	CSS zoom aligns composer, shield and send control

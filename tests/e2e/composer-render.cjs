@@ -43,6 +43,25 @@ const path=require('node:path');
           await page.screenshot({path:path.join(process.argv[3],colorScheme+'-'+scale*100+'-'+name+'.png'),clip});
         }
       }
+      // CSS zoom rescales fixed descendants. Unlike device scale it changes
+      // the conversion between a layout coordinate and a viewport rectangle.
+      if(scale===1){
+        await ui.fill('field','First line\nSecond line');
+        for(const zoom of [1.25,1.5,0.8,1]){
+          await page.setViewportSize({width:Math.round(720*zoom),height:Math.round(530*zoom)});
+          await page.evaluate(z=>{document.documentElement.style.zoom=z;window.scrollTo(0,90)},zoom);
+          const state=await ui.until(({field:f,shield,send})=>f.clickable&&send.clickable&&shield.visible&&
+            Math.abs(f.nativeRect.right-shield.x-shield.width/2)<1&&
+            Math.abs(f.y-f.nativeRect.top-f.nativeRect.height/2)<1&&
+            send.x-send.width/2>=f.nativeRect.right-1);
+          // With the native draft empty the site displays the microphone.
+          const button=await page.locator('#mic').boundingBox();
+          assert(Math.abs(state.send.x-button.x-button.width/2)<1&&Math.abs(state.send.y-button.y-button.height/2)<1);
+          assert.equal(state.field.value,'First line\nSecond line');
+          assert.deepEqual(await page.evaluate(()=>[bodyText(),sent]),['',[]]);
+          console.log('PASS CSS zoom aligns composer, shield and send control',colorScheme,zoom);
+        }
+      }
       console.log('PASS',colorScheme,scale,JSON.stringify(sizes));
       await page.close();
     }

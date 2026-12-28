@@ -445,7 +445,11 @@ function createSafeComposer(parent) {
         const b=control?.getBoundingClientRect();
         const external=!!b && b.left>=r.right-1 && b.width>=24 && b.height>=24 && b.width<=72 && b.height<=72;
         send.classList.toggle('external',external);
-        host.style.width=r.width+'px';
+        // DOM rectangles already include inherited CSS zoom. Fixed children
+        // receive lengths in their own layout pixels, including in dialogs.
+        const zoom=host.currentCSSZoom || 1;
+        const px=value=>(value/zoom)+'px';
+        host.style.width=px(r.width);
         // A fixed overlay escapes native scroll containers. Respect their
         // height limits before growing the editor, then clip to its visible box.
         const clips=[];
@@ -489,18 +493,19 @@ function createSafeComposer(parent) {
         // A transformed dialog establishes a local origin for fixed children.
         const origin=mount!==parent && host.offsetParent?.getBoundingClientRect();
         const dx=origin?.left || 0,dy=origin?.top || 0;
-        Object.assign(host.style,{left:r.left-dx+'px',top:top-dy+'px',height:bottom-top+'px',width:r.width+'px'});
+        Object.assign(host.style,{left:px(r.left-dx),top:px(top-dy),height:px(bottom-top),width:px(r.width)});
         if(external){
             const box=control.getBoundingClientRect();
-            Object.assign(send.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'});
+            Object.assign(send.style,{left:px(box.left-dx),top:px(box.top-dy),width:px(box.width),height:px(box.height)});
         }else send.removeAttribute('style');
         if(!tray.hidden){
             const a=area.getBoundingClientRect();
             const top=Math.min(ownToolbar?r.top:a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
-            Object.assign(tray.style,{maxWidth:Math.min(innerWidth-16,Math.max(250,r.width))+'px',
-                right:(origin?origin.right-r.right:Math.max(8,innerWidth-r.right))+'px',
-                top:top>tray.offsetHeight+8?'auto':a.bottom-dy+4+'px',
-                bottom:top>tray.offsetHeight+8?(origin?.bottom ?? innerHeight)-top+4+'px':'auto'});
+            const above=top>(tray.offsetHeight+8)*zoom;
+            Object.assign(tray.style,{maxWidth:px(Math.min(innerWidth-16*zoom,Math.max(250*zoom,r.width))),
+                right:px(origin?origin.right-r.right:Math.max(8*zoom,innerWidth-r.right)),
+                top:above?'auto':px(a.bottom-dy+4*zoom),
+                bottom:above?px((origin?.bottom ?? innerHeight)-top+4*zoom):'auto'});
         }
         if(!ready(el))return pause(el);
         warnComposer(null);
