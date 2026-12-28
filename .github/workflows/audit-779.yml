@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','2add97d4db04fc5d788d8c13cd310823486bf35c')
+          revised=read_notes('candidate-review.tsv','75e85d9952b1ef8785ef4864bb768583222c667e')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -356,16 +356,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Locate ownership checks and storage regression entry points
+      - name: Locate cover lifetime and activation entry points
         run: |
           set -euo pipefail
-          git grep -inE 'PreparedPanel|signal-panel-store.ps1|Read-JsonList|Read-LastGoodAccounts' -- installer tests tools .github/workflows/build.yml > locations
+          git grep -inIE 'grabCover|showCover|clearCover|coverWait|imeCover|coverSeq|covered = false|liftSwap|coverHwnd|liftCover' -- . ':(exclude).github/audit-779' ':(exclude).github/workflows/audit-779.yml' | cut -c1-190 > locations
           python3 - <<'PY'
           from pathlib import Path
           for name in sorted(set(line.split(':')[0] for line in Path('locations').read_text().splitlines())):
               group=[row.split(':',1)[1].strip() for row in Path('locations').read_text().splitlines() if row.startswith(name+':')]
               for n in range(0,len(group),5):
-                  print('::notice title=Signal::source',name,' '.join(group[n:n+5]))
+                  print('::notice title=Cover::source',name,' '.join(group[n:n+5]))
           PY
   snapshots:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[snapshots-779]') || contains(github.event.head_commit.message, '[profile-779]'))

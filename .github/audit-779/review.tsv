@@ -25,7 +25,7 @@ frontend/ui/menu.css	all	下载列表可滚动，顶部关闭按钮。
 frontend/ui/app.js	2355-2424	版本提醒及时间设置片段。
 src/Core/Core.NotificationCard.cs	all	提示路由、异步图标和窗口释放。
 src/Core/Core.T_Menu.cs	all	失焦交接、菜单请求归属和延迟回调，实际无响应仍需现场复核。
-src/Core/Core.R_Theme.cs	1-264	CDP 下载事件、重名处理、菜单、后台打开位置及设置。未见完成事件直接弹模态窗。
+src/Core/Core.R_Theme.cs	all	下载完成事件无直接模态窗，梳理主题准备合并、界面遮罩、并发与超时，浮起窗同步隐藏后改父窗有卡顿风险。
 src/Core/Core.D_Nav.cs	694-746	下载前检查标签及布局代次。
 src/Core/Core.Q_Ipc2.cs	145-173	下载目录选择是单独入口。
 src/Core/Core.O_Lift.cs	all	切换隐藏、停泵探测、拖动和恢复。imeLiftTick 隐藏可见旧窗口阻塞 UI，52395121875。
@@ -165,7 +165,7 @@ src/Modules/WindowGroup.cs	all	窗口组手势、代次取消与末次位置合�
 src/Modules/DialogCover.cs	all	弹窗时抬高界面、监视显示及延迟回看、异步隐藏和退出撤销。
 src/Host/WindowIntent.cs	all	前台看实际句柄，停靠在后台只改位置，焦点变化不重试。
 src/Host/CommanderPet.cs	1-172,435-502	桌宠动作、原生叠层和透明特效，普通窗口锚点不可借用全局置顶层。
-src/Core/Core.SignalDesktop.cs	490-528	桌面桥按渲染上下文派发录音与谷歌工具请求，重建上下文重置监听。779-V1/W3。
+src/Core/Core.SignalDesktop.cs	all	检查网页桥启动前后编号两次确认，进程、资料、窗口归属和补丁心跳认证，托盘恢复、主题上下文、重连后切换及释放。SdEnable、窗口裁剪等跨线程调用需防阻塞。
 frontend/core/rail-channels.js	all	输入、消息与回翻三通道控件映射。
 tests/stability.cjs	all	限流、缓存、翻译上下文、肯定和代答、页面复用，按产物抽取函数，不能还原全部页面事件。
 tests/signal-panel-store/TranslationTests.cs	all	内存 HttpClient 对照 Node 路由、限流恢复、URL 还原、严格重试、队列取消、截断、诊断，保留重试头的参考差异。
@@ -200,3 +200,16 @@ tests/signal-panel-store/AccountAdminTests.cs	all	测试面板新建、外部导
 tests/signal-prepared-storage.mjs	all	临时目录验证兼容库大小和导入账号迁移、重叠拒绝及副本。
 tests/signal-panel-store.ps1	all	选择解析后的兼容函数，覆盖主文件、副本、退役记录、原子替换和空表。
 src/SignalBridge/CdpClient.cs	all	连接、候选选择、代次更新、分帧收取及超时销毁。核对重连期间未知结果不重发。上下文就绪与切换间仍需实际客户端验证。
+tests/signal-import.ps1	all	先在 5.1 调用准备后面板存储测试，再模拟外部快捷方式、进程筛选、导入和保留原资料。
+tests/signal-independent.ps1	all	独立桌面创建及冲突、代理、模拟网页桥启动失败保留桌面进程。提取的 New-Account 需要同步依赖。
+tests/signal-startup.ps1	all	临时目录模拟实际端口、固定端口、监听归属与过期记录。未调用真实 Signal。
+tests/signal-panel-store/BackgroundTests.cs	all	两个零端口账号用于隔离更新场景，不能按共用的正数端口拒绝。手动停止和恢复时序、桌面及托盘归属。
+src/SignalPanel/PanelApp.cs	all	启动、停止和健康查询读取账号表，状态按端口批取，代理脱敏、设置保存及转写检测。探测取消后仍同步等待退出。
+tests/launch/BrowserProfiles.cs	all	核验资料身份、内存按进程、早退和归属、菜单、连续选择、前台、收放、导航迟到以及两家浏览器的缺页和重复项。无真实第三方配置。
+tests/launch/NativeMigration.cs	all	临时快捷方式、图标冲突和参数、启动器路径、音频完整性、配置备份、读取去重、进程树与分配性能。比较对象为旧算法。
+tests/launch/status-batch.cjs	all	七个临时回环地址与延迟错误、重定向、子进程退出及并发次数。
+tests/signal-status-batch.ps1	all	实际预编译状态助手，临时面板行，身份和超时结果顺序与 LAN 状态隔离。
+src/Core/Core.F4_Hold.cs	all	工作台加载失败、重新加载、去重、本机端口和选择代次。等待调用可能超出外层截止点；关闭重复项与枚举之间可能出现导航。
+src/Core/Core.L_Window.cs	all	布局恢复、主界面进程失败与退出，恢复前检查写回。退出先隐藏主窗并异步收尾，与普通最小化不同，独立翻译窗需在退出起点关闭。
+src/Core/Core.Release.cs	all	核对下载来源、大小、摘要、取消与缓存及退出后重新确认安装。发布摘要不等同签名。根目录绑定的准备记录与共享缓存跨安装需复核。
+src/Core/Core.W4_Release.cs	all	互斥释放收回、独立环境提示、Chrome 关闭与补回网页，迟到快照有引用判断，上限 20 条。第三方返回失败或外部端口手工复用仍有风险。
