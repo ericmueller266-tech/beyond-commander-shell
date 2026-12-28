@@ -7,6 +7,24 @@ const {uiError}=await load('public/ui-errors.js');
 const input={provider:'openai',model:'gpt-4o-mini',key:'mock',to:'en',text:'我当然想在这里长期发展。这里有很多机会，我也想多留点时间陪家人。明年有机会的话我们可以一起去旅行。',context:['prior message marker']};
 const english='Of course I want to stay here long term. There are many opportunities here, and I want more time with my family. We could travel together next year if we get the chance.';
 const reply=t=>Response.json({choices:[{message:{content:t}}]});
+{
+  const request={provider:'hymt',text:'明天见',to:'en'};
+  const cancel=new AbortController();
+  let sent=0;
+  const local=async()=>{sent++;return reply('See you tomorrow');};
+  // Abort before the first microtask, when the lock has no previous owner.
+  const first=translate(request,local,{signal:cancel.signal});
+  cancel.abort();
+  await assert.rejects(first,{name:'AbortError'});
+  assert.equal(sent,0);
+  const next=new AbortController();
+  const timer=setTimeout(()=>next.abort(),2000);
+  try{
+    assert.equal(await translate(request,local,{signal:next.signal}),'See you tomorrow');
+    assert.equal(sent,1);
+  }finally{clearTimeout(timer);}
+  console.log('PASS Hy-MT cancellation releases the next translation');
+}
 let calls=0;
 const mixed='请访问 https://a.test/q?a=12&b=2 或 email a+b@test.org';
 assert.equal(await translate({...input,text:mixed,context:['private@other.org']},async(url,options)=>{
