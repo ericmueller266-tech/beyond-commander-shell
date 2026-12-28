@@ -32,6 +32,8 @@ assert (out/'import.txt').read_text().splitlines()==[
     for kind in ('phrases','terms')]
 google=(out/'google.txt').read_text().splitlines()
 assert any('Google externalCovered=False minimizedUsable=True topmost=False owned=False taskbar=True' in line for line in google)
+assert 'PASS workspace replies across reload' in google
+assert '::notice title=Window::Workspace oldAccepted=False currentAccepted=True' in google
 for text in ('independent taskbar window','WebView2 isolation'):
     assert sum(line.startswith('PASS Google mini '+text) for line in google)==1
 windows=(out/'window.txt').read_text().splitlines()
@@ -141,6 +143,7 @@ if current['status']=='completed':
                             'PASS prepared voice receipts','startup retry host submitted once',
                            'PASS shared transcript uses only the recording page for automatic translation',
                            'PASS Google mini independent taskbar window','PASS Google mini WebView2 isolation',
+                           'PASS workspace replies across reload','PASS Telegram Web k','PASS Telegram Web a',
                            'PASS responsive workspace through paused browser','PASS WhatsApp empty drawer',
                            'PASS imports retain concurrent replies and terms without restoring removed rows'):
                 if anchor in line and '::notice' not in line and 'anchor' not in line:
@@ -191,4 +194,8 @@ with (out/'history-execution.tsv').open('w') as f:
         link=f"https://github.com/{repo}/blob/{head}/{row[5]}"
         if row[7]: link+='#L'+row[7].split(',')[0]
         writer.writerow([*row,proof,link,'区间可含多条语句，未观察到不等于未执行，须结合断言核对'])
+for level in ['P0','all']:
+    group=[row for row in rows[1:] if level=='all' or row[1]==level]
+    observed=[row[0] for row in group if any(n>0 and r=='success' for _,n,r in ranges.get(row[0],()))]
+    print('::notice title=Paths::history',level,'total',len(group),'observed',len(observed),'outside',*[row[0] for row in group if row[0] not in observed][:55])
 print('::notice title=Trace::',len(rows)-1,'registry rows',len(ranges),'unique anchors observed incl. added cases')

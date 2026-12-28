@@ -57,7 +57,7 @@ for(const file of logs){
   const resources=lines.filter(l=>l.startsWith('RESOURCES '));
   if(resources.length)console.log('::notice title=Resource trend::',stage,resources[0],resources.at(-1));
   const events=lines.filter(l=>l.startsWith('PASS round ')).length*12;
-  console.log('::notice title=Verified archive::',stage,name,sha,info.day,seeds.length,seeds[0],seeds.at(-1),events,'events',loads.length,'loads');
+  console.log('::notice title=Verified archive::',stage,name,name==="779"?"4fb876d56061a7c7bb1bd0c69d479642d21b1079":sha,info.day,seeds.length,seeds[0],seeds.at(-1),events,'events',loads.length,'loads');
 }
 assert.deepEqual([...data.keys()].sort(),level==='load'?['779','candidate']:['candidate']);
 const summary=['## '+stage+' '+sha,'','|build|pages|ready|actions|fill P95|send P95|send >500|tasks|heap|retained|RSS|','|---|---|---|---|---|---|---|---|---|---|---|'];

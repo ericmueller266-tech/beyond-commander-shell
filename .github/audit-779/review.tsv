@@ -40,7 +40,7 @@ tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌�
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-269,810-855,975-1090,1209-1269,1570-1601,2074-2124,2260-2372	加载启动、窗口恢复、存储检查、锁定、按钮文字渲染、下载清理及谷歌两个真实测试入口。
+tests/launch/Program.cs	1-338,810-855,975-1090,1209-1269,1570-1601,1800-1868,2074-2124,2260-2372	编辑诊断、无状态提示 302、连接恢复、绿色模式回滚，Signal 跟进合并和未读去重，主窗初始渲染和控件重建。
 tests/launch/FinalHardening.cs	all	写入超时、语音资源租约、限流、队列、事务恢复、旧设置清理。未找到直接对应重复查询的唯一断言。
 tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
 tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
@@ -169,3 +169,9 @@ src/Core/Core.SignalDesktop.cs	490-528	桌面桥按渲染上下文派发录音�
 frontend/core/rail-channels.js	all	输入、消息与回翻三通道控件映射。
 tests/stability.cjs	all	限流、缓存、翻译上下文、肯定和代答、页面复用，按产物抽取函数，不能还原全部页面事件。
 tests/signal-panel-store/TranslationTests.cs	all	内存 HttpClient 对照 Node 路由、限流恢复、URL 还原、严格重试、队列取消、截断、诊断，保留重试头的参考差异。
+tests/e2e/telegram.cjs	all	逐版建模 ProseMirror 真实事务、快捷回复和会话切换，K 点附件和按回车编辑，A 反向。IME 与临界引用变化不提交，手动重试逐次核对正文。
+tests/e2e/google-mini.cjs	all	侧栏图标与设置开关，隐私载荷为空，命令只由受信点击触发。宿主层级见 Windows 用例。
+src/Host/MainForm.cs	all	任务栏和主窗状态变化、UI 进程重建、拖动、主窗投递和前台消息。捕获 messageSource 不能区分同实例刷新，检查迟到回执。
+src/Host/TrustedUi.cs	all	本机界面 HTTPS 路径及编译清单核对。文件校验独立于 WebView 生命期。
+src/Host/Bridge.cs	all	仅顶级主页持有窗口 API，每次加载从 1 起按编号配对响应。丢失响应的等待项在文档存活时可能驻留。
+src/Core/Core.M_Ipc.cs	all	应用锁、工作台命令、几何与焦点代次、绿色模式、普通分身、批量创建及异常返回。后台策略和自启写失败后的内存状态另需测试。
