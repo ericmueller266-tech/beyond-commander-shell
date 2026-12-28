@@ -1353,9 +1353,20 @@ internal static partial class Core
         Task.Run(CheckFinalHardening).GetAwaiter().GetResult();
         if (args.Contains("--hardening")) return 0;
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
+        // 比特登录夹具会先创建隐藏窗体。WinForms 的 DPI 和异常模式必须在第一个句柄之前确定。
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        if (!args.Contains("--layout"))
+        {
+            Application.EnableVisualStyles();
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        }
         DesktopShortcut.CheckMigration();
         CheckHotPaths();
+        var startupContext = SynchronizationContext.Current;
         CheckBrowserProfiles().GetAwaiter().GetResult();
+        if (!ReferenceEquals(startupContext, SynchronizationContext.Current))
+            throw new InvalidOperationException("Browser fixtures left a new synchronization context before native startup");
+        Console.WriteLine("PASS hidden browser fixtures preserve the startup thread context");
         CheckInjectionRepair().GetAwaiter().GetResult();
         CheckStorageReceipts().GetAwaiter().GetResult();
         var mixer = new LoopbackRecorder.SpeechMix(48000);
@@ -1521,9 +1532,6 @@ internal static partial class Core
             throw new InvalidOperationException("Run from a staged LaunchSmoke build with UI assets.");
         if (args.Contains("--layout")) return LayoutTest();
         Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(AppContext.BaseDirectory, "test-profile"));
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        Application.EnableVisualStyles();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => {
             Console.Error.WriteLine(e.Exception);
             Application.ExitThread();
@@ -1683,7 +1691,6 @@ internal static partial class Core
     static int LayoutTest()
     {
         Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(AppContext.BaseDirectory,"layout-profile"));
-        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Js.Init();
         initConfig(); initAppLock(); registerIpc();
         var result = 1;
