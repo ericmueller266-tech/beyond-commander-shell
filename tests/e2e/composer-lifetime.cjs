@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {attach,store}=require('./inject-host.cjs');
+const {attach,store,hooks}=require('./inject-host.cjs');
 const {fixture,mountEditor}=require('./sites-send-safety.cjs');
 
 // Use browser MutationRecords, including the interval before the observer callback.
@@ -101,6 +101,64 @@ async function history(browser){
   assert.deepEqual(errors,[]);
 }
 
+// A virtual list can remove just the original and leave the sibling that
+// owns the translation buttons mounted. No foreground scan follows.
+async function orphanHistory(browser){
+  const page=await browser.newPage({serviceWorkers:'block'});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+    const site='www.messenger.com/t/123', key='gm:translate:chat-tr-all-v3:https://www.messenger.com';
+    await page.route('**/*',r=>r.request().isNavigationRequest()
+      ?r.fulfill({contentType:'text/html',body:fixture(site,true)}):r.abort());
+    store[key]={...store[key],bubble:'edge',persistCache:false};
+    hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+      body:Buffer.from(JSON.stringify([{translations:[{text:'测试译文',to:'zh-Hans'}]}])).toString('base64')});
+    const session=await page.context().newCDPSession(page);
+    await session.send('Page.enable');
+    await session.send('Page.addScriptToEvaluateOnNewDocument',{worldName:'bt_patch',source:
+      "Object.defineProperty(document,'hidden',{get:()=>document.documentElement?.hasAttribute('data-background')})"});
+    await attach(session,[]);
+    await page.goto('https://'+site);
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    await page.locator('#entry').evaluate(mountEditor,'lexical');
+    await page.locator('#conversation-message-list').evaluate(list=>{
+      list.dataset.scope='messages_table';
+      list.innerHTML=['A','B'].map(id=>'<div role="row" data-message-id="'+id+'"><div class="msg-text" dir="auto">Synthetic message '+id+'</div></div>').join('');
+    });
+    await page.waitForFunction(()=>['A','B'].every(id=>
+      document.querySelector('[data-message-id="'+id+'"] .msg-text + .ct-row')));
+    await page.evaluate(()=>{
+      const [a,b]=document.querySelectorAll('[data-message-id] .msg-text');
+      window.removedSource=a;
+      window.removedTranslation=a.nextElementSibling;
+      window.movedTranslation=b.nextElementSibling;
+      document.documentElement.setAttribute('data-background','');
+      a.remove();
+      b.parentElement.parentElement.prepend(b.parentElement);
+    });
+    try{
+      await page.waitForFunction(()=>!removedTranslation.isConnected,null,{timeout:5000});
+    }catch(error){
+      const retained=await page.evaluate(()=>Number(removedTranslation.isConnected));
+      console.log('::notice title=Hidden history::orphan rows retained='+retained);
+      throw error;
+    }
+    assert.equal(await page.evaluate(()=>movedTranslation.isConnected),true,'same-document move keeps the other row');
+    await page.evaluate(()=>{
+      document.documentElement.removeAttribute('data-background');
+      document.querySelector('[data-message-id="A"]').append(removedSource);
+    });
+    await page.waitForFunction(()=>removedSource.nextElementSibling?.matches('.ct-row'));
+    assert.equal(await page.locator('[data-message-id="A"] .ct-row').count(),1);
+    assert.deepEqual(errors,[]);
+    console.log('::notice title=Hidden history::orphan rows retained=0, move and remount passed');
+  }finally{
+    delete hooks.fetch;
+    await page.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -108,6 +166,7 @@ async function history(browser){
     await membership(page);
     await page.close();
     await history(browser);
+    await orphanHistory(browser);
     console.log('PASS live composer candidates and detached history cleanup');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

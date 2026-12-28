@@ -159,3 +159,21 @@ jobs:
           path: counters.txt
           retention-days: 14
           if-no-files-found: error
+  history:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[rows-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build both worlds for the synthetic message list
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Check observations, partial removals, moves and remounts
+        run: node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
