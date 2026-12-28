@@ -264,6 +264,31 @@ jobs:
                   print('::notice title=Video restart::',states[-10:],events[-1:] and re.findall(r'"(error|playing|loadeddata|pause|stalled|abort)"',events[-1])[-12:])
               assert frames or signals or commands
           PY
+      - name: Check prior failures against the exact reviewed commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os,re,subprocess,io,zipfile,json
+          def api(route):
+              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route])
+          for run,sha in [(52390976348,'43ef9193613fbc24ee4145750b20ec9a38f313b6'),(52388603185,'295f315893d6a4e93c7b0accab6361cd585ade26'),(52389157268,'0caa0d18d85f938f21d76101edc3223220adab06')]:
+              path='runs/'+str(run)
+              jobs=json.loads(api(path+'/jobs?per_page=100'))['jobs']
+              print('::notice title=Steps::',run,[(j['name'],j['id'],j['status'],j['conclusion']) for j in jobs if j['conclusion'] not in ('skipped','success')])
+              z=None
+              for job in jobs:
+                  assert job['head_sha']==sha
+                  if job['conclusion'] not in ('failure','cancelled','timed_out'): continue
+                  if any(j['status']!='completed' for j in jobs): continue
+                  if z is None:z=zipfile.ZipFile(io.BytesIO(api(path+'/logs')))
+                  text='\n'.join(z.read(p).decode('utf8','replace') for p in z.namelist() if job['name'] in p and p.endswith('.txt'))
+                  text=re.sub(r'\x1b\[[0-9;]+m','',text).replace('\\','/')
+                  trace=re.findall(r'(?:tests|tools|installer|src)/[A-Za-z0-9_./-]+\.(?:c?js|mjs|ps1|cs)(?::(?:line )?\d+)?',text)
+                  issues=re.findall(r'AssertionError|TimeoutError|TypeError|SyntaxError|ReferenceError|ENOENT|ERR_[A-Z_]+|Timeout \d+ms exceeded|not ok \d+|Unexpected [\w -]{1,64}|(?:[A-Za-z]+Error|Error|Exception): [A-Za-z0-9_ .()#-]{1,100}|error CS\d+|patch failed: [a-zA-Z0-9_/.: -]+|[a-zA-Z ]+ changed: [A-Za-z]+',text)
+                  points=re.findall(r'PASS [A-Za-z0-9_ .-]{4,70}',text)
+                  print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
+          PY
   clock:
     if: contains(github.event.head_commit.message, '[clock-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
