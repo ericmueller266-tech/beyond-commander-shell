@@ -229,7 +229,15 @@ internal static partial class Core
         bool pendingHide = t.pendingHideWindow == t.hwnd;
         if (on) t.pendingHideWindow = 0;
         if (!on && (t.lifted || t.mode == "dock")) hideOwnedWindow(t);
-        else if (t.mode == "dock" && !pendingHide) W.ShowWindow(t.hwnd, W.SW.SHOWNA);
+        else if (on && t.mode == "dock" && !pendingHide)
+        {
+            // 正常停靠窗要先显示再交接前台。目标停泵时只投递显示请求，不能让工作台等它恢复。
+            var h = t.hwnd;
+            bool ready = responsive(h, 25);
+            if (!t.OwnsWindow || t.hwnd != h || t.wantShown != true) return;
+            if (ready) W.ShowWindow(h, W.SW.SHOWNA);
+            else win32.show(h, true);
+        }
         else win32.show(t.hwnd, on);
     }
 

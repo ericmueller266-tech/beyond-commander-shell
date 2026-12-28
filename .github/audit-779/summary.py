@@ -37,7 +37,7 @@ assert '::notice title=Window::Workspace oldAccepted=False currentAccepted=True'
 for text in ('independent taskbar window','WebView2 isolation'):
     assert sum(line.startswith('PASS Google mini '+text) for line in google)==1
 windows=(out/'window.txt').read_text().splitlines()
-for route in ('monitor','direct','dock','park'):
+for route in ('monitor','direct','dock','park','reveal','rapid','theme'):
     for completed in ('True','False'):
         mode=f'download={completed} route={route}'
         assert windows.count('PASS responsive workspace through paused browser '+mode)==1

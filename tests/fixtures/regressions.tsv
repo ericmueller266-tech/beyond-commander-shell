@@ -271,7 +271,7 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 775-EM	回归	原生框只有旧表情时，回车不提交且清理后重新核验	tests/fixtures/safe-panel.cjs	native emoji residue must not be submitted by Enter
 779-F1	回归	离线、损坏字库或首次取字库超时后仍可保持安全框输入	tests/e2e/composer-render.cjs	PASS composer font fallback
 779-P1	回归	多页提交各自只允许一次，采集输入、滚动、切换和提交分布	tests/e2e/multi-page.cjs	exactly one approved local event
-779-W2	P1	切走或后台巡检不能等待停泵窗口，恢复后能隐藏和重新显示且不抢前台	tests/launch/WindowReady.cs	PASS responsive workspace through paused browser
+779-W2	P1	切换、巡检、停靠显示或换主题不能等待停泵窗口，恢复后能按最后意图显示且不抢前台	tests/launch/WindowReady.cs	PASS responsive workspace through paused browser
 779-U1	P2	WhatsApp 空白抽屉不能在列表原位置留下竖线，联系人与配文仍可使用	tests/e2e/wa-sidebar.cjs	PASS WhatsApp empty drawer, form, caption and sidebar drag
 779-D2	P0	导入期间收到共享库更新必须保留新回复和术语，禁止恢复已删除项	tests/e2e/replies-import.cjs	PASS imports retain concurrent replies and terms without restoring removed rows
 779-V1	P0	同一录音只允许发起页面在原会话和原设置下自动请求翻译，其他页面可手动重试	tests/e2e/listen-ownership.cjs	PASS shared transcript uses only the recording page for automatic translation

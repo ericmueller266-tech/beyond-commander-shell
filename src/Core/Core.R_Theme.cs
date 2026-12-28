@@ -666,7 +666,8 @@ internal static partial class Core
         sampledThemeColor = null;
         var t = activeTab();
         bool current() => !options.signal.Aborted && activeTab() == t && validThemeWindow(t) && !quitting && !away() && !awaitingHostRect;
-        if (current() && !t.loose && !W.IsHungAppWindow(t.hwnd))
+        if (current() && !t.loose && !W.IsHungAppWindow(t.hwnd) &&
+            (!t.lifted || (responsive(t.hwnd, 25) && current())))
         {
             unparkTab(t);
             var r = targetRect(t);
@@ -710,9 +711,19 @@ internal static partial class Core
 
     static void prepareThemeWindow(Tab t)
     {
-        if (!t.lifted || t.liftBusy || W.IsHungAppWindow(t.hwnd)) return;
-        handoffForegroundToHost(t.hwnd);
-        if (W.IsWindowVisible(t.hwnd)) W.ShowWindow(t.hwnd, W.SW.HIDE);
+        if (!t.lifted || t.liftBusy || !t.OwnsWindow) return;
+        var h = t.hwnd;
+        bool ready = responsive(h, 25);
+        if (!t.lifted || t.liftBusy || !t.OwnsWindow || t.hwnd != h) return;
+        // 目标停泵时换父窗口也会等待。让原窗口保留归属，恢复后由正常布局接管。
+        if (!ready)
+        {
+            t.wantShown = false;
+            if (W.IsWindowVisible(h)) hideOwnedWindow(t);
+            return;
+        }
+        handoffForegroundToHost(h);
+        if (W.IsWindowVisible(h)) W.ShowWindow(h, W.SW.HIDE);
         lowerNow(t, "theme");
     }
 
