@@ -1,6 +1,25 @@
 function createBTComposerAdapter(messages) {
   const editSelector =
     '[contenteditable]:not([contenteditable="false"]),textarea,input[type=text],input:not([type])';
+  // Cache only selector membership in the isolated world. The browser can
+  // replace a composer inside an input handler, before an observer callback.
+  // Drain the queue synchronously and always recheck focus, layout and values.
+  function candidates(selector, attributeFilter) {
+    let list, observer;
+    const invalidate = () => { list = null; };
+    return () => {
+      if (!messages || typeof MutationObserver !== 'function') return [...document.querySelectorAll(selector)];
+      if (!observer) {
+        observer = new MutationObserver(invalidate);
+        observer.observe(document, {subtree:true,childList:true,attributes:true,attributeFilter});
+      }
+      if (observer.takeRecords().length) invalidate();
+      return list ??= [...document.querySelectorAll(selector)];
+    };
+  }
+  const fields = candidates(editSelector, ['contenteditable','type']);
+  const dialogs = candidates('dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay',
+    ['open','aria-modal','role','class']);
   const buttonSelector = 'button,[role="button"],input[type="submit"]';
   const scopeSelector = '[role="dialog"],#main,[role="main"],main';
   const node = (x) => (x?.nodeType === 1 ? x : x?.parentElement);
@@ -21,7 +40,7 @@ function createBTComposerAdapter(messages) {
   function editors() {
     if (!active()) return [];
     if (btSite.editors) return btSite.editors({ visible, owned });
-    return [...document.querySelectorAll(editSelector)].filter((el) => {
+    return fields().filter((el) => {
       if (
         !visible(el) ||
         owned(el) ||
@@ -407,6 +426,7 @@ function createBTComposerAdapter(messages) {
   const api = {
     getContactKey: messages?.getContactKey,
     readMessages: messages?.readMessages,
+    dialogs,
     matchHost: btSite.matchHost,
     active,
     editors,

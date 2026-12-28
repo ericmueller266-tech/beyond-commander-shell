@@ -5,15 +5,17 @@ const fs = require('node:fs');
 const {spawnSync} = require('node:child_process');
 
 const levels = {
+  load:    {load:true},
   smoke:   {seeds:1,   rounds:2},
   nightly: {seeds:15,  rounds:60},
   weekly:  {seeds:100, rounds:834, load:true}
 };
 
 function plan(level, day) {
-  assert(Object.hasOwn(levels, level), 'Choose smoke, nightly or weekly');
+  assert(Object.hasOwn(levels, level), 'Choose smoke, nightly, weekly or load');
   assert(/^\d{4}-\d\d-\d\d$/.test(day) && new Date(day).toISOString().startsWith(day), 'Expected a UTC date');
   const {seeds, rounds, load} = levels[level];
+  if (level==='load') return ['--load-full'];
   const first = Math.floor(Date.parse(day)/86400000)*128;
   return ['--fixed', ...Array.from({length:seeds},(_,i)=>'--seed='+((first+i)>>>0)),
     '--soak='+rounds,...(load ? ['--load-full'] : [])];
@@ -25,7 +27,7 @@ function checkResult(option, output) {
   if (option==='--load-full') {
     const loads=lines.filter(l=>l.startsWith('LOAD ')).map(l=>JSON.parse(l.slice(5)));
     assert.deepEqual(loads.map(l=>l.pages),[1,5,10,20,25,30,50]);
-    for(const row of loads) for(const metric of ['actionsMs','readyMs','fillMs','sendMs','heapMiB','longTasks'])
+    for(const row of loads) for(const metric of ['actionsMs','readyMs','fillMs','sendMs','fillP95Ms','sendP95Ms','heapMiB','retainedMiB','longTasks'])
       assert(Number.isFinite(row[metric]) && row[metric]>=0,metric+' at '+row.pages+' pages');
   } else if (option.startsWith('--soak=')) {
     const rounds = Number(option.split('=')[1]);
@@ -49,9 +51,10 @@ function run(level, day=new Date().toISOString().slice(0,10)) {
     fs.appendFileSync(dir+'/run.log',line+'\n');
     console.log(line);
   };
-  log(JSON.stringify({day,level,options}));
+  const inject = level==='load' && process.env.BEYOND_REPLAY_INJECT || 'payload/resources/app/patch/inject';
+  log(JSON.stringify({day,level,options,inject}));
   for (const option of options) {
-    const args = ['tests/e2e/multi-page.cjs','payload/resources/app/patch/inject',option];
+    const args = ['tests/e2e/multi-page.cjs',inject,option];
     log('Replay: node '+args.join(' '));
     const result = spawnSync(process.execPath,args,{encoding:'utf8',timeout:option.startsWith('--soak=') ? 7200000 : 600000,
       windowsHide:true,maxBuffer:8*1024*1024});

@@ -211,6 +211,13 @@
     }
 
     function inGroupChat() { return !!messageRules.inGroupChat?.(); }
+    // A detached subtree can return intact. Remove the old translation row
+    // along with its record so reattaching cannot render it twice.
+    function discardRecord(el,r) {
+        if (r.job) { r.release?.(); keepOrphan(r.pk); }
+        r.row.remove();
+        records.delete(el);
+    }
     let scanRound = 0;
     function scan() {
         if (document.hidden) return;
@@ -224,7 +231,7 @@
             const ok = src != null && (!full && r.keepOk === src && src === r.src ? true : isMessageText(el, true));
             r.keepOk = ok ? src : null;
             if (!ok) {
-                if (r.job) { r.release?.(); keepOrphan(r.pk); } r.row.remove(); records.delete(el);
+                discardRecord(el,r);
             } else if (!r.row.isConnected || src !== r.src || (!r.ready && r.sig !== configRev) || !sameBubble(el,r)) {
                 found.add(el);
             }

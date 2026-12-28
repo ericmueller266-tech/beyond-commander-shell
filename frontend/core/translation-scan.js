@@ -106,7 +106,8 @@
     // R53：以前每次扫描都对聊天里的每一条消息量一次位置（getClientRects / getBoundingClientRect），消息一多、页面一忙，
     // 每 0.35 秒就要量几百上千次。现在交给浏览器的 IntersectionObserver 记着哪些消息在屏幕附近，扫描时只量这几十条。
     // 第一次见到的消息仍当场量一次（不多等一帧）；消息滚进屏幕时浏览器会通知，马上补扫。
-    const ioTargets = new Set(), ioNear = new WeakSet(); let ioPrune = 0;
+    const ioTargets = new Set(), ioNear = new WeakSet();
+    let ioCleanup;
     const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
         let any = false;
         for (const e of entries) { if (e.isIntersecting) { if (!ioNear.has(e.target)) any = true; ioNear.add(e.target); } else ioNear.delete(e.target); }
@@ -117,16 +118,31 @@
         if (!ioTargets.has(el)) { ioTargets.add(el); io.observe(el); return onScreen(el); }
         return ioNear.has(el) && visible(el);
     };
-    function pruneIo() {
-        if (!io || ++ioPrune % 20) return;
-        for (const el of ioTargets) if (!el.isConnected) { io.unobserve(el); ioTargets.delete(el); ioNear.delete(el); }
+    // A conversation can disappear without another scroll or scan. Release
+    // detached rows even when hidden, but keep rows moved within the same page.
+    function scheduleHistoryCleanup(changes) {
+        if (ioCleanup || !(genericListEl || ioTargets.size || records.size)) return;
+        if (!changes.some(change=>change.type==='childList' &&
+            Array.prototype.some.call(change.removedNodes,n=>n.nodeType===1))) return;
+        ioCleanup=setTimeout(()=>{
+            ioCleanup=null;
+            if (genericListEl && !genericListEl.isConnected) genericListEl=null;
+            for (const el of ioTargets) if (!el.isConnected || el.ownerDocument!==document) {
+                io.unobserve(el);
+                ioTargets.delete(el);
+                ioNear.delete(el);
+            }
+            if (document.hidden) for (const [el,r] of records) {
+                if (el.isConnected || r.row.isConnected) continue;
+                discardRecord(el,r);
+            }
+        },350);
     }
     function byMessagePosition(nodes) {
         return Array.from(nodes, el => ({el, top: el.getBoundingClientRect().top}))
             .sort((a, b) => a.top - b.top).map(row => row.el);
     }
     function candidates() {
-        pruneIo();
         if (!composerAdapter.active()) return new Set();
         return composerAdapter.readMessages();
     }
