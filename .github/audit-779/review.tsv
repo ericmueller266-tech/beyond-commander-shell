@@ -40,7 +40,7 @@ tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌�
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-269,810-855,975-1057,1209-1269,2074-2124,2260-2372	前台切换、备份联接、读取失败、损坏行和桌面上下文片段。
+tests/launch/Program.cs	1-269,810-855,975-1090,1209-1269,1570-1601,2074-2124,2260-2372	加载启动、窗口恢复、存储检查、锁定、按钮文字渲染、下载清理及谷歌两个真实测试入口。
 tests/launch/FinalHardening.cs	all	写入超时、语音资源租约、限流、队列、事务恢复、旧设置清理。未找到直接对应重复查询的唯一断言。
 tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
 tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
@@ -132,7 +132,7 @@ src/Core/Core.A_Base.cs	all	宿主基础状态、主窗、配置与生命周期�
 src/Cdp.cs	all	调试请求的发送、接收、断开清理和浏览器进程归属。慢端发送积压仍有风险。
 src/Core/Core.F2_Layout.cs	all	激活、停放、延迟切换、归还、关闭与布局。停放同一浮窗仍会触发同步隐藏，52397188101。
 src/Core/Core.F3_Cover.cs	all	遮罩守护时跳过浮窗，依赖 imeLiftTick；提层和隐藏分开。
-src/Core/Core.K_Poll.cs	145-258	50ms 窗口监视，500ms 重试停放。挂起状态和窗口归属复核。
+src/Core/Core.K_Poll.cs	all	窗口扫描、停靠维护与前台输入归还，手势及守护进程消息、后台写队列和崩溃恢复。有界重试和计时，刚停泵时此前同步等待。779-W2/W3。
 src/Modules/SharedReplies.cs	all	加密共享库合并按 before 与 next 差异明确删除。首次迁移、容量、命名管道、身份、广播、重读。
 tools/shared-replies.cjs	all	网页桥读写排队和离线重放，与浏览器共用的数据变化语义。导入开始与提交时快照不一致会造成误删。
 tests/launch/TransportChecks.cs	all	本地临时回环帧大小、重试和取消、缓存下载及错误清理。
@@ -159,3 +159,11 @@ CLAUDE.md	all	根目录转引 AGENTS，未触发新发布流程。
 app.manifest	all	asInvoker 和普通浏览器窗口权限一致，长路径声明不代表所有外部工具兼容。
 Program.cs	all	更新退出、解包、守护、Signal 面板及网页桥分流。主窗异常退还窗口、日志及未观察任务处理。
 README.md	all	对照十个网页、双 Telegram 和 Signal 两入口、草稿与发送限制、绿色模式、安装与异常退出。latest 链接为浮动目标，现场账号恢复未验证。
+src/Core/Core.GoogleTranslate.cs	all	侧栏只同步是否打开，小窗全局复用。原锚点只考虑桌宠，旧窗口总在其他程序之上。
+src/Host/GoogleTranslateWindow.cs	all	页面隔离、导航回退及生命周期。TopMost 与 Owner、主窗 Resize 造成外部遮挡和联动隐藏。779-W3。
+src/Modules/WindowGroup.cs	all	窗口组手势、代次取消与末次位置合并。最新请求仍需复核窗口归属。
+src/Modules/DialogCover.cs	all	弹窗时抬高界面、监视显示及延迟回看、异步隐藏和退出撤销。
+src/Host/WindowIntent.cs	all	前台看实际句柄，停靠在后台只改位置，焦点变化不重试。
+src/Host/CommanderPet.cs	1-172,435-502	桌宠动作、原生叠层和透明特效，普通窗口锚点不可借用全局置顶层。
+src/Core/Core.SignalDesktop.cs	490-528	桌面桥按渲染上下文派发录音与谷歌工具请求，重建上下文重置监听。779-V1/W3。
+frontend/core/rail-channels.js	all	输入、消息与回翻三通道控件映射。

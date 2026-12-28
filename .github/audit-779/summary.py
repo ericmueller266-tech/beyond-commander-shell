@@ -23,13 +23,17 @@ for line in (audit/'SHA256SUMS').read_text().splitlines():
     body = (audit/filename).read_bytes()
     assert hashlib.sha256(body).hexdigest() == digest
     (out/filename).write_bytes(body)
-for file in ('installer.txt', 'crm.txt', 'startup.txt', 'clock-results.txt', 'window.txt', 'import.txt'):
+for file in ('installer.txt', 'crm.txt', 'startup.txt', 'clock-results.txt', 'window.txt', 'import.txt', 'google.txt'):
     src, = Path('inputs').glob('*/'+file)
     (out/file).write_bytes(src.read_bytes())
 assert (out/'crm.txt').read_text().splitlines()==['baseline kept=0 exit=79','candidate kept=1 exit=0']
 assert (out/'import.txt').read_text().splitlines()==[
     f'import {version} {kind} {kept},incoming' for version,kept in [('779','first'),('candidate','concurrent')]
     for kind in ('phrases','terms')]
+google=(out/'google.txt').read_text().splitlines()
+assert any('Google externalCovered=False minimizedUsable=True topmost=False owned=False taskbar=True' in line for line in google)
+for text in ('independent taskbar window','WebView2 isolation'):
+    assert sum(line.startswith('PASS Google mini '+text) for line in google)==1
 windows=(out/'window.txt').read_text().splitlines()
 for route in ('monitor','direct','dock','park'):
     for completed in ('True','False'):
@@ -135,6 +139,8 @@ if current['status']=='completed':
                            'PASS accepted paste times out','PASS native browser download','PASS live composer candidates',
                            'PASS composer font fallback timeout','startup retry extension submitted once',
                             'PASS prepared voice receipts','startup retry host submitted once',
+                           'PASS shared transcript uses only the recording page for automatic translation',
+                           'PASS Google mini independent taskbar window','PASS Google mini WebView2 isolation',
                            'PASS responsive workspace through paused browser','PASS WhatsApp empty drawer',
                            'PASS imports retain concurrent replies and terms without restoring removed rows'):
                 if anchor in line and '::notice' not in line and 'anchor' not in line:

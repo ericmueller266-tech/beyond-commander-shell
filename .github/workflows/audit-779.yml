@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','35631f8cb640d762e729c953d583d1039586f7a5')
+          revised=read_notes('candidate-review.tsv','3602f805dc2b872c6b5005a12028cfe0b9d127a3')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -832,7 +832,7 @@ jobs:
       level: load
       audit_stage: ba
   handoff:
-    needs: [evidence, installer, crm, startup, clock, window, replay-import, ba]
+    needs: [evidence, installer, crm, startup, clock, window, google, workbench, replay-import, ba]
     permissions:
       contents: read
       actions: read
