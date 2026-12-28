@@ -171,6 +171,8 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   await page.locator('.bt-listen-zh',{hasText:'已同意微软翻译'}).waitFor({timeout:5000});
   check(routes.at(-1) === 'edge.microsoft.com' && !routes.includes('translate.googleapis.com'), '同意后重试可用微软翻译');
   check(errors.length === 0, 'no page errors ' + errors.join(' | '));
+  await ctx.close();
+  await require('./listen-ownership.cjs')(browser,PAGE);
   await browser.close();
   if (failures.length) { console.error('FAILED', failures); process.exit(1); }
   console.log('listen-pane: ok');
