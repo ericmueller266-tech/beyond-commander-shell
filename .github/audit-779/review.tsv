@@ -35,7 +35,7 @@ tests/e2e/stability-run.cjs	all	种子、轮数与最终断言校验。
 tests/e2e/multi-page.cjs	all	每页 700 行、轮次全量历史比对、手势到模拟点击及堆采样。
 tests/e2e/signal-official.cjs	all	空白测试档案、版本升级和握手，不验证线上聊天。
 tests/e2e/safe-composer.cjs	all	真实 Lexical 夹具，表情残留、菜单和焦点、双草稿、迟到模型、编辑及配文取消。新增超时重试。
-tests/e2e/sites-send-safety.cjs	1-132,1668-1869	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
+tests/e2e/sites-send-safety.cjs	1-268,1668-1869	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
 tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌脚本和模拟响应。
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
@@ -79,3 +79,32 @@ docs/audit755/README.md	1-66	D3 未涉及单独窗口的损坏基线。Q2 和 Q3
 tools/reply-clock.cjs	all	构建网页桥时挂载四种成功回执，按会话停止，需核对重启冲突。
 frontend/core/reply-clock.js	all	提醒按文档和会话键隔离，切换和过期后通知单独保留。回执需核对任务身份。
 tests/reply-clock.test.cjs	all	前台切换和重新开启的单元用例，未覆盖网页桥在途回执。
+src/Core/Core.ReplyReminder.cs	all	令牌与文档、上下文和标签绑定，桌面跳转复核已知会话。锁屏与关闭时清场。
+frontend/inject/wa-typing.js	all	计时和草稿分租约，同会话续约、停止和卸载。真实客户端回执未采。
+frontend/core/plain-draft.js	all	组合、旗帜、键帽和分隔符，待发原文另核。
+frontend/core/chinese-policy.js	all	汉字及全角符号检测，按 NFC 判定，特定语言另有核验。
+frontend/core/send-startup.js	all	早期输入与提交路径、宿主连接、提示恢复。页面级密码控件豁免需按表单区分。
+frontend/core/send-capture.js	all	清空后旧稿、IME 和快捷键，订阅取消依赖上下文及输入事件。
+frontend/core/send-legacy.js	all	旧扩展启动锁，页面级密码控件豁免。双守护就绪后释放。
+frontend/core/send-main.js	1-116	手动确认上下文、IME 与附件提交的开头。
+frontend/adapters/controls.js	all	非聊天过滤、表单归属和按钮弹窗。未明确识别的第三方表单仍需验证。
+frontend/adapters/registry.js	all	按域和目标选择适配器，激活时动态读路径，安全框首次附着尺寸约束。
+frontend/adapters/match.js	all	域名通配符与路径前缀。
+frontend/adapters/pof-page.js	all	五分钟后台刷新检查安全区和原生草稿，读错暂停刷新。
+frontend/adapters/recipient.js	all	手动确认身份标签，缺稳定编号时依赖标题。
+frontend/send-guard/manifest.json	all	兼容脚本在文档启动时对匹配域及子框架执行。
+frontend/send-guard/wbx-input-lock.js.in	all	复用控件与注册表，引用兼容入口。
+frontend/patch/contentscript/wbx-input-lock.js.in	all	主机启动锁独立装载并避免重复捕获。
+tools/build-patch-bundle.cjs	all	双世界、桌面、绿色与兼容入口，MAIN 私有对象及资源生成。
+frontend/fonts/README.md	all	字库、授权及重新生成要求。未对外部上游做全量复刻。
+tools/prepare-notification-emoji.py	all	生成 3963 个规范键、PNG 位置与 WOFF2 子集。需独立校验打包字库。
+src/Core/NotificationText.cs	all	后台校验摘要和长度，按文本元素枚举、分组测量、窗口内容释放与系统字体回退。
+tools/prepare-workspace-ui.cjs	all	面板工具、回复计时器、输入核验、服务和补丁转换次序，与安装脚本串联。
+tools/prepare-signal-node.cjs	1-78	面板校验、Node 修复、复用已启动客户端的准备入口。
+installer/Prepare-SignalBridge.ps1	all	锁定 ZIP、字体、迁移与草稿补丁、单测、删除开发资源、重新打包并验证。
+installer/signal-draft-recovery.patch	all	整批转发、单次查看和待恢复草稿分离，已核对与计时器的组装顺序。
+tests/e2e/website-clock.cjs	all	独立路径按键和点击，使用生成包。
+tests/fixtures/reply-clock.cjs	all	翻译未放行先核对零提交，放行后检查单次提交与计时器隐藏。
+tests/e2e/signal-translation-panels.cjs	all	网页桥回环、不同宽度、文件加载、中文拦截与失败恢复。候选语音和普通消息重开确认 52391318075。
+tests/e2e/signal-translation.mjs	467-653	单次查看、失败恢复隔离和整批转发。补齐生成函数依赖 52391318075。
+tests/e2e/signal-recovery.cjs	all	恢复和超时重连、来电替换、事件合并及不抢焦点。
