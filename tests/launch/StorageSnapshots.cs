@@ -174,10 +174,17 @@ internal static partial class Core
             if (!JsonNode.DeepEquals(disputed, store.Get(true, null)[CRM_DATA_KEY])) throw new Exception("Repeated migration duplicated a conflict");
             Console.WriteLine("PASS legacy extension CRM migration merges follow-ups and rejects damaged sources");
             var profile = store.GetOrCreateProfile();
-            var saving = store.ConfirmSaved();
-            var secondProfile = PatchStore.For(key).GetOrCreateProfile();
-            if (profile != secondProfile || !Guid.TryParse(profile, out _) || !saving.GetAwaiter().GetResult())
-                throw new Exception("Simultaneous first opens split the workspace identity");
+            // --files creates WinForms controls before this synchronous check, but has no message loop.
+            var context = SynchronizationContext.Current;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+                var saving = store.ConfirmSaved();
+                var secondProfile = PatchStore.For(key).GetOrCreateProfile();
+                if (profile != secondProfile || !Guid.TryParse(profile, out _) || !saving.GetAwaiter().GetResult())
+                    throw new Exception("Simultaneous first opens split the workspace identity");
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(context); }
             var persisted = J.Parse(SecureFile.Decode(File.ReadAllBytes(file), out _));
             if (J.S(persisted["items"], PatchStore.ProfileKey) != profile) throw new Exception("Workspace identity not persisted");
             store.Set(new JsonObject { [PatchStore.ProfileKey] = "legacy-id" });
