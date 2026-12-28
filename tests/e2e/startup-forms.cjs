@@ -1,0 +1,67 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {attach}=require('./inject-host.cjs');
+
+// The sign-in form can stay mounted when the inbox replaces a landing page.
+// Use independent receivers: typing in one form never authorizes the other.
+async function startupForms(browser) {
+  const results=[];
+  for(const kind of ['host','extension']){
+    const page=await browser.newPage({serviceWorkers:'block'});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(5000);
+    try{
+      const session=await page.context().newCDPSession(page);
+      if(kind==='host')await attach(session,[],{earlyOnly:true});
+      else{
+        const file=path.resolve(process.argv[2],'../../send-guard/wbx-input-lock.js');
+        await session.send('Page.enable');
+        await session.send('Page.addScriptToEvaluateOnNewDocument',{source:fs.readFileSync(file,'utf8'),worldName:'extension-lock'});
+      }
+      await page.route('**/*',route=>route.request().isNavigationRequest()?route.fulfill({contentType:'text/html',body:`
+        <!doctype html><meta charset="utf-8">
+        <form id="signin"><input id="user" type="text" autocomplete="username"><input type="password"><button>Sign in</button></form>
+        <main><ul title="message list"><li>Thread A</li></ul>
+          <form id="reply"><textarea placeholder="Message">合成草稿</textarea><button type="submit">Send</button></form>
+          <input type="search">
+        </main>
+        <script>
+          const field=document.querySelector('textarea'),logins=document.querySelector('#signin'),thread=document.querySelector('#reply');
+          window.counters={logins:0,sends:0};
+          logins.onsubmit=e=>{e.preventDefault();counters.logins++;};
+          thread.onsubmit=e=>{e.preventDefault();counters.sends++;};
+          field.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();counters.sends++;}};
+        </script>`}):route.abort());
+      await page.goto('https://www.pof.com/inbox');
+      const field=page.locator('textarea'),user=page.locator('#user');
+      await user.pressSequentially('Demo');
+      await page.locator('#signin button').click();
+      assert.equal(await user.inputValue(),'Demo');
+      assert.equal(await page.evaluate(()=>counters.logins),1);
+      const search=page.locator('input[type=search]');
+      await search.pressSequentially('Find');
+      assert.equal(await search.inputValue(),'Find');
+      for(const hidden of [false,true]){
+        await page.locator('#signin').evaluate((form,value)=>form.hidden=value,hidden);
+        await field.press('Enter');
+        await page.locator('#reply button').click();
+        await page.locator('#reply').evaluate(form=>form.requestSubmit());
+        assert.equal(await field.inputValue(),'合成草稿');
+        const sends=await page.evaluate(()=>{const n=counters.sends;counters.sends=0;return n;});
+        console.log('startup form',kind,hidden?'hidden':'visible',sends);
+        results.push(sends);
+      }
+      assert.deepEqual(errors,[]);
+    }finally{await page.close();}
+  }
+  assert.deepEqual(results,[0,0,0,0],'independent login must not disable the inbox lock');
+}
+
+module.exports=startupForms;
+if(require.main===module)(async()=>{
+  const browser=await require('playwright').chromium.launch();
+  try{await startupForms(browser);}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

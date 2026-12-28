@@ -173,6 +173,36 @@ jobs:
           path: installer.txt
           retention-days: 14
           if-no-files-found: error
+  startup:
+    if: contains(github.event.head_commit.message, '[forms-779]') || contains(github.event.head_commit.message, '[soak-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run the document-start lock and the legacy extension
+        run: |
+          set -eo pipefail
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node tests/e2e/startup-forms.cjs payload/resources/app/patch/inject | tee "$RUNNER_TEMP/startup.log"
+      - name: Report only synthetic submission counts
+        if: always()
+        run: |
+          grep -E '^startup form (host|extension) (visible|hidden) [0-9]+$' "$RUNNER_TEMP/startup.log" > startup.txt
+          while read -r row; do echo "::notice title=Startup::$row"; done < startup.txt
+          test "$(wc -l < startup.txt)" -eq 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: startup-779
+          path: startup.txt
+          retention-days: 14
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')
     runs-on: ubuntu-latest
