@@ -35,12 +35,12 @@ tests/e2e/stability-run.cjs	all	种子、轮数与最终断言校验。
 tests/e2e/multi-page.cjs	all	每页 700 行、轮次全量历史比对、手势到模拟点击及堆采样。
 tests/e2e/signal-official.cjs	all	空白测试档案、版本升级和握手，不验证线上聊天。
 tests/e2e/safe-composer.cjs	all	真实 Lexical 夹具，表情残留、菜单和焦点、双草稿、迟到模型、编辑及配文取消。新增超时重试。
-tests/e2e/sites-send-safety.cjs	1-268,1050-1122,1668-1869	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
+tests/e2e/sites-send-safety.cjs	1-268,721-775,811-870,1050-1122,1174-1224,1473-1527,1668-1869	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
 tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌脚本和模拟响应。
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-269,975-1057,2260-2372	读取失败和信号桌面上下文片段。
+tests/launch/Program.cs	1-269,810-855,975-1057,2074-2124,2260-2372	读取失败、信号桌面损坏行、通知、备份联接和桌面上下文片段。
 tests/launch/FinalHardening.cs	all	写入超时、语音资源租约、限流、队列、事务恢复、旧设置清理。未找到直接对应重复查询的唯一断言。
 tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
 tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
@@ -121,3 +121,6 @@ tests/e2e/crm-store.cjs	all	回收站失败恢复、同号异文、配额失败�
 tests/e2e/crm-no-loss.cjs	all	同名手动合并、版本冲突保留输入、拒绝坏表、撤销点与跨页修改。755-D3，761-D01/D02/D04，R01，769-D5。
 tests/e2e/crm-import.cjs	all	文件读取和解锁乱序、导出选择与损坏快照；仅用合成数据。749-R2。
 tests/e2e/gv-layout.cjs	all	预览新增、加载占位、坏图恢复、双草稿、按键及缩放。原第二张前主动聚焦，新增独立路径。769-G1/G2/G3/D1。
+tests/e2e/wa-send-safety.cjs	40-104,335-406	选择失败不删稿、旧视频来源、选中状态和相册图改变，实际发送端与重试。746-25/35，749-C3。
+tests/signal-panel-store/StabilityTests.cs	158-242	账号重名与嵌套路径拒绝恢复、清理及迁移，独立兄弟目录仍能清理。769-S1/S2。
+tests/signal-panel-store/BridgeDiffTests.cs	365-416	Node 与 C# 联系人损坏和备注冲突、合法替换字符保留，逐步比较。761-B1/B2。

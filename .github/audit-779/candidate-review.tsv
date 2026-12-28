@@ -15,7 +15,7 @@ tests/e2e/native-download.cjs	all	无害临时文件、独立页面、删除与�
 tests/e2e/safe-composer.cjs	all	粘贴回调受控释放，放行前核对无额外写入，迟到不自动发，手动重发一次。
 tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、合成响应，语音回执身份、失败及文字重开。
 tests/e2e/signal-translation.mjs	467-656	抽取发送函数补齐提醒依赖，单次查看拒发及失败恢复不得确认发送。
-tests/e2e/sites-send-safety.cjs	1-268,1050-1122,1668-1870	原平台循环前先执行 startup-forms，保留原启动路由验证。
+tests/e2e/sites-send-safety.cjs	1-268,721-775,811-870,1050-1122,1174-1224,1473-1527,1668-1870	原平台循环前先执行 startup-forms，保留原启动路由验证。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
 tests/fixtures/regressions.tsv	all	746-62 改为实测入口，按变更及核对事项另补登记，严重级别与历史统计分开。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
