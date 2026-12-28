@@ -305,6 +305,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/checkout@v4
+        with:
+          ref: 4fb876d56061a7c7bb1bd0c69d479642d21b1079
+          path: original
+          persist-credentials: false
+      - name: Compare packaged workbench normalization with the release
+        run: |
+          set -eo pipefail
+          test "$(git -C original rev-parse HEAD)" = "$BASE"
+          (cd original && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node <<'NODE'
+          const vm = require('node:vm'), fs = require('node:fs'), assert = require('node:assert/strict');
+          const load = dir => {
+            const s = fs.readFileSync(dir + '/payload/resources/app/patch/contentscript/wbx-translate.js','utf8');
+            const a = s.indexOf('const BT_WB_LANGUAGES'), b = s.indexOf('];', a);
+            const c = s.indexOf('const BT_TONES'), d = s.indexOf('function labelFor(');
+            assert(a >= 0 && b > a && c >= 0 && d > c);
+            return vm.runInNewContext(s.slice(a,b+2) + '\n' + s.slice(c,d) + '\nnormalizeWorkbench', {TextEncoder});
+          };
+          const pair = [load('original'), load('.')];
+          for (const n of [10, 500, 2000]) {
+            const input = {chats:Object.fromEntries(Array.from({length:n},(_,i)=>['chat-'+i,{updated:i,lang:i%2?'fr':'en'}]))};
+            const saved = pair.map(fn=>JSON.stringify(fn(input)));
+            assert.equal(saved[0],saved[1]);
+            const raw = [[],[]];
+            for(let round=0;round<10;round++) for (const id of round%2 ? [1,0] : [0,1]) {
+              const start=performance.now(), value=pair[id](input);
+              raw[id].push(Number((performance.now()-start).toFixed(3)));
+              assert.equal(JSON.stringify(value),saved[0]);
+            }
+            const median=raw.map(values=>{const s=values.slice().sort((a,b)=>a-b);return (s[4]+s[5])/2});
+            console.log('::notice title=Preferences::chats='+n+' '+JSON.stringify({median,raw}));
+          }
+          NODE
+          node --test --test-name-pattern 'large workbenches' tests/translation-dialogue.cjs | tee "$RUNNER_TEMP/preferences.txt" || {
+            grep -E 'excess dictionary enumeration:|error:' "$RUNNER_TEMP/preferences.txt" | head -3 | sed 's/^/::notice title=Limit::/'
+            exit 1
+          }
       - name: Exercise the workbench and its legacy entry with synthetic data
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1

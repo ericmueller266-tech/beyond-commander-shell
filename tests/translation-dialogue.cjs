@@ -9,6 +9,44 @@ const block = source.slice(source.indexOf('const BT_TONES'), source.indexOf('fun
 const ctx = { TextEncoder, crypto:require('node:crypto') }; vm.runInNewContext(langs.replace('const BT_WB_LANGUAGES', 'var BT_WB_LANGUAGES') + '\n' + block + '\nthis.api={normalizeWorkbench,normalizeChatPreferences,correctionFor};', ctx);
 const { normalizeWorkbench, normalizeChatPreferences, correctionFor } = ctx.api;
 
+test('large workbenches keep dictionary limits without repeated prefix scans', () => {
+  // 在独立上下文计数，避免共享全局对象，也不按 CI 机器速度设置毫秒门槛。
+  const isolated = {TextEncoder};
+  const read = vm.runInNewContext(langs + '\n' + block + `
+    const keys = Object.keys;
+    let visited = 0;
+    Object.keys = o => { const result = keys(o); visited += result.length; return result; };
+    value => { visited = 0; const saved = normalizeWorkbench(value); return {saved, visited}; }
+  `, isolated);
+  const limits = [
+    ['defaultsByScope', 1000, {lang:'ja'}, /工作区设置过多/],
+    ['chats', 2000, {lang:'fr',updated:7}, /聊天设置过多/],
+    ['labels', 1000, {title:'fixture',color:'blue'}, /账号标记格式错误/],
+    ['sharedVersions', 200, 42, /统一库版本记录无效/],
+    ['pendingShared', 200, {baseRevision:0}, /待同步通道记录无效/]
+  ];
+  const key = i => 'custom:00000000-0000-0000-0000-' + String(i).padStart(12, '0');
+  const full = {};
+  for (const [name, limit, row, message] of limits) {
+    const values = Object.fromEntries(Array.from({length:limit}, (_, i) => [key(i), row]));
+    assert.throws(() => read({[name]:{...values,[key(limit)]:row}}), message);
+    full[name] = values;
+  }
+  const original = JSON.stringify(full);
+  const {saved,visited} = read(full);
+  assert.equal(JSON.stringify(full), original);
+  assert.equal(JSON.stringify(normalizeWorkbench(saved)), JSON.stringify(saved));
+  for (const [name, limit, row] of limits) {
+    assert.equal(Object.keys(saved[name]).length, limit);
+    const last = saved[name][key(limit - 1)];
+    if (typeof row === 'number') assert.equal(last, row);
+    else for (const [k,v] of Object.entries(row)) assert.equal(last[k], v);
+  }
+  for (const reserved of ['__proto__','constructor','prototype'])
+    assert.throws(() => read({chats:{[reserved]:{}}}), /标识无效/);
+  assert.ok(visited <= 4400 * 4, 'excess dictionary enumeration: ' + visited);
+});
+
 test('built translator and channel probe reject partial successes before accepting a new response', () => {
   const TC = require(path.join(path.dirname(bundle), 'bt-translate-core.js'));
   let raw, result;
