@@ -3107,6 +3107,8 @@ function renderNav(v) {
   }
   $('signalPlus').disabled=!v.supported;
   $('navBack').disabled = !v.canBack; $('navFwd').disabled = !v.canFwd; $('navReload').disabled = !v.active;
+  $('navDownloads').disabled = !v.supported;
+  $('navDownloads').dataset.state = v.downloadStatus || '';
   if (navEditing && (navEditing.tabId !== v.tabId || (v.supported && navEditing.target !== v.active))) $('navAddr').blur();
   $('navAddr').disabled = !navEditing && !(v.supported && v.active);
   $('navNew').disabled = !v.supported;
@@ -3162,6 +3164,15 @@ function navButton(kind, value) {
 $('navBack').onclick = () => navButton('back');
 $('navFwd').onclick = () => navButton('fwd');
 $('navReload').onclick = e => navButton('reload', e.shiftKey);
+const downloadsButton = $('navDownloads');
+downloadsButton.onclick = async () => {
+  if (!navState || navState.tabId !== S.activeId || S.locked) return;
+  const {right, bottom} = downloadsButton.getBoundingClientRect();
+  downloadsButton.setAttribute('aria-expanded', 'true');
+  try {
+    await api.nav('downloads', {tabId:S.activeId, epoch:S.layoutEpoch, x:right, y:bottom+6});
+  } finally { downloadsButton.setAttribute('aria-expanded', 'false'); }
+};
 $('navNew').onclick = () => navButton('new');
 $('navNative').onclick = () => api.nav('native',{tabId:S.activeId});
 function beginAddressEdit() {
@@ -3204,7 +3215,8 @@ function navPlaceholder(on) {
   document.body.classList.remove('browser-native');
   document.body.classList.remove('single-signal');
   $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;
-  for (const id of ['navBack', 'navFwd', 'navReload', 'navNew']) $(id).disabled = true;
+  for (const id of ['navBack', 'navFwd', 'navReload', 'navNew', 'navDownloads']) $(id).disabled = true;
+  $('navDownloads').dataset.state = '';
   $('navAddr').disabled = true;
   if (!navEditing) $('navAddr').value = '';
   const box = $('navTabs'); if (box.dataset.sig !== 'none') { box.dataset.sig = 'none'; delete box.dataset.selected; box.replaceChildren(); }

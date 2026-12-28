@@ -122,12 +122,15 @@ internal sealed class AccountRunner
         catch { return 0; }
     }
 
-    public static void StopPidQuiet(int pid)
+    static void StopPidQuiet(int pid, Func<string, string, bool> owns)
     {
         if (pid <= 0) return;
         try
         {
             using var p = Process.GetProcessById(pid);
+            // 先持有进程句柄，再查当前命令行。枚举快照和旧运行表都不能单独证明归属。
+            _ = p.SafeHandle;
+            if (p.HasExited || !owns(ExeName(pid), W.CommandLineOf((uint)pid) ?? "") || p.HasExited) return;
             p.Kill();
             p.WaitForExit(2000);
         }
@@ -186,22 +189,20 @@ internal sealed class AccountRunner
     {
         int pid = I(row["bridgePid"]);
         if (pid <= 0) return;
-        string cmd = W.CommandLineOf((uint)pid) ?? "";
-        if (!IsBridgeCommand(ExeName(pid), cmd)) return;
-        if (row.ContainsKey("bridgeStartedUtc"))
+        string name = S(row["name"]), server = Path.Combine(store.Work, @"src\server.js");
+        StopPidQuiet(pid, (image, cmd) =>
         {
-            if (!long.TryParse(S(row["bridgeStartedUtc"]), out long stored)) return;
-            long now = StartTicks(pid);
-            if (now == 0 || now != stored - stored % 10) return;
-        }
-        else
-        {
-            // 旧记录没有启动时间：只认正在监听这个账号网页端口的进程
-            var account = FindAccount(S(row["name"]));
-            if (account == null) return;
-            if (!PanelNet.ListenerPids(I(account["webPort"])).Contains(pid)) return;
-        }
-        StopPidQuiet(pid);
+            if (!IsOwnTaggedBridge(image, cmd, name, server, store.Work)) return false;
+            if (row.ContainsKey("bridgeStartedUtc"))
+            {
+                if (!long.TryParse(S(row["bridgeStartedUtc"]), out long stored)) return false;
+                long now = StartTicks(pid);
+                return now != 0 && now == stored - stored % 10;
+            }
+            // 没有启动时间的旧记录还要核对监听端口。
+            var account = FindAccount(name);
+            return account != null && PanelNet.ListenerPids(I(account["webPort"])).Contains(pid);
+        });
     }
 
     public void StopBridgeNodes()
@@ -225,11 +226,13 @@ internal sealed class AccountRunner
         // 只认本面板目录下的网页桥：别处（另一套面板、测试、旧安装目录）同名账号的网页桥绝不能停
         foreach (string image in BridgeImages)
             foreach (var r in ListProcesses(image))
-                if (IsOwnTaggedBridge(image, r.CommandLine, name, server, store.Work)) StopPidQuiet((int)r.Pid);
+                if (IsOwnTaggedBridge(image, r.CommandLine, name, server, store.Work))
+                    StopPidQuiet((int)r.Pid, (exe, cmd) => IsOwnTaggedBridge(exe, cmd, name, server, store.Work));
         string dataDir = account == null ? "" : S(account["dataDir"]);
         if (stopSignal && dataDir != "")
             foreach (var r in ListProcesses("Signal.exe"))
-                if (SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir)) StopPidQuiet((int)r.Pid);
+                if (SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir))
+                    StopPidQuiet((int)r.Pid, (exe, cmd) => SignalProcessMatch.IsAccountProcess(exe, cmd, dataDir));
         store.UpdateRuntime(name, null);
     }
 
@@ -438,7 +441,8 @@ internal sealed class AccountRunner
                 else if (startedSignal) store.UpdateRuntime(name, null);
             }
             catch { }
-            if (startedSignal && signalPid > 0) StopPidQuiet(signalPid);
+            if (startedSignal && signalPid > 0)
+                StopPidQuiet(signalPid, (exe, cmd) => SignalProcessMatch.IsAccountProcess(exe, cmd, dataDir));
             throw;
         }
         finally { proc?.Dispose(); }

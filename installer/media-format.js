@@ -95,7 +95,8 @@ export async function formatMedia(file, format, runtime, clipInput = null) {
       // 用户自己装的完整版 FFmpeg 有 libx264；安装包自带的精简版用 Windows 自带的 H.264 编码器（h264_mf）
       const common = ['-map','0:v:0','-vf',VIDEO_SCALE,'-pix_fmt','yuv420p','-movflags','+faststart'];
       try { await run(['-c:v','libx264','-preset','veryfast','-crf','26',...common]); }
-      catch { await run(['-c:v','h264_mf','-b:v','1800k',...common]); }
+      // 浏览器录制的 WebM 可能把毫秒时基当成 1000 fps，Media Foundation 会拒绝。只设上限，保留正常的低帧率。
+      catch { await run(['-c:v','h264_mf','-b:v','1800k','-fpsmax','60',...common]); }
     }
     const result=path.join(dir,fileName),size=(await fs.stat(result)).size;
     if (!size || size>25*1024*1024) throw Object.assign(Error(gif ? 'GIF 太大了（超过 25 MB），请缩短片段' : '视频太大了（超过 25 MB），请缩短片段'),{mediaError:'size'});

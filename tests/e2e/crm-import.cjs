@@ -1,4 +1,4 @@
-// 两次选择、解锁的完成顺序可相反。只允许用户最后选择的文件进入预览和提交。
+// 导入跟随最后选择的文件，导出沿用点击时确认的范围与密码。
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
@@ -61,6 +61,36 @@ const { chromium } = require('playwright');
       await page.locator('#doImport').click();
       assert.deepEqual(await page.evaluate(()=>submitted),[pack('last').crm]);
     }
+    for (const encrypted of [false,true]) {
+      await page.goto(base+'data.html');
+      await page.locator('#stats .stat').first().waitFor();
+      await page.locator('#exCrm').uncheck();
+      if (encrypted) {
+        await page.fill('#exPw','test-only');
+        await page.fill('#exPw2','test-only');
+      } else await page.locator('#exKeys').uncheck();
+      await page.evaluate(()=>{
+        const storage = {[BTPack.CRM_KEY]:{sample:{name:'fixture'}}};
+        chrome.runtime.sendMessage = (message,reply)=>{
+          if (message.op==='snapshot') window.release=()=>reply({ok:true,storage});
+        };
+        // 保留实际生成的 Blob，不写入下载目录。
+        HTMLAnchorElement.prototype.click=function(){window.file=fetch(this.href).then(r=>r.json());};
+      });
+      await page.click('#doExport');
+      await page.waitForFunction(()=>!!window.release);
+      await page.locator('#exCrm').check();
+      if (encrypted) await page.fill('#exPw','another-choice');
+      await page.evaluate(()=>release());
+      await page.waitForFunction(()=>!!window.file);
+      const exported=await page.evaluate(async locked=>{
+        const body=await window.file;
+        return locked ? BTPack.decrypt(body,'test-only') : body;
+      },encrypted);
+      assert.deepEqual(exported.includes,{crm:false,settings:true,keys:encrypted});
+      assert.ok(!Object.hasOwn(exported,'crm'));
+    }
+    console.log('PASS 导出等待快照期间改选范围或修改密码不影响已确认的资料包');
     await page.goto(base+'data.html?damaged');
     await page.locator('#exSummary').filter({hasText:'客户资料格式异常'}).waitFor();
     assert.equal(await page.locator('#doExport').isDisabled(),true);

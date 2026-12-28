@@ -5,7 +5,6 @@
     function echoedHan(source,text) { return hanTarget() && leaksChinese(text) && clean(source)===clean(text); }
     function yueDraftOk(text) { return hanTarget() && !echoedHan(lastOriginal,text) && !!translated?.verified && valid(translated) && !!lastTranslated && clean(text) === lastTranslated; }
     const leakBlocked = text => leaksChinese(text) && !yueDraftOk(text);
-    document.addEventListener('bt-verify-translated-han', e => { const el = composerAdapter.editorAt(e.target); if (el && yueDraftOk(value(el))) e.preventDefault(); }, true);
     // A previous installation's per-site override must never authorize a send.
     const allowChineseOriginal = () => cfg.lang === 'zh-CN';
     let manualDraft = null;

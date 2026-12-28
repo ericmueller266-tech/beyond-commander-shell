@@ -929,9 +929,13 @@ body.rail .side .ws { padding: 8px; }
 .engine-btn .engine-progress { opacity: 1; font-variant-numeric: tabular-nums; }
 
 /* ================= R42：自己的浏览器顶栏（原生顶栏藏起来时用） =================
-   一行：后退 前进 刷新 | 地址栏 | 标签页（可横向滚动） | 新建 | 显示原生顶栏。空白处仍然可以拖动整个指挥舱 */
+   上排放导航、地址、下载、时钟和窗口控制，下排是横向滚动的标签和新建入口。 */
 body.navmode .main { grid-template-rows: var(--band-h) auto minmax(0, 1fr); }   /* R44：两排：上面地址栏，下面标签页（照 Wavebox） */
-body.navmode .titlebar { grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto; }
+/* 给六个导航按钮、地址和窗口控制留够宽度，先截断环境名，不改写侧栏偏好。 */
+body.navmode .titlebar { grid-template-columns: auto minmax(0, auto) minmax(270px, 1fr) auto; }
+@media (min-width:761px) {
+  body.navmode:not(.rail) .app { grid-template-columns:min(var(--side-w),calc(100% - 460px)) minmax(0,1fr); }
+}
 body.navmode .msg { display: none; }
 body.navmode .now .nm { max-width: 140px; }
 body.navmode .now { min-width: 0; overflow: hidden; }   /* R47：窗口很窄时环境名先让出地方，地址栏和按钮不被挤出顶栏 */
@@ -943,6 +947,9 @@ body.navmode .titlebar .pill { display: none; }   /* 省地方：环境类型的
 .nav-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .nav-btn:active:not(:disabled) { background: var(--press); }
 .nav-btn:disabled { color: var(--ink-4); }
+#navDownloads { position:relative; }
+#navDownloads:is([data-state="busy"],[aria-expanded="true"]) { color:var(--primary); background:var(--brass-soft); }
+#navDownloads[data-state="new"]::after { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--primary); }
 
 /* 顶栏时间：两行「时 / 分」，和世界时钟插件一样 */
 .nav-btn.nav-clock { width: 30px; display: grid; place-items: center; padding: 0; font: 650 10.5px/1 var(--font-ui, inherit); font-variant-numeric: tabular-nums; letter-spacing: -.1px; color: var(--ink); }

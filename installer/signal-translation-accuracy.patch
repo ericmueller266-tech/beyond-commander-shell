@@ -62,7 +62,7 @@ diff --git a/src/translation-service.js b/src/translation-service.js
 index 4377b6c..96138fd 100644
 --- a/src/translation-service.js
 +++ b/src/translation-service.js
-@@ -3,84 +3,71 @@ import {isCustomProvider,normalizeCustomProfile,buildCustomRequest,extractCustom
+@@ -3,84 +3,76 @@ import {isCustomProvider,normalizeCustomProfile,buildCustomRequest,extractCustom
  import {fetchCustomEndpoint} from './custom-translation-fetch.js';
  import {normalizeModel,normalizeAPIFormat,validatePrompt,isAIProvider,composePrompt,responseText} from '../public/translation-config.js';
  import {URLS} from '../public/translation-providers.js';
@@ -130,7 +130,6 @@ index 4377b6c..96138fd 100644
 +// A message waits for its turn (up to the overall deadline) instead of being sent to another service.
 +let hyChain=Promise.resolve();
 +function hyLock(){let release;const ready=new Promise(r=>release=r);const prev=hyChain;hyChain=prev.then(()=>ready);return prev.then(()=>release);}
-+const untilAbort=signal=>new Promise((_,reject)=>{if(!signal)return;if(signal.aborted)return reject(signal.reason);signal.addEventListener('abort',()=>reject(signal.reason),{once:true});});
  async function translateHymt(text,to,fetcher,deadline,trail,context=[]){
   const down=hymtDown.get(fetcher),now=Date.now();
 - if(down&&now<down.until){note(trail,'腾讯混元',down.why+'，这次先跳过（'+Math.ceil((down.until-now)/1000)+' 秒后再试）');return translateFree(text,to,fetcher,deadline,trail);}
@@ -139,10 +138,16 @@ index 4377b6c..96138fd 100644
 - const got=await Promise.race([hyLock().then(r=>{release=r;return true;}),new Promise(r=>setTimeout(()=>r(false),HY_WAIT_MAX))]);
 - if(!got){note(trail,'腾讯混元','混元正忙（前面还有消息在翻），这条先用后备通道');const late=setInterval(()=>{if(release){clearInterval(late);release();}},50);return translateFree(text,to,fetcher,deadline,trail);}
 + if(down&&now<down.until)throw failed(trail,'腾讯混元',down.why+'，这次先跳过（'+Math.ceil((down.until-now)/1000)+' 秒后再试）',HYMT_HINT);
-+ let release=null,gaveUp=false;
-+ const lock=hyLock().then(r=>{if(gaveUp)r();else release=r;});
-+ try{await Promise.race([lock,untilAbort(deadline)]);}
-+ catch(e){gaveUp=true;if(e?.name==='TimeoutError')throw failed(trail,'腾讯混元','混元正忙（前面还有消息在翻），这条没等到',HYMT_HINT);throw e;}
++ const lock=hyLock();
++ let release,onAbort;
++ const cancelled=new Promise((_,reject)=>{onAbort=()=>reject(deadline.reason);if(deadline.aborted)onAbort();else deadline.addEventListener('abort',onAbort,{once:true});});
++ try{release=await Promise.race([lock,cancelled]);}
++ catch(e){
++  // Cancellation can win while the lock is being handed over. Return the slot even if it has already arrived.
++  lock.then(unlock=>unlock());
++  if(e?.name==='TimeoutError')throw failed(trail,'腾讯混元','混元正忙（前面还有消息在翻），这条没等到',HYMT_HINT);
++  throw e;
++ }finally{deadline.removeEventListener('abort',onAbort);}
   try{
 -  for(let attempt=0;attempt<2;attempt++){
 -   const ctx=attempt===0?lines:[];
@@ -192,7 +197,7 @@ index 4377b6c..96138fd 100644
  const REFUSAL_PATTERNS=[
   /\b(?:i\s*(?:'m|am)\s+)?(?:sorry|afraid)[,.]?\s+(?:but\s+)?i\s+(?:can(?:'|no)t|cannot|won't|am\s+unable\s+to|'m\s+unable\s+to)\b/i,
   /\bi\s+(?:can(?:'|no)t|cannot|am\s+unable\s+to|'m\s+unable\s+to)\s+(?:assist|help|translate|comply|fulfill|process|provide|generate)/i,
-@@ -104,23 +91,24 @@ export function looksLikeAnswer(out,source){
+@@ -104,23 +96,24 @@ export function looksLikeAnswer(out,source){
   const han=(src.match(/[㐀-鿿]/g)||[]).length,ratio=han>src.length/2?6:3.5;
   return o.length>160&&o.length>src.length*ratio;
  }
@@ -223,7 +228,7 @@ index 4377b6c..96138fd 100644
  }
  async function translateOnce(input,fetcher=fetch,deadline,trail){
   deadline?.throwIfAborted();
-@@ -132,42 +120,55 @@ async function translateOnce(input,fetcher=fetch,deadline,trail){
+@@ -132,42 +125,55 @@ async function translateOnce(input,fetcher=fetch,deadline,trail){
   if(!custom&&provider!=='google'&&provider!=='local'&&provider!=='hymt'&&!key.trim())throw new Error('请填写所选通道的密钥');
   if(mode==='reply'&&['google','local','hymt','deepl'].includes(provider))throw new Error('智能回复需要选择 AI 通道');
   if(!['google','local','hymt','deepl'].includes(provider)&&!model.trim())throw new Error('请填写该通道可用的模型名称');

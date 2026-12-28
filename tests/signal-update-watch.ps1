@@ -72,10 +72,17 @@ $procs+=$unknown
 $foreign=Signal 53 $null $t0.AddSeconds(11)
 $foreign.CommandLine='Signal.exe "--user-data-dir=D:\Signal Profiles\Outside"'
 $procs+=$foreign
+$manual=Signal 55 $null $t0.AddSeconds(12)
+$manual.CommandLine='"'+$exe+'"'
+$procs+=$manual
+$link=Signal 56 $null $t0.AddSeconds(13)
+$link.CommandLine='"'+$exe+'" "sgnl://fixture/--updated"'
+$procs+=$link
 Tick 12
 if ($started.Count) { throw 'restarted before the installer settled' }
 Tick 22
 if ((@($started) -join ',') -ne 'Account1,Account2') { throw "wrong accounts reopened: $started" }
+if (55 -in $killed -or 56 -in $killed) { throw 'closed a manually started default Signal during update' }
 if ((@($killed) -join ',') -ne '50') { throw 'did not close the default-profile Signal the updater opened' }
 $procs=@((Signal 51 'D:\signaldata\Account1' $t0.AddSeconds(22)),(Signal 52 'D:\signaldata\Account2' $t0.AddSeconds(22)),(Bridge 'Account1'))
 Tick 40

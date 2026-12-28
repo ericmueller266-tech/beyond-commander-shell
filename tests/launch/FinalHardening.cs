@@ -35,7 +35,9 @@ namespace BeyondShell.SignalBridge
             string path = Path.Combine(root, "worker.lock");
             using (var held = File.OpenRead(path))
             {
-                var release = Task.Run(lease.Dispose);
+                // 同步重试会占住单核环境的线程池，不能让解锁计时也排在它后面。
+                var release = Task.Factory.StartNew(lease.Dispose, CancellationToken.None,
+                    TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 await Task.Delay(100);
                 if (release.IsCompleted) throw new Exception("lease did not retry");
                 held.Dispose();
@@ -166,7 +168,7 @@ namespace BeyondShell.SignalBridge
     {
         internal static async Task CheckLifecycle(string root)
         {
-            using var probe = new BridgeLan(root,root,9302,19302,null,()=>[new LanNet("test","10.1.1.1","255.255.255.0")]);
+            using var probe = new BridgeLan(root,root,9302,19302,null,()=>[new LanNet("test","10.1.1.1","255.255.255.0")],loopbackOnly: true);
             probe.config["enabled"] = true;
             var session = probe.sessions["fixture"] = new SessionEntry(probe.now() + 10000);
             probe.Revoke("fixture");
@@ -209,7 +211,7 @@ namespace BeyondShell.SignalBridge
                 started.SetResult();
                 await resume.Task;
                 return (cert,"fixture");
-            });
+            },loopbackOnly: true);
             File.WriteAllText(lan.file,"""{"enabled":true}""");
             var init = lan.InitializeAsync();
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));

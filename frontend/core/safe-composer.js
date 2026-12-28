@@ -332,6 +332,15 @@ function createSafeComposer(parent) {
         if(document.hidden){pickerReturn=null;pauseTyping();stop();generation++;finishComposition?.();preview='';notice='';}
         layout();
     });
+    // A menu or a second keystroke can arrive before the scheduled paint.
+    // Sync the action in the input event without reading native layout twice.
+    let nativeActions=true;
+    function refreshSend(){
+        const reviewMode=original!==null;
+        const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
+        send.title=send.ariaLabel=action;
+        send.hidden=nativeActions || (busy ? !flight || flight.dispatching : !field.value.trim());
+    }
     function draw(){
         releaseFocusLocks();
         focusClaimed=false;
@@ -408,6 +417,7 @@ function createSafeComposer(parent) {
         host.style.setProperty('--composer-bg',bg);
         host.style.setProperty('--composer-fg',dark?'#f7f8f8':'#111b21');
         host.style.setProperty('--composer-font',style.fontFamily);
+        ensureComposerPictographs(field.value,layout);
         host.style.setProperty('--accent',dark?'#5bc993':'#087456');
         host.style.setProperty('--warning',dark?'#ffb4a8':'#ae2920');
         host.hidden=false;
@@ -426,10 +436,9 @@ function createSafeComposer(parent) {
         const label=reviewMode?'核对 · '+lang:'';
         ui.shield.ariaLabel=label || '安全输入';
         ui.shield.title=reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
-        const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
-        send.title=send.ariaLabel=action;
         const ownToolbar=parts.caption || parts.editing;
-        send.hidden=!!ownToolbar || (busy ? !flight || flight.dispatching : !field.value.trim());
+        nativeActions=!!ownToolbar;
+        refreshSend();
         send.disabled=field.readOnly=!!editSession?.complete || !!flight && !flight.canType;
         ui.swap.hidden=busy || !held;
         ui.back.hidden=!reviewMode || busy || !notice;
@@ -445,7 +454,11 @@ function createSafeComposer(parent) {
         const b=control?.getBoundingClientRect();
         const external=!!b && b.left>=r.right-1 && b.width>=24 && b.height>=24 && b.width<=72 && b.height<=72;
         send.classList.toggle('external',external);
-        host.style.width=r.width+'px';
+        // DOM rectangles already include inherited CSS zoom. Fixed children
+        // receive lengths in their own layout pixels, including in dialogs.
+        const zoom=host.currentCSSZoom || 1;
+        const px=value=>(value/zoom)+'px';
+        host.style.width=px(r.width);
         // A fixed overlay escapes native scroll containers. Respect their
         // height limits before growing the editor, then clip to its visible box.
         const clips=[];
@@ -489,18 +502,19 @@ function createSafeComposer(parent) {
         // A transformed dialog establishes a local origin for fixed children.
         const origin=mount!==parent && host.offsetParent?.getBoundingClientRect();
         const dx=origin?.left || 0,dy=origin?.top || 0;
-        Object.assign(host.style,{left:r.left-dx+'px',top:top-dy+'px',height:bottom-top+'px',width:r.width+'px'});
+        Object.assign(host.style,{left:px(r.left-dx),top:px(top-dy),height:px(bottom-top),width:px(r.width)});
         if(external){
             const box=control.getBoundingClientRect();
-            Object.assign(send.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'});
+            Object.assign(send.style,{left:px(box.left-dx),top:px(box.top-dy),width:px(box.width),height:px(box.height)});
         }else send.removeAttribute('style');
         if(!tray.hidden){
             const a=area.getBoundingClientRect();
             const top=Math.min(ownToolbar?r.top:a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
-            Object.assign(tray.style,{maxWidth:Math.min(innerWidth-16,Math.max(250,r.width))+'px',
-                right:(origin?origin.right-r.right:Math.max(8,innerWidth-r.right))+'px',
-                top:top>tray.offsetHeight+8?'auto':a.bottom-dy+4+'px',
-                bottom:top>tray.offsetHeight+8?(origin?.bottom ?? innerHeight)-top+4+'px':'auto'});
+            const above=top>(tray.offsetHeight+8)*zoom;
+            Object.assign(tray.style,{maxWidth:px(Math.min(innerWidth-16*zoom,Math.max(250*zoom,r.width))),
+                right:px(origin?origin.right-r.right:Math.max(8*zoom,innerWidth-r.right)),
+                top:above?'auto':px(a.bottom-dy+4*zoom),
+                bottom:above?px((origin?.bottom ?? innerHeight)-top+4*zoom):'auto'});
         }
         if(!ready(el))return pause(el);
         warnComposer(null);
@@ -550,9 +564,7 @@ function createSafeComposer(parent) {
         // The page may silently restore a draft before notifying us. Record
         // that revision now, so only later changes invalidate this snapshot.
         changed();
-        const scope=snapshot(el,true);
-        scope.safe=watchComposer(el,true);
-        return scope;
+        return snapshot(el,true,watchComposer(el,true));
     }
     async function translate(background,direct=false,retry=false){
         const el=sync(),text=field.value.trim();
@@ -681,6 +693,7 @@ function createSafeComposer(parent) {
         if(!field.value){original=null;initialTranslation='';edited=false;recoveredEdit=null;}
         else if(original!==null)edited=!(e.inputType==='historyUndo' && field.value===initialTranslation);
         stop();preview='';say('');
+        if(!busy && !host.hidden && !nativeActions)refreshSend();
         cancelReverse();scheduleReverse();
         if(!busy && original===null && previewAllowed())timer=setTimeout(()=>translate(true),450);
     };
@@ -788,12 +801,11 @@ function createSafeComposer(parent) {
         if(!pickerBefore || cleanup?.el===el && cleanup.text===pickerBefore){
             const token={el,text:d.text,send:null};
             cleanup=token;
-            void clearPicker(token,snapshot(el,true));
+            void clearPicker(token,snapshot(el,true,watchComposer(el,true)));
         }
     }
     async function clearPicker(token,s){
         const el=s.el;
-        s.safe=watchComposer(el,true);
         const current=()=>cleanup===token && !busy && !ime && !writing && !outgoing && !document.hidden &&
             s.url===location.href && s.epoch===epoch && editor===el && s.mark===stamp(el) && s.safe();
         try{
@@ -835,8 +847,9 @@ function createSafeComposer(parent) {
         const el=s.el;
         el.setAttribute('data-bt-read',tag);
         try{
-            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel,allowClear},2200);
+            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel,allowClear,commitProof:s.commitProof},2200);
             if(el.getAttribute('data-bt-read')!==tag)return false;
+            if(s.commitProof)return decision==='committed';
             if(allowClear && decision==='clear-only'){
                 s.clearOnly=true;
                 return true;
@@ -930,13 +943,14 @@ function createSafeComposer(parent) {
         const plainOnly=!caption && !editing && !staged;
         if(editing && (!editSession?.current() || editSession.complete))return say('请关闭后重新编辑。',true);
         if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
-        const s=snapshot(el,true),start=generation,seq=gate.revision();
-        s.safe=watchComposer(el,true);
+        const s=snapshot(el,true,watchComposer(el,true)),start=generation,seq=gate.revision();
         const modelEditor=plainOnly && !s.safe.quoted && composerAdapter.modelMarker(el);
+        const fresh=plainOnly && !s.safe.quoted && s.text==='' && s.raw==='';
+        const commitProof=fresh && !modelEditor && el.matches('textarea,input,[contenteditable=true]');
         let committed=false;
         const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
             s.epoch===epoch && s.mark===stamp(el) && s.safe(plainOnly) &&
-            !composing && gate.revision()===seq && ready(el) && (!committed || el.matches(modelEditor));
+            !composing && gate.revision()===seq && ready(el) && (!committed || commitProof || el.matches(modelEditor));
         const unchanged=()=>current() && visible(el) && readSendEditor(el,'visible')===s.text &&
             readSendEditor(el,'raw')===s.raw;
         if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
@@ -950,11 +964,11 @@ function createSafeComposer(parent) {
         const handoff=focusHandoff(el,current);
         // Only a fresh, plain message can settle early. A host read of the
         // committed model is extra evidence, never permission to dispatch.
-        if(modelEditor && !s.text && !s.raw){
+        if(fresh && (modelEditor || commitProof)){
             handoff.confirmCommit=async()=>{
-                if(!current() || !el.matches(modelEditor))throw Error();
+                if(!current() || modelEditor && !el.matches(modelEditor))throw Error();
                 if(text.includes('\n') && readSendEditor(el,'visible')!==text)return false;
-                committed=await inspect({el,text},true);
+                committed=await inspect({el,text,commitProof},true);
                 if(!current())throw Error();
                 return committed;
             };
@@ -973,13 +987,17 @@ function createSafeComposer(parent) {
             writing=true;
             cancelConfirm();cancelReverse();translated=review=null;
             try{
+                const reuseEmpty=fresh && !ime && s.rev===editRev;
                 if(ime)await waitForInput();
                 if(!unchanged())throw Error();
                 // Some edit dialogs restore the original on empty. Replace the
                 // entire selection in one operation and verify the committed body.
                 if(!editing){
                     failure='网页旧草稿未清空';
-                    const empty=await clearWebDraft(el,s,current,handoff);
+                    // No deletion or intervening edit means the exact empty read
+                    // above still describes the replacement target. Never reuse it
+                    // across an IME wait, a recovered draft or a changed surface.
+                    const empty=reuseEmpty && !read(el).occupied ? s : await clearWebDraft(el,s,current,handoff);
                     if(ime)await waitForInput();
                     if(!current() || read(el).occupied || readSendEditor(el,'raw')!==empty.raw ||
                         !handoff.active())throw Error();
@@ -1008,8 +1026,9 @@ function createSafeComposer(parent) {
                 if(!await gate.verify(el,text,cfg.lang) || !current() || readSendEditor(el,'visible')!==text)throw Error();
                 observed=value(el);
                 editRev++;
-                translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,
-                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,waitForComposition:waitForInput,
+                translated={...snapshot(el,true,s.safe),verified:true,original:source,approvedBody:text,
+                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,
+                    commitProof:committed && commitProof,waitForComposition:waitForInput,
                     onDispatch:button=>{
                         item.issued=true;
                         if(plainOnly && button && handoff.active()){
@@ -1058,7 +1077,12 @@ function createSafeComposer(parent) {
             if(flight===item){
                 const kept=keepFollowingText();
                 if(plainOnly && (field.value || ime))held=sentDraft;
-                else showDraft(sentDraft);
+                else{
+                    // A staged attachment shares the chat field. During the
+                    // read-only check it shows the other draft, not new input.
+                    if(staged && !editing && !caption && field.value)held=draft();
+                    showDraft(sentDraft);
+                }
                 const reason=attempted ? (error && notice || (editing?'请先核对修改是否已保存。':'请先核对聊天记录，确认没有发出再重试。')) :
                     failure+(editing?'，未保存。':'，未发送。');
                 say(reason+(kept?'下一条已保留在聊天框。':held?'上一条已单独保留。':''),true);

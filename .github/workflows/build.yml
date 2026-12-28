@@ -394,6 +394,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Window readiness regression' }
           & ./launch-smoke/LaunchSmoke.exe --files
           if ($LASTEXITCODE) { throw 'Storage regression' }
+          & ./launch-smoke/LaunchSmoke.exe --notice-tiers
+          if ($LASTEXITCODE) { throw 'Notification and download prompt regression' }
           & ./launch-smoke/LaunchSmoke.exe
           if ($LASTEXITCODE) { throw 'Native homepage regression' }
 

@@ -75,12 +75,21 @@ internal sealed partial class BridgeTranslation
         return new HyFailure(error);
     }
 
+    static bool DialogueEcho(string output,string source)
+    {
+        // Match the context markers in bt-translate-core, including a single unlabelled turn.
+        const string header=@"</?context>|(?:earlier|previous) messages[ \t]*\((?:for understanding only|context only)\b|^[ \t]*(?:#{1,6}[ \t]*)?(?:earlier|previous) messages[ \t]*(?:[:：][ \t]*)?\r?\n";
+        const string turns=@"^[ \t]*(?:[-*•][ \t]*)?(?:\*\*)?(?:【(?:我|对方|對方|他们|他們)】|\[(?:me|them|我|对方)\]|(?:me|them|我|对方|對方|他们|他們|她们|她們|本人|用户|用戶)[ \t]*[:：])";
+        const RegexOptions options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.Multiline;
+        return Regex.IsMatch(output,header,options) && !Regex.IsMatch(source,header,options) ||
+            Regex.Count(output,turns,options)>=2 && !Regex.IsMatch(source,turns,options);
+    }
+
     static bool PromptEcho(string output,string source)
     {
-        const string turns=@"^[ \t]*(?:[-*•][ \t]*)?(?:\*\*)?(?:【(?:我|对方|對方|他们|他們)】|\[(?:me|them|我|对方)\]|(?:me|them|我|对方|對方|他们|他們|她们|她們|本人|用户|用戶)[ \t]*[:：])";
         const string markers=@"只需要输出翻译后的结果|only output the translated result|【待翻译文本】|\[Source Text\]|【背景信息】|\[Background Information\]|背景对话（仅供理解语境）|参考下面的翻译|Reference the following translations";
         const RegexOptions options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.Multiline;
-        return Regex.Count(output,turns,options)>=2 && !Regex.IsMatch(source,turns,options) ||
+        return DialogueEcho(output,source) ||
             Regex.Matches(output,markers,options).Any(m=>!source.Contains(m.Value,StringComparison.OrdinalIgnoreCase));
     }
 

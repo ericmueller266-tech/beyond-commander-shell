@@ -281,6 +281,33 @@ internal static partial class Core
         const string sid="switch-test",key="chrome:switch-test";
         var saved=config;
         config=new Config();
+        try
+        {
+            void FailWrite(JsonObject change)
+            {
+                string before = config.Serialize();
+                try { SaveGreenMode(change, () => throw new IOException("disk full fixture")); }
+                catch (IOException)
+                {
+                    if (config.Serialize() != before || greenFor(key))
+                        throw new Exception("failed mode write changed protection on next open");
+                    return;
+                }
+                throw new Exception("mode write failure swallowed");
+            }
+            FailWrite(new JsonObject { ["global"] = true });
+            FailWrite(new JsonObject { ["key"] = key, ["value"] = true });
+            config.extra["greenMode"] = true;
+            config.extra["greenOverrides"] = new JsonObject { [key] = false };
+            FailWrite(new JsonObject { ["global"] = true });
+            FailWrite(new JsonObject { ["key"] = key, ["value"] = null });
+            string stored = null;
+            SaveGreenMode(new JsonObject { ["key"] = key, ["value"] = true }, () => stored = config.Serialize());
+            if (!greenFor(key) || stored != config.Serialize()) throw new Exception("green retry did not commit");
+            Console.WriteLine("PASS green mode persistence failure retained protection and retry succeeded");
+        }
+        finally { config = saved; }
+        config=new Config();
         var registrations=new HashSet<string>{"iso","main"};
         int reloads=0;
         string fail="Page.reload";
@@ -923,10 +950,123 @@ internal static partial class Core
         return result;
     }
 
+    static void CheckNotificationPictographs()
+    {
+        using var font = BrandTheme.UiFont(10);
+        using var format = new StringFormat(StringFormatFlags.LineLimit) {Trimming=StringTrimming.EllipsisCharacter};
+        using var stream = typeof(NotificationText).Assembly.GetManifestResourceStream("Beyond.Pictographs");
+        using var archive = new System.IO.Compression.ZipArchive(stream);
+        if (archive.Entries.Count != 3963 || archive.Entries.Any(entry=>entry.Length==0))
+            throw new Exception("incomplete Unicode 18 notification assets");
+        var seen = new HashSet<string>();
+        foreach (string glyph in new[]{"🥹","😁","😄","🫠","👩‍💻","🇩🇪","👍🏽","1️⃣","❤️","❤‍🔥","👨‍👩‍👧‍👦"})
+        {
+            using var label = new NotificationText(glyph);
+            if (label.Layout.Length != 1 || label.Original != glyph)
+                throw new Exception("notification did not keep one cell per complete emoji");
+            using var image = new Bitmap(100, 60);
+            image.SetResolution(144,144);
+            using var g = Graphics.FromImage(image);
+            label.Draw(g,font,Brushes.Black,new Rectangle(0,0,100,60),format);
+            using var bytes = new MemoryStream();
+            image.Save(bytes,System.Drawing.Imaging.ImageFormat.Png);
+            if (!seen.Add(Convert.ToBase64String(bytes.ToArray())))
+                throw new Exception("two emoji rendered as the same missing glyph");
+        }
+        using var longText = new NotificationText(string.Concat(Enumerable.Repeat("🥹😁😄",18)));
+        using var wrapped = new Bitmap(520, 180);
+        wrapped.SetResolution(144,144);
+        using var canvas = Graphics.FromImage(wrapped);
+        longText.Draw(canvas,font,Brushes.Black,new Rectangle(0,0,520,180),format);
+        if (!Enumerable.Range(0,520).Any(x=>Enumerable.Range(40,120).Any(y=>wrapped.GetPixel(x,y).A>0)))
+            throw new Exception("emoji run did not wrap into the next line");
+        Console.WriteLine("PASS notification emoji, joined sequences, flags, keycaps and 54-glyph wrapping");
+    }
+    static void CheckNativeTypography()
+    {
+        using (var activation = new ActivationForm("示例提示", "DEMO-1234-5678-0000") { ShowInTaskbar=false, Opacity=0 })
+        {
+            activation.Show();
+            Application.DoEvents();
+            var panel = activation.Controls.OfType<TableLayoutPanel>().Single();
+            var cards = panel.Controls.OfType<ActivationForm.CardPanel>().OrderBy(c => c.Top).ToArray();
+            var code = cards.First().Controls.OfType<Label>().Single();
+            var copy = cards.First().Controls.OfType<Button>().Single();
+            if (code.Bounds.IntersectsWith(copy.Bounds) || code.GetPreferredSize(new Size(code.Width,0)).Height > code.Height ||
+                code.Bottom > cards.First().Height || cards.First().Bottom > cards.Last().Top)
+                throw new Exception("activation text overlaps action or next card");
+            var area = Screen.FromControl(activation).WorkingArea;
+            if (area.Width >= activation.DeviceDpi * 6 && area.Height >= activation.DeviceDpi * 6 &&
+                (panel.VerticalScroll.Visible || panel.HorizontalScroll.Visible || panel.AutoScrollPosition != Point.Empty))
+                throw new Exception("activation header scrolled away on normal desktop");
+        }
+        // 无需访问机器码、创建 WebView 或查询实际托盘。只画未显示的控件。
+        using var owner = new Form();
+        using var mini = new GoogleTranslateWindow(owner);
+        if (!mini.Controls.OfType<Button>().Single(b => b.Text.Contains("正在打开")).UseCompatibleTextRendering)
+            throw new Exception("translation status text renderer");
+        using var activate = new ActivationForm.FlatBtn("确认 123", false) { Size = new Size(172, 54) };
+        using var badge = new SignalPanel.AccountTrayBadge(0, "12") { ClientSize = new Size(28, 18) };
+        foreach (var control in new Control[] { mini, activate, badge })
+        {
+            // 首次创建 HWND 可能按显示器 DPI 更新客户区，先等尺寸确定再分配位图。
+            _ = control.Handle;
+            using var shot = new Bitmap(control.Width, control.Height);
+            control.DrawToBitmap(shot, control.ClientRectangle);
+            var box = control == mini ? new Rectangle(mini.Padding.Top, 2, mini.Width / 3, mini.Padding.Top - 4)
+                : control == activate ? Rectangle.Inflate(activate.ClientRectangle, -24, -8) : badge.ClientRectangle;
+            if (!new Rectangle(Point.Empty, shot.Size).Contains(box))
+                throw new Exception($"text region moved during rendering: {control.GetType().Name} {shot.Size} {box}");
+            int midtones = 0;
+            for (int y = box.Top; y < box.Bottom; y++)
+                for (int x = box.Left; x < box.Right; x++)
+                {
+                    var c = shot.GetPixel(x, y);
+                    if (c.R > c.B + 12) throw new Exception("subpixel color fringe in " + control.GetType().Name);
+                    if (c.R is > 85 and < 190) midtones++;
+                }
+            if (midtones < 4) throw new Exception("missing smooth text in " + control.GetType().Name);
+        }
+        Console.WriteLine("PASS Google title, activation button and Signal tray text");
+    }
+
     sealed partial class WarnCard
     {
+        static void CheckTextRendering()
+        {
+            var previous=BrandTheme.Mode;
+            try {
+                foreach(var mode in new[]{"light","dark"}) {
+                    BrandTheme.Mode=mode;
+                    using var card=new WarnCard { Text="出海指挥舱 · 操作提示", Detail="内存只剩 2.9 GB，请保存工作。\nSignal & 工作区 939 MB" };
+                    card.ClientSize=new Size(card.S(440),card.S(150));
+                    using var sample=new Bitmap(card.Width,card.Height);
+                    using var g=Graphics.FromImage(sample);
+                    g.Clear(BrandTheme.P.Top);
+                    using var paint=new PaintEventArgs(g,card.ClientRectangle);
+                    card.OnPaint(paint);
+                    // Compare with a local render, independent of Windows fonts and display scaling on the runner.
+                    using var reference=new Bitmap(card.Width,card.Height);
+                    using var expected=Graphics.FromImage(reference);
+                    expected.Clear(BrandTheme.P.Top);
+                    expected.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    using var body=BrandTheme.UiFont(10);
+                    var box=new Rectangle(card.S(14),card.S(69),card.Width-card.S(28),card.Height-card.S(80));
+                    using var ink=new SolidBrush(BrandTheme.P.Text);
+                    using var format=new StringFormat(StringFormatFlags.LineLimit){Trimming=StringTrimming.EllipsisCharacter};
+                    expected.DrawString(card.Detail,body,ink,box,format);
+                    for(int y=box.Top;y<box.Bottom;y++)
+                        for(int x=box.Left;x<box.Right;x++)
+                            if(reference.GetPixel(x,y)!=sample.GetPixel(x,y))
+                                throw new Exception("multiline notice layout or smoothing differs: "+mode);
+                }
+            } finally { BrandTheme.Mode=previous; }
+            Console.WriteLine("PASS multiline notification typography in light and dark");
+        }
+
         public static void CheckRouting()
         {
+            CheckTextRendering();
             var action=NoticeRoute.Action;
             var silent=NoticeRoute.Silent;
             if(RouteNotice("warn",true,false,false,false,true,false)!=action ||
@@ -1260,6 +1400,18 @@ internal static partial class Core
                 throw new Exception("unexpected WAV duration or signal at " + rate);
         }
         Console.WriteLine("PASS 8 to 768 kHz synthetic input preserves WAV duration and signal");
+        using (var capture = new LoopbackRecorder())
+        {
+            // 自动停止按整包判断，最后一包可能横跨转写服务的时长上限。
+            const int rate = 8000;
+            for (int i = 0; i < rate * LoopbackRecorder.MaxSeconds + 80; i++) capture.Push(0.5f, rate);
+            var wav = capture.Wav();
+            SignalBridge.BridgeSpeech.CheckWave(wav);
+            if (capture.Seconds != LoopbackRecorder.MaxSeconds || wav.Length != 44 + 600 * 32000 ||
+                BitConverter.ToInt32(wav, 40) != wav.Length - 44 || BitConverter.ToInt16(wav, wav.Length - 2) != 16384)
+                throw new Exception("unexpected WAV at the recording limit");
+            Console.WriteLine("PASS final audio packet fits transcription limit");
+        }
         listenRec = new LoopbackRecorder();
         listenState = "recording";
         listenFinish("stopped");
@@ -1296,6 +1448,76 @@ internal static partial class Core
         finally { File.Delete(file); }
     }
 
+    static void CheckDownloadList(MainForm owner)
+    {
+        var dir=Directory.CreateTempSubdirectory("download-list-");
+        var conn=new Cdp(_=>{}){downloadFolder=dir.FullName};
+        var tab=new Tab {id=12,pipe=conn,type="chrome"};
+        var oldId=activeId;
+        tabs.Add(tab);
+        activeId=tab.id;
+        try {
+            string Begin() {
+                string guid=Guid.NewGuid().ToString();
+                DownloadEvent(conn,"Browser.downloadWillBegin",J.Node(new {guid,suggestedFilename="fixture.txt"})).GetAwaiter().GetResult();
+                return guid;
+            }
+            void Progress(string guid,string state) {
+                var pending=DownloadEvent(conn,"Browser.downloadProgress",J.Node(new {guid,state,receivedBytes=4,totalBytes=8}));
+                long limit=Environment.TickCount64+4000;
+                while(!pending.IsCompleted){
+                    Application.DoEvents();
+                    if(Environment.TickCount64>=limit)throw new Exception("download stalled");
+                    Thread.Sleep(1);
+                }
+                pending.GetAwaiter().GetResult();
+                Application.DoEvents();
+                if(!W.IsWindowEnabled(owner.Handle)||owner.OwnedForms.OfType<BrandDialog>().Any())
+                    throw new Exception("download completion must not open a prompt or disable the main window");
+            }
+            var first=Begin();
+            var second=Begin();
+            File.WriteAllText(Path.Combine(dir.FullName,first),"one");
+            File.WriteAllText(Path.Combine(dir.FullName,second),"two");
+            Progress(second,"inProgress");
+            var status=DownloadRows(conn)[0];
+            if(J.S(status,"state")!="inProgress" || J.N0(status,"received")!=4 || J.N0(status,"total")!=8)
+                throw new Exception("download progress");
+            Progress(first,"completed");
+            Progress(second,"completed");
+            Progress(second,"completed");
+            var rows=DownloadRows(conn).AsArray();
+            if(rows.Count!=2||J.S(rows[0],"name")!="fixture (1).txt"||J.S(rows[1],"name")!="fixture.txt"||
+                rows.Any(r=>J.S(r,"state")!="completed")||!conn.newDownload||conn.downloads.Count!=0||
+                rows.ToJsonString().Contains(dir.Name)||File.ReadAllText(conn.recentDownloads[0].Path)!="two")
+                throw new Exception("download completion, names, duplicate or disclosure");
+            var other=new Cdp(_=>{});
+            if(!CanShowDownloads(conn)||CanShowDownloads(other)||DownloadRows(other).AsArray().Count!=0)
+                throw new Exception("download scope");
+            using var popup=new MenuWindow(owner);
+            menuWin=popup;
+            var pendingMenu=showMenuAt(null,-16000,-16000,"light",conn);
+            if(!W.IsWindowEnabled(owner.Handle)||menuDone==null||downloadMenu!=conn)
+                throw new Exception("opening list must leave owner enabled");
+            overlay=true;
+            handleMenuReply(popup,J.Node(new {k="pick",request=menuRequest,id=first}));
+            if(!pendingMenu.IsCompleted||pendingMenu.Result!=null||menuDone!=null||downloadMenu!=null)
+                throw new Exception("locked menu may not reveal files");
+            overlay=false;
+            menuWin=null;
+            if(!CanShowDownloads(conn)||DownloadRows(conn).AsArray().Count!=2)
+                throw new Exception("missing files after unlock");
+            string live=Begin();
+            for(int i=0;i<32;i++)Progress(Begin(),"canceled");
+            if(conn.recentDownloads.Count!=31||conn.downloads.Count!=1||conn.downloads[live].State!="inProgress")
+                throw new Exception("history must be bounded without losing active downloads");
+            Console.WriteLine("PASS nonmodal download list, progress, same name, scope, lock, resume, cancel and retention");
+        } finally {
+            overlay=false; menuWin=null; finishMenu(null);
+            tabs.Remove(tab);activeId=oldId;dir.Delete(true);
+        }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -1312,6 +1534,11 @@ internal static partial class Core
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
         if(args is ["--window-ready"]){CheckWindowReady().GetAwaiter().GetResult();return 0;}
         if(args is ["--config-recovery"]){CheckConfigRecovery();return 0;}
+        if(args is ["--client-fixture", var clientToken])
+        {
+            using var done = EventWaitHandle.OpenExisting(clientToken);
+            return done.WaitOne(15000) ? 0 : 1;
+        }
         if(args is ["--exit-fixture"])return 0;
         if(args is ["--browser-profiles"]){CheckBrowserProfiles().GetAwaiter().GetResult();return 0;}
         if(args is ["--workspace-files"]){CheckStorage();return 0;}
@@ -1325,6 +1552,9 @@ internal static partial class Core
             catch (OperationCanceledException) { return 0; }
         }
         if(args is ["--notice-tiers"]){
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            CheckNativeTypography();
+            CheckNotificationPictographs();
             WarnCard.CheckRouting();
             var leak = TR_KIND["leak"].text("WhatsApp");
             if(!leak.Contains("WhatsApp") || !leak.Contains("撤回") || leak.Contains("放中文"))
@@ -1333,6 +1563,7 @@ internal static partial class Core
             using var owner=new MainForm(800,560,false){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
             mainWin=owner;
             owner.Show();
+            CheckDownloadList(owner);
             int shown=0;
             using var close=new System.Windows.Forms.Timer{Interval=50};
             close.Tick+=(_,_)=>{
@@ -1771,6 +2002,44 @@ internal static partial class Core
             Console.WriteLine("PASS daily backup retention and unrelated file preservation");
         } finally { Directory.Delete(root,true); }
     }
+    static void CheckBackupJunctions()
+    {
+        var root = Directory.CreateTempSubdirectory("beyond-backup-links-").FullName;
+        try {
+            foreach (bool linkParent in new[] { true, false }) {
+                var live = Path.Combine(root, linkParent ? "a" : "b");
+                var target = Path.Combine(root, linkParent ? "outside-a" : "outside-b");
+                var daily = linkParent ? Path.Combine(target, "daily") : target;
+                var link = Path.Combine(live, linkParent ? "backups" : @"backups\daily");
+                Directory.CreateDirectory(Path.GetDirectoryName(link));
+                DurableFile.WriteText(Path.Combine(live, "config.json"), "{}");
+                var old = Path.Combine(daily, "2026-01-01", "config.json");
+                DurableFile.WriteText(old, "keep");
+                // NTFS 目录联接可由普通用户创建，不需要开发者模式。
+                var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe") {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
+                        "New-Item -ItemType Junction -Path $env:BT_TEST_LINK -Target $env:BT_TEST_TARGET -ErrorAction Stop | Out-Null" }
+                };
+                psi.Environment["BT_TEST_LINK"] = link;
+                psi.Environment["BT_TEST_TARGET"] = target;
+                using var creator = System.Diagnostics.Process.Start(psi);
+                creator.WaitForExit();
+                if (creator.ExitCode != 0 || (File.GetAttributes(link) & FileAttributes.ReparsePoint) == 0)
+                    throw new Exception("Cannot create backup junction fixture");
+                try {
+                    try {
+                        Maint.dailyBackup(live, now: new DateTime(2026, 1, 2), keep: 1);
+                        throw new Exception("Backup followed junction");
+                    } catch (IOException) { }
+                    if (File.ReadAllText(old) != "keep" || Directory.GetFileSystemEntries(daily).Length != 1 ||
+                        Maint.listBackups(live).Count != 0)
+                        throw new Exception("External backup modified or listed");
+                } finally { Directory.Delete(link); }
+            }
+            Console.WriteLine("PASS backup rotation rejects redirected backup roots");
+        } finally { Directory.Delete(root, true); }
+    }
     static void CheckBackupOwnership()
     {
         var root = Directory.CreateTempSubdirectory("beyond-ownership-").FullName;
@@ -1991,6 +2260,7 @@ internal static partial class Core
         CheckConfigRecovery();
         CheckWorkspaceFiles();
         CheckBackupRetention();
+        CheckBackupJunctions();
         CheckBackupOwnership();
         var root = Directory.CreateTempSubdirectory("beyond-storage-").FullName;
         try {

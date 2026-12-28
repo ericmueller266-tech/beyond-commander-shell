@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Runtime.InteropServices;
 
 namespace BeyondShell;
@@ -120,6 +121,79 @@ internal static class BrandTheme
     }
 }
 
+// 渐变、半透明窗口和离屏贴图会一起缩放，不能把针对物理屏幕排列的子像素彩边带入贴图。
+internal static class BrandText
+{
+    internal const TextRenderingHint Hint = TextRenderingHint.AntiAliasGridFit;
+
+    internal static void Line(Graphics g, string text, Font font, RectangleF box, Color color,
+        StringAlignment align = StringAlignment.Center, HotkeyPrefix prefix = HotkeyPrefix.None, bool rtl = false)
+    {
+        using var format = new StringFormat(StringFormatFlags.NoWrap) {
+            Alignment = align, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter,
+            HotkeyPrefix = prefix
+        };
+        if (rtl) format.FormatFlags |= StringFormatFlags.DirectionRightToLeft;
+        using var brush = new SolidBrush(color);
+        var prior = g.TextRenderingHint;
+        g.TextRenderingHint = Hint;
+        try { g.DrawString(text, font, brush, box, format); }
+        finally { g.TextRenderingHint = prior; }
+    }
+}
+
+// 保留 Label 的自动布局、辅助功能和省略号，测量和实际绘制均使用 GDI+。
+internal sealed class BrandLabel : Label
+{
+    public BrandLabel() { UseCompatibleTextRendering = true; UseMnemonic = false; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.TextRenderingHint = BrandText.Hint;
+        base.OnPaint(e);
+    }
+}
+
+// Windows 编辑框自行处理选区、滚动和输入法。只调整它实际收到的字体质量，保留 DPI 和等宽字体度量。
+internal sealed class BrandTextBox : TextBox
+{
+    const int WM_SETFONT = 0x0030;
+    const byte ANTIALIASED_QUALITY = 4;
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct LogFont
+    {
+        public int Height, Width, Escapement, Orientation, Weight;
+        public byte Italic, Underline, StrikeOut, Charset, OutPrecision, ClipPrecision, Quality, PitchAndFamily;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Face;
+    }
+    [DllImport("gdi32.dll")] static extern int GetObjectW(nint font, int size, out LogFont data);
+    [DllImport("gdi32.dll")] static extern nint CreateFontIndirectW(in LogFont data);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(nint font);
+    nint ownedFont;
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg != WM_SETFONT || m.WParam == ownedFont) { base.WndProc(ref m); return; }
+        var prior = ownedFont;
+        ownedFont = 0;
+        int size = Marshal.SizeOf<LogFont>();
+        if (m.WParam != 0 && GetObjectW(m.WParam, size, out var data) == size)
+        {
+            data.Quality = ANTIALIASED_QUALITY;
+            ownedFont = CreateFontIndirectW(in data);
+            if (ownedFont != 0) m.WParam = ownedFont;
+        }
+        // 原生控件在换字体前仍引用上一份。只回收本控件创建的副本。
+        base.WndProc(ref m);
+        if (prior != 0) DeleteObject(prior);
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        if (ownedFont != 0) { DeleteObject(ownedFont); ownedFont = 0; }
+        base.OnHandleDestroyed(e);
+    }
+}
+
 // 指挥舱风格的按钮：主按钮是渐变（和界面里的主按钮一样），次按钮是描边
 internal sealed class BrandButton : Button
 {
@@ -169,7 +243,7 @@ internal sealed class BrandButton : Button
             text = Color.White;
         }
         if (!Enabled) text = Color.FromArgb(150, text);
-        TextRenderer.DrawText(g, Text, Font, Rectangle.Round(r), text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+        BrandText.Line(g, Text, Font, r, text, prefix: ShowKeyboardCues ? HotkeyPrefix.Show : HotkeyPrefix.Hide);
         if (Focused && ShowFocusCues)
         {
             var rr = RectangleF.Inflate(r, 0.5f * s, 0.5f * s);
@@ -221,6 +295,7 @@ internal sealed class BrandDialog : Form
         else f.StartPosition = FormStartPosition.CenterParent;
         return owner != null ? f.ShowDialog(owner) : f.ShowDialog();
     }
+
 
     readonly string message, caption;
     readonly MessageBoxIcon kind;
@@ -281,13 +356,14 @@ internal sealed class BrandDialog : Form
         int pad = S(24), iconSize = S(30), gap = S(14), width = S(460);
         int textLeft = pad + iconSize + gap, textWidth = width - textLeft - pad;
         using var g = CreateGraphics();
-        var titleSize = TextRenderer.MeasureText(g, titleText, titleFont, new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+        g.TextRenderingHint = BrandText.Hint;
+        var titleSize = Size.Ceiling(g.MeasureString(titleText, titleFont, textWidth));
         iconRect = new Rectangle(pad, pad, iconSize, iconSize);
         int titleTop = pad + Math.Max(0, (iconSize - titleSize.Height) / 2);
         titleRect = new Rectangle(textLeft, titleTop, textWidth, titleSize.Height);
         int y = Math.Max(iconRect.Bottom, titleRect.Bottom) + S(10);
 
-        var bodyLabel = new Label { Text = message, Font = bodyFont, ForeColor = p.Text, BackColor = Color.Transparent, AutoSize = false, UseMnemonic = false };
+        var bodyLabel = new BrandLabel { Text = message, Font = bodyFont, ForeColor = p.Text, BackColor = Color.Transparent, AutoSize = false };
         // 高度用 Label 自己的量法算：和它画字时的换行、留边完全一样。自己另外量的话，宽度差几个像素就会多折一行，最后一行被截掉看不见
         int need = bodyLabel.GetPreferredSize(new Size(textWidth, 0)).Height;
         int maxBody = S(320);
@@ -302,7 +378,7 @@ internal sealed class BrandDialog : Form
             // 内容很长（比如出错详情）：放进带内边距的深色框里，能滚动、能选中复制
             bodyLabel.Dispose();
             var field = new Panel { BackColor = p.Field, Bounds = new Rectangle(textLeft, y, textWidth, maxBody), Padding = new Padding(S(10), S(8), S(4), S(8)) };
-            bodyBox = new TextBox { Text = message, Font = bodyFont, ForeColor = p.FieldText, BackColor = p.Field, BorderStyle = BorderStyle.None, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true, Dock = DockStyle.Fill, TabStop = false };
+            bodyBox = new BrandTextBox { Text = message, Font = bodyFont, ForeColor = p.FieldText, BackColor = p.Field, BorderStyle = BorderStyle.None, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true, Dock = DockStyle.Fill, TabStop = false };
             var box = bodyBox;
             box.HandleCreated += (_, _) => BrandTheme.DarkScrollbars(box);
             field.Controls.Add(box);
@@ -321,7 +397,7 @@ internal sealed class BrandDialog : Form
             var (label, result) = choices[i];
             var look = i == defaultIndex ? BrandButton.Kind.Primary : BrandButton.Kind.Secondary;
             var b = new BrandButton(label, look) { DialogResult = result, TabIndex = choices.Count - i };
-            int bw = Math.Max(S(88), TextRenderer.MeasureText(g, label, b.Font).Width + S(36));
+            int bw = Math.Max(S(88), (int)Math.Ceiling(g.MeasureString(label, b.Font).Width) + S(36));
             x -= bw;
             b.Bounds = new Rectangle(x, y, bw, bh);
             x -= bgap;
@@ -382,9 +458,14 @@ internal sealed class BrandDialog : Form
             using var ib = new LinearGradientBrush(iconRect, a, b, 45f);
             g.FillEllipse(ib, iconRect);
             using var gf = BrandTheme.UiFont(glyph == "×" ? 14f : 12.5f, FontStyle.Bold);
-            TextRenderer.DrawText(g, glyph, gf, iconRect, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            BrandText.Line(g, glyph, gf, iconRect, Color.White);
         }
-        if (titleFont != null) TextRenderer.DrawText(g, titleText, titleFont, titleRect, p.Title, TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+        if (titleFont != null)
+        {
+            g.TextRenderingHint = BrandText.Hint;
+            using var ink = new SolidBrush(p.Title);
+            g.DrawString(titleText, titleFont, ink, titleRect);
+        }
         if (fieldRect.Width > 0)
         {   // 长内容框的细边
             using var fe = new Pen(p.FieldEdge, Math.Max(1f, s));
@@ -439,7 +520,14 @@ internal sealed class CommanderMenu : ContextMenuStrip
         }
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
             e.TextColor=!e.Item.Enabled?BrandTheme.P.Dim:e.Item.Selected?Color.White:BrandTheme.P.Title;
-            base.OnRenderItemText(e);
+            if (e.TextDirection != ToolStripTextDirection.Horizontal) { base.OnRenderItemText(e); return; }
+            var flags = e.TextFormat;
+            bool rtl = flags.HasFlag(TextFormatFlags.RightToLeft);
+            var align = flags.HasFlag(TextFormatFlags.HorizontalCenter) ? StringAlignment.Center :
+                flags.HasFlag(TextFormatFlags.Right) != rtl ? StringAlignment.Far : StringAlignment.Near;
+            var prefix = flags.HasFlag(TextFormatFlags.NoPrefix) ? HotkeyPrefix.None :
+                flags.HasFlag(TextFormatFlags.HidePrefix) ? HotkeyPrefix.Hide : HotkeyPrefix.Show;
+            BrandText.Line(e.Graphics, e.Text, e.TextFont, e.TextRectangle, e.TextColor, align, prefix, rtl);
         }
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e){
             e.ArrowColor=e.Item.Selected?Color.White:BrandTheme.P.Text;

@@ -85,10 +85,34 @@ static class AdultGifTests
         Console.WriteLine("PASS cancelled caller leaves shared suggestions available");
     }
 
+    internal static async Task CheckBlockedSuggestions()
+    {
+        int remote = 0, translations = 0;
+        using var http = new HttpClient(new StubHandler(req => {
+            remote++;
+            string body = req.RequestUri.AbsolutePath.EndsWith("/auth/temporary")
+                ? """{"token":"synthetic-token"}""" : """{"suggestions":["gore","dance"]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        }));
+        var service = new BridgeAdultGifs(null, new FakeSend(), _=>{}, ()=>"", ()=>new JsonObject(),
+            (_,_)=>{ translations++; return Task.FromResult("gore"); }, _=>Task.FromResult<string>(null), http);
+        var raw = await service.SuggestAsync("暴力",default);
+        var translated = await service.SuggestAsync("想一下",default);
+        var search = await service.SearchAsync("暴力","16","0","trending","rg",default);
+        if (remote != 0 || translations != 1 || new[]{raw,translated,search}.Any(r => r["queryWarning"]?.ToString() != "blocked-term"))
+            throw new Exception($"Blocked search was forwarded: {remote} requests, {translations} translations");
+        var allowed = await service.SuggestAsync("dance",default);
+        if (allowed["suggestions"] is not JsonArray { Count: 1 } list || list[0]["name"]?.ToString() != "dance")
+            throw new Exception("Blocked suggestion visible or valid suggestion missing");
+        Console.WriteLine("PASS blocked GIF terms never reach suggestions");
+    }
+
     public static int Run()
     {
         int fails = 0;
         void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
+
+        CheckBlockedSuggestions().GetAwaiter().GetResult();
 
         // 1. NormalizeAdultQuery & BlockedAdultText & AdultHostSource
         var (_, tr1) = BridgeAdultGifs.NormalizeAdultQuery("  黑丝，学生装/丝袜 ");

@@ -86,6 +86,16 @@ static class AccountTests
             var forged = (JsonObject)row.DeepClone(); forged["bridgeStartedUtc"] = "123";
             runner.StopBridgeProcess(forged);
             Check(runner.Status.Read(9302, web2) == "ready", "stop bridge: wrong start time -> left alone");
+            var otherName = (JsonObject)row.DeepClone();
+            otherName["name"] = "Account4";
+            runner.StopBridgeProcess(otherName);
+            Check(PanelNet.ListenerPids(web2).Contains(pidBefore), "stop bridge: correct start time cannot authorize another account");
+            var legacy = (JsonObject)row.DeepClone();
+            legacy.Remove("bridgeStartedUtc");
+            runner.StopBridgeProcess(legacy);
+            Check(!PanelNet.ListenerPids(web2).Contains(pidBefore), "stop bridge: owned legacy worker verified by name, path and port");
+            Check(Err(() => runner.StartOne(a2).Wait()) == "" && runner.Status.Read(9302, web2) == "ready",
+                  "stop bridge: restart before full stop");
 
             runner.StopOne("Account2");
             Thread.Sleep(300);
@@ -102,6 +112,10 @@ static class AccountTests
                 using var other = Process.Start(psiOther);
                 var upUntil = DateTime.UtcNow.AddSeconds(10);
                 while (DateTime.UtcNow < upUntil && PanelNet.ListenerPids(otherPort).Count == 0) Thread.Sleep(100);
+                runner.StopBridgeProcess(new JsonObject { ["name"] = "Account2", ["bridgePid"] = other.Id,
+                    ["bridgeStartedUtc"] = AccountRunner.StartTicks(other.Id).ToString() });
+                Check(!other.HasExited && PanelNet.ListenerPids(otherPort).Contains(other.Id),
+                    "stop bridge: stale runtime row cannot terminate another panel worker");
                 runner.StopOne("Account2");
                 Thread.Sleep(500);
                 Check(!other.HasExited && PanelNet.ListenerPids(otherPort).Contains(other.Id), "stop: same-named account's bridge from another panel folder is left alone");

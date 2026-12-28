@@ -192,7 +192,6 @@ async function bgFetch(input, init = {}) {
   if (body != null && typeof body !== 'string') body = bytesToB64(new Uint8Array(await new Response(body).arrayBuffer()));
   const call = host('fetch', { url: url.href, method: String(init.method || req?.method || 'GET').toUpperCase(), headers,
     body: body == null ? null : body, bodyB64: body != null && typeof init.body !== 'string', redirect: init.redirect || 'follow' }, 130000);
-// #target web desktop
   let abort,result;
   try {
     result = await (signal ? Promise.race([call,new Promise((_,reject)=>{
@@ -200,11 +199,6 @@ async function bgFetch(input, init = {}) {
       if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
     })]) : call);
   } finally { if(abort)signal.removeEventListener('abort',abort); }
-// #endtarget
-// #target compat
-  const result = await (signal ? Promise.race([call, new Promise((_, reject) => signal.addEventListener('abort',
-    () => reject(signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError')), { once: true }))]) : call);
-// #endtarget
   const status = result.status >= 200 && result.status <= 599 ? result.status : 502;
   const res = new Response([101, 204, 205, 304].includes(status) ? null : b64ToBytes(result.body), { status, statusText: result.statusText || '', headers: result.headers || {} });
   Object.defineProperty(res, 'url', { value: result.url || url.href });

@@ -4,3 +4,15 @@ body.menu-window { color: var(--ink); font: 13px/1.5 var(--font); }
 body.menu-window #root { display: inline-block; padding: 10px 14px 18px 10px; }
 body.menu-window .cm { position: static; box-sizing:border-box; max-height:calc(100vh - 28px); overflow-x:hidden; overflow-y:auto;
     overscroll-behavior:contain; scrollbar-width:thin; animation: none; }
+body.menu-window .cm.downloads { width:348px; max-width:none; padding:0 7px 7px; }
+.downloads-head { position:sticky; top:0; display:flex; align-items:center; justify-content:space-between;
+    padding:10px 4px 8px 11px; font-size:14px; font-weight:650; background:var(--reading-surface); z-index:1; }
+.downloads-head .cm-item { display:grid; place-items:center; grid-template-columns:1fr; padding:0; width:28px; min-height:28px; }
+.downloads svg { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.downloads .download-row { padding:9px 11px; min-height:62px; color:var(--ink); grid-template-columns:22px minmax(0,1fr) 18px; }
+.download-row svg:first-child { width:21px; height:21px; color:var(--primary); }
+.download-row svg:last-child { color:var(--ink-2); }
+.download-info { display:grid; gap:3px; min-width:0; }
+.download-info progress { height:4px; width:100%; accent-color:var(--primary); }
+.download-status, .downloads-empty { font-size:12px; color:var(--ink-2); }
+.downloads-empty { padding:18px 4px 28px; text-align:center; }

@@ -21,7 +21,7 @@ document.addEventListener('bt-review-single-body', e => {
 },true);
 const forbidden = /[\p{Script=Han}\u2E80-\u2FDF\u3001-\u3003\u3005-\u3011\u3014-\u301F\u3030\u303D\u3100-\u312F\u31A0-\u31BF\u31C0-\u31EF\uFE10-\uFE1F\uFE30-\uFE6F\uFF01-\uFF60]/u;
 // No persistent DOM switch can authorize another message.
-// BT_CANTONESE_V1：翻译模块确认是刚翻好、没改过的粤语译文时放行（每次发送都重新问，不留开关）
+// BT_CANTONESE_V1：汉字需逐次核对目标语言和正文，回车还须核对同一个按键事件。
 const yueApproved = el => !el.dispatchEvent(new Event('bt-verify-translated-han', {bubbles:true, cancelable:true}));
 function draftConflict(el) {
     // Use the same strict DOM and optional model checks as the host.
@@ -102,10 +102,11 @@ function guardExtraEvents(e) {
     const submit=e.type==='submit';
     const action=adapter.nativeAction(submit?e.submitter:target,submit?target:null);
     if (action!==null) {
+        const sameMedia=action && adapter.watchMedia(action.button);
         if (action && translatorReady() && (e.type==='click' || submit) &&
             !action.button.dispatchEvent(new Event('bt-final-'+e.type,{bubbles:true,cancelable:true}))) {
             const final=adapter.nativeAction(action.button,submit?target:null);
-            if (final?.editor===action.editor && final.button===action.button && final.text===action.text &&
+            if (final?.editor===action.editor && final.button===action.button && final.text===action.text && sameMedia() &&
                 readSendEditor(final.editor,'media',final.button)===(action.text ?? '')) {
                 acceptedEvents.add(e);
                 return;

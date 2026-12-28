@@ -70,12 +70,17 @@ internal sealed class ActivationForm : Form
     readonly Label errLabel;
     readonly FlatBtn copyBtn;
 
-    public ActivationForm(string priorReason)
+    public ActivationForm(string priorReason) : this(priorReason, License.MachineId()) { }
+
+    internal ActivationForm(string priorReason, string mid)
     {
+        // 整棵控件树用 96 DPI 设计尺寸，一次性随窗口缩放，避免只放大文字和行高。
+        SuspendLayout();
         Text = "激活 · 出海指挥舱";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false; MinimizeBox = false;
+        AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         BackColor = Bg; ForeColor = Ink;
@@ -89,10 +94,10 @@ internal sealed class ActivationForm : Form
         const int W = 432;
 
         Label L(string text, float size, Color color, FontStyle style = FontStyle.Regular, int bottom = 0) =>
-            new Label { Text = text, AutoSize = true, MaximumSize = new Size(W, 0), Margin = new Padding(0, 0, 0, bottom), BackColor = Color.Transparent, ForeColor = color, Font = BrandTheme.UiFont(size, style) };
+            new BrandLabel { Text = text, AutoSize = true, MaximumSize = new Size(W, 0), Margin = new Padding(0, 0, 0, bottom), BackColor = Color.Transparent, ForeColor = color, Font = BrandTheme.UiFont(size, style) };
 
         // 顶部：标志 + 标题 + 一句说明
-        var head = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 16), BackColor = Color.Transparent };
+        var head = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 16), BackColor = Color.Transparent };
         var logo = new PictureBox { Size = new Size(40, 40), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(0, 2, 12, 0), BackColor = Color.Transparent };
         try { string png = Path.Combine(Paths.UI_DIR, D ? "brand-dark.png" : "brand-light.png"); if (File.Exists(png)) { using var fs = File.OpenRead(png); logo.Image = Image.FromStream(fs); } } catch { }
         head.Controls.Add(logo, 0, 0); head.SetRowSpan(logo, 2);
@@ -107,10 +112,9 @@ internal sealed class ActivationForm : Form
         }
 
         // 第 1 步：机器码
-        var mid = License.MachineId();
         var step1 = new CardPanel { Width = W, Height = 104, Margin = new Padding(0, 0, 0, 12) };
         step1.Controls.Add(Step("1", "把这台电脑的机器码发给卖家", 14));
-        var midLabel = new Label { Text = mid, AutoSize = false, Location = new Point(16, 48), Size = new Size(W - 150, 36), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Consolas", 14f, FontStyle.Bold), ForeColor = Mono, BackColor = Card, AutoEllipsis = true };
+        var midLabel = new BrandLabel { Text = mid, AutoSize = false, Location = new Point(16, 48), Size = new Size(W - 150, 36), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Consolas", 14f, FontStyle.Bold), ForeColor = Mono, BackColor = Card, AutoEllipsis = true };
         step1.Controls.Add(midLabel);
         copyBtn = new FlatBtn("复制机器码", false) { Location = new Point(W - 126, 50), Size = new Size(110, 32) };
         copyBtn.Click += (_, _) => { try { Clipboard.SetText(mid); Flash(); } catch { } };
@@ -121,7 +125,7 @@ internal sealed class ActivationForm : Form
         var step2 = new CardPanel { Width = W, Height = 168, Margin = new Padding(0, 0, 0, 10) };
         step2.Controls.Add(Step("2", "把卖家给你的授权码粘贴到这里", 14));
         var field = new CardPanel { Location = new Point(16, 46), Size = new Size(W - 32, 104), Fill = Bg, Radius = 8, Padding = new Padding(10, 8, 6, 8) };
-        codeBox = new TextBox
+        codeBox = new BrandTextBox
         {
             Multiline = true, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None,
             BackColor = Bg, ForeColor = Ink, ScrollBars = ScrollBars.Vertical,
@@ -131,7 +135,7 @@ internal sealed class ActivationForm : Form
         step2.Controls.Add(field);
         root.Controls.Add(step2);
 
-        errLabel = new Label { Text = "", AutoSize = true, MaximumSize = new Size(W, 0), BackColor = Color.Transparent, ForeColor = Bad, Margin = new Padding(2, 0, 0, 10), Font = BrandTheme.UiFont(9f) };
+        errLabel = new BrandLabel { Text = "", AutoSize = true, MaximumSize = new Size(W, 0), BackColor = Color.Transparent, ForeColor = Bad, Margin = new Padding(2, 0, 0, 10), Font = BrandTheme.UiFont(9f) };
         root.Controls.Add(errLabel);
 
         // 和指挥舱的弹窗一样：次按钮在左、主按钮在右，靠右
@@ -139,7 +143,7 @@ internal sealed class ActivationForm : Form
         activate.Click += (_, _) => TryActivate();
         var quit = new FlatBtn("退出", false) { Size = new Size(84, 34), Margin = new Padding(0) };
         quit.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
-        var btnRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Anchor = AnchorStyles.Right, Margin = new Padding(0), BackColor = Color.Transparent };
+        var btnRow = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, Anchor = AnchorStyles.Right, Margin = new Padding(0), BackColor = Color.Transparent };
         btnRow.Controls.Add(quit); btnRow.Controls.Add(activate);
         root.Controls.Add(btnRow);
         AcceptButton = null;   // 授权码框是多行的，回车换行，不直接提交
@@ -158,9 +162,9 @@ internal sealed class ActivationForm : Form
             midLabel.Width=Math.Max(1,copyBtn.Left-gap-midLabel.Left);
             int top = step1.Controls[0].Bottom + gap;
             midLabel.Top = copyBtn.Top = top;
-            if(TextRenderer.MeasureText(mid,midLabel.Font).Width>midLabel.Width){
+            if(midLabel.GetPreferredSize(Size.Empty).Width>midLabel.Width){
                 midLabel.Width=usable-midLabel.Left*2;
-                midLabel.Height=Math.Max(midLabel.Height,TextRenderer.MeasureText(mid,midLabel.Font,new Size(midLabel.Width,0),TextFormatFlags.WordBreak).Height);
+                midLabel.Height=Math.Max(midLabel.Height,midLabel.GetPreferredSize(new Size(midLabel.Width,0)).Height);
                 copyBtn.Top=midLabel.Bottom+gap;
             }
             step1.Height = Math.Max(midLabel.Bottom, copyBtn.Bottom) + 2 * gap;
@@ -171,14 +175,15 @@ internal sealed class ActivationForm : Form
         }
         DpiChanged += (_, _) => BeginInvoke((Action)FitCards);
         Shown += (_, _) => { FitCards(); codeBox.Focus(); };
+        ResumeLayout(true);
     }
 
     // 卡片左上角：圆形步骤编号 + 标题
     Control Step(string n, string title, int top)
     {
-        var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Location = new Point(14, top), BackColor = Card, Margin = new Padding(0), WrapContents = false };
+        var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.LeftToRight, Location = new Point(14, top), BackColor = Card, Margin = new Padding(0), WrapContents = false };
         row.Controls.Add(new StepBadge(n) { Margin = new Padding(0, 1, 8, 0) });
-        row.Controls.Add(new Label { Text = title, AutoSize = true, Margin = new Padding(0, 2, 0, 0), BackColor = Card, ForeColor = Ink, Font = BrandTheme.UiFont(10f, FontStyle.Bold) });
+        row.Controls.Add(new BrandLabel { Text = title, AutoSize = true, Margin = new Padding(0, 2, 0, 0), BackColor = Card, ForeColor = Ink, Font = BrandTheme.UiFont(10f, FontStyle.Bold) });
         return row;
     }
 
@@ -251,7 +256,7 @@ internal sealed class ActivationForm : Form
         {
             var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             using (var b = new SolidBrush(Badge)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            BrandText.Line(g, Text, Font, ClientRectangle, Ink);
         }
     }
 
@@ -272,7 +277,8 @@ internal sealed class ActivationForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.Clear(Parent?.BackColor ?? Bg);
+            // 按钮行透明，直接清成透明色会在圆角留下黑边。
+            g.Clear(Parent is CardPanel card ? card.Fill : Bg);
             float sc = DeviceDpi / 96f;
             Color fill = primary ? (D ? C(0xe8eefa) : C(0x111827)) : Card, text = primary ? (D ? C(0x0f141f) : Color.White) : Ink;
             if (hover) fill = primary ? (D ? C(0xffffff) : C(0x1f2937)) : (D ? C(0x202a3e) : C(0xf3f6fb));
@@ -281,7 +287,7 @@ internal sealed class ActivationForm : Form
             using (var b = new SolidBrush(fill)) g.FillPath(b, path);
             if (!primary) using (var pen = new Pen(Edge, 1f)) g.DrawPath(pen, path);
             if (Focused && ShowFocusCues) using (var pen = new Pen(Mono, 1.5f)) g.DrawPath(pen, path);
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? text : Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            BrandText.Line(g, Text, Font, ClientRectangle, Enabled ? text : Faint);
         }
     }
 }

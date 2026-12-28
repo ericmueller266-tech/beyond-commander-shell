@@ -19,7 +19,16 @@ internal sealed class GoogleTranslateWindow : Form
         ) { display: none !important; }
         """;
 
-    readonly Button status = new() { Dock = DockStyle.Fill, Text = "正在打开谷歌翻译…", FlatStyle = FlatStyle.Flat, Enabled = false };
+    sealed class StatusButton : Button
+    {
+        public StatusButton() { UseCompatibleTextRendering = true; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.TextRenderingHint = BrandText.Hint;
+            base.OnPaint(e);
+        }
+    }
+    readonly StatusButton status = new() { Dock = DockStyle.Fill, Text = "正在打开谷歌翻译…", FlatStyle = FlatStyle.Flat, Enabled = false };
     readonly Button close = new() { FlatStyle = FlatStyle.Flat, AccessibleName = "关闭谷歌翻译", TabStop = true, BackColor = Color.Transparent };
     readonly Form workspace;
     WebView2 view;
@@ -33,6 +42,8 @@ internal sealed class GoogleTranslateWindow : Form
         DoubleBuffered = ResizeRedraw = true;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = MaximizeBox = MinimizeBox = false;
+        // 停靠页激活时会立即升到普通从属窗口上方，等轮询纠正会短暂遮住翻译框。
+        TopMost = true;
         workspace = Owner = owner;
         var work = Screen.FromControl(owner).WorkingArea;
         int ScalePx(int n) => (int)Math.Round(n * owner.DeviceDpi / 96.0);
@@ -85,8 +96,7 @@ internal sealed class GoogleTranslateWindow : Form
         g.DrawArc(icon, 16*k, 12.5f*k, 15*k, 15*k, 0, 315);
         g.DrawLine(icon, 31*k, 20*k, 24*k, 20*k);
         using var font = BrandTheme.UiFont(10,FontStyle.Bold);
-        TextRenderer.DrawText(g,Text,font,new Rectangle((int)(39*k),0,Width/3,Padding.Top),p.Title,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        BrandText.Line(g, Text, font, new Rectangle((int)(39*k),0,Width/3,Padding.Top), p.Title, StringAlignment.Near);
         using var grip = new SolidBrush(p.Dim);
         for (int x = -2; x <= 2; x++)
             for (int y = 16; y <= 22; y += 6)

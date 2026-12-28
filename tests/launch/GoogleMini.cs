@@ -36,7 +36,7 @@ internal static partial class Core
             }
             using var mini = windows ? googleWindow : new GoogleTranslateWindow(host);
             if (offscreen) mini.Location = host.Location;
-            Require(mini.Owner == host && !mini.TopMost && mini.FormBorderStyle == FormBorderStyle.None, "modeless ownership");
+            Require(mini.Owner == host && mini.FormBorderStyle == FormBorderStyle.None, "modeless ownership");
             // Intercept before the first navigation, including favicon loads. No Google requests in CI.
             WebView2 view = null;
             int loads = 0;
@@ -94,35 +94,58 @@ internal static partial class Core
                 mini.Location = new Point(-mini.Width - 25, -mini.Height - 10);
                 Require(Hit(mini.Width/2, 15) == W.HTCAPTION && Hit(close.Left+4, close.Top+4) != W.HTCAPTION,
                     "negative-screen title and close target");
-                mini.Location = position;
+                // 停靠页和从子窗口提升的浏览器都是工作台的从属弹窗。模拟点击时同步置前，
+                // 必须在下一次消息泵或工作台轮询之前就保持层级。
+                static bool Pinned(Form form) => (W.ExStyle(form.Handle) & W.WS_EX_TOPMOST) != 0;
+                void CheckOrder(Form page)
+                {
+                    nint above = page.Handle;
+                    for (int n = 0; n < 512 && above != 0 && above != mini.Handle; n++)
+                        above = W.GetWindow(above, W.GW_HWNDPREV);
+                    Require(above == mini.Handle, "browser covered the tool during activation");
+                    Require(mini.TopMost && Pinned(mini), "tool lost native topmost style");
+                    Require(!Pinned(host) && !Pinned(page) && WorkspaceAnchor() != mini.Handle, "browser inherited topmost");
+                }
+                position = mini.Location = new Point(host.Left + 10,host.Top + 10);
+                foreach (var page in new[] { chat, second })
+                {
+                    page.StartPosition = FormStartPosition.Manual;
+                    page.Bounds = host.Bounds;
+                    page.Controls.Add(new TextBox());
+                }
                 second.Show();
                 for(int i=0; i<12; ++i)
                 {
                     var current = i%2==0 ? second : chat;
-                    var tab = new Tab { mode = "dock", hwnd = current.Handle, windowPid = (uint)Environment.ProcessId };
+                    Require(current.Bounds.IntersectsWith(mini.Bounds), "missing overlap");
                     host.Activate();
                     current.Activate();
-                    Application.DoEvents();
+                    Require(W.SetWindowPos(current.Handle, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOOWNERZORDER), "raise browser");
+                    CheckOrder(current);
+                    Require(current.Controls[0].Focus(), "focus browser input");
                     var focus = W.GetForegroundWindow();
-                    KeepGoogleAbove(tab);
                     Application.DoEvents();
                     Require(focus == W.GetForegroundWindow(), "tool took foreground");
-                    if (focus == current.Handle)
-                        Require(IsAboveInWorkspace(mini.Handle,current.Handle), "browser covered the tool");
+                    Require(W.GetFocus() == current.Controls[0].Handle, "tool took input");
+                    CheckOrder(current);
                     Require(mini.Visible && googleWindow == mini && host.OwnedForms.OfType<GoogleTranslateWindow>().Count()==1, "tool lifetime");
                     Require(mini.Location == position, "tool moved to " + mini.Location);
-                    Require(WorkspaceAnchor() == mini.Handle, "tool owner or visibility");
+                    Require(W.GetWindow(mini.Handle, W.GW_OWNER) == host.Handle && W.IsWindowVisible(mini.Handle), "tool owner or visibility");
                 }
+                mini.Location = position = new Point(host.Right+12,65);
                 host.Hide();
                 Require(!mini.Visible, "tray");
                 host.Show();
                 Require(mini.Visible && mini.Location==position, "tray restore");
+                CheckOrder(chat);
                 mini.Suspend(true);
                 Require(!mini.Visible, "lock");
                 mini.Suspend(false);
                 Require(mini.Visible && googleWindow == mini, "unlock preserves window");
+                CheckOrder(second);
                 Require(!ToggleGoogleTranslate(host) && googleWindow == null && mini.IsDisposed, "toggle close");
                 Require(ToggleGoogleTranslate(host), "reopen");
+                Require(Pinned(googleWindow), "reopen lost pin");
                 googleWindow.Controls.OfType<Button>().Single(b=>b.AccessibleName=="关闭谷歌翻译").PerformClick();
                 Require(googleWindow == null, "title bar close");
                 using var process = System.Diagnostics.Process.GetCurrentProcess();
@@ -138,9 +161,10 @@ internal static partial class Core
                         Console.WriteLine($"Toggle {i} handles={process.HandleCount} workingSet={process.WorkingSet64}");
                     }
                 }
-                Console.WriteLine("PASS Google mini title hit test, external placement, 12 browser switches, tray, lock and both close paths");
+                Console.WriteLine("PASS Google mini title hit test, external placement, 12 synchronous browser activations, topmost, input, tray, lock and both close paths");
                 return;
             }
+            Require(mini.TopMost, "modeless tool must be pinned before showing");
             // 使用与主程序一致的消息循环，让初始化、网址拦截和页面脚本回调在 STA 线程依次完成。
             Js.Init();
             Exception error = null;

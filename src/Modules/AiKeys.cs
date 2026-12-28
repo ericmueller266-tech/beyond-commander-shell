@@ -291,10 +291,12 @@ internal static class AiKeys
                     if (key == "") continue;
                     bool custom = f.provider.StartsWith("custom:");
                     string provider = custom ? "custom" : f.provider;
-                    if (!Providers.Contains(provider) || !known.Add(provider + "\n" + key)) continue;
+                    string identity = provider + "\n" + key;
+                    if (!Providers.Contains(provider) || known.Contains(identity)) continue;
                     var input = new JsonObject { ["provider"] = provider, ["name"] = custom ? J.S(f.profile, "name") : f.name == "" ? "从翻译设置导入" : f.name, ["key"] = key, ["model"] = f.model };
                     if (custom) { input["apiFormat"] = J.S(f.profile, "apiFormat"); input["baseUrl"] = J.S(f.profile, "baseUrl"); }
-                    try { Save(input); added++; }
+                    // 旧选项可能已失效，同一密钥的后续有效配置仍应有机会导入。
+                    try { Save(input); known.Add(identity); added++; }
                     catch (Exception e) { Log.Write("ai key import failed", provider, e.GetType().Name); }
                 }
             }

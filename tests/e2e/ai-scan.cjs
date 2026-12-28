@@ -111,7 +111,7 @@ async function open(browser, channels, answers) {
       await input.fill('等待中输入的新问题');
       await page.evaluate(() => window.finishQuestion());
       await page.locator('.ai-scan-error').filter({ hasText: '请求超时' }).waitFor();
-      assert.equal(await input.inputValue(), '等待中输入的新问题');
+      assert.equal(await input.inputValue(), '等待中输入的新问题', 'failed follow-up preserves newer input');
       await page.getByRole('button', { name: '重试', exact: true }).click();
       await page.getByText('重试成功。').waitFor();
       assert.equal(await input.inputValue(), '等待中输入的新问题');

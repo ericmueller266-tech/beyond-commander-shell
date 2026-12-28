@@ -172,6 +172,8 @@ async function checkHomeLinks(browser) {
   });
   chatPort = chat.address().port;
   hooks.workspace = async () => ({ id: 'ads:k1abc9', label: '美国-1号' });
+  const profile = '53ef42a1-65f2-46de-8333-bb9a154c148a';
+  hooks.workspaceProfile = async () => profile;
 
   const browser = await chromium.launch();
   await checkDataImport(browser);
@@ -191,6 +193,7 @@ async function checkHomeLinks(browser) {
   check(ok, '打开 Signal 入口没有进到聊天页：' + errText);
   check(prepLeft === 0, '网页端还在准备时没有自己等着再问');
   check(seen[0]?.op === 'resolve' && /^bt49:/.test(seen[0]?.workspace?.scope || ''), '没有把浏览器窗口告诉 Signal 面板');
+  check(seen[0]?.workspace?.scope === 'bt49:' + profile + ':', '入口必须使用共享宿主返回的分身编号');
   if (ok) {
     await page.waitForTimeout(1200);
     const scope = await page.locator('#l').textContent();

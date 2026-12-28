@@ -8,8 +8,13 @@ const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 
 (async () => {
   Object.assign(store, { [CRM]: { 'msgr:42': { name: 'Dan', city: 'Houston', siteLabel: 'Dan', records: [] } } });
   const asked = []; let newsQuery = '';
+  const started=Promise.withResolvers(),release=Promise.withResolvers();
   hooks.fetch = async d => {
     const u = d.url; asked.push(new URL(u).host + (d.headers?.['user-agent'] ? ' UA' : ''));
+    if(u.includes('geocoding-api')){
+      started.resolve(true);
+      await release.promise;
+    }
     if (u.includes('geocoding-api') && u.includes('language=zh')) return json(u, { results: [{ name: '休斯敦', admin1: '得克萨斯州', country: '美国', country_code: 'US', latitude: 29.76, longitude: -95.36, timezone: 'America/Chicago' }] });
     if(u.includes('translate.googleapis.com')){
       assert.equal(new URL(u).searchParams.get('q'),'Houston opens new port terminal');
@@ -35,8 +40,24 @@ const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 
   await page.waitForTimeout(1200);
   await page.evaluate(() => document.getElementById('wa-crm-toggle').click());
   await page.waitForTimeout(1500);
-  await page.locator('#wa-crm-body button', { hasText: '当地动态' }).click();
+  const query=page.locator('#wa-crm-body button', { hasText: '当地动态' });
   const box = page.locator('#wa-crm-body .crm-city');
+  const city=page.locator('#wa-crm-body').getByLabel('城市',{exact:true});
+  await query.click();
+  assert(await Promise.race([started.promise,page.waitForTimeout(4000)]));
+  await city.fill('Tokyo');
+  release.resolve();
+  await page.waitForFunction(()=>![...document.querySelectorAll('#wa-crm-body button')].find(b=>b.textContent.includes('当地动态')).disabled);
+  assert.equal(await page.locator('#wa-crm-body select').first().inputValue(),'','late city response must not set a different city’s timezone');
+  assert.doesNotMatch(await box.textContent(),/休斯敦|查询中/);
+  await page.getByRole('button',{name:'立即保存'}).click();
+  const deadline=Date.now()+4000;
+  while(store[CRM]['msgr:42'].city!=='Tokyo' && Date.now()<deadline)await page.waitForTimeout(30);
+  assert.equal(store[CRM]['msgr:42'].city,'Tokyo');
+  assert(!store[CRM]['msgr:42'].timezone,'stale timezone must not reach storage');
+  assert.equal(await city.inputValue(),'Tokyo');
+  await city.fill('Houston');
+  await query.click();
   await box.getByText('当地新闻').waitFor({ timeout: 8000 });
   const text = await box.textContent();
   assert.match(text, /休斯敦，得克萨斯州，美国/, 'place shown in Chinese');
@@ -54,6 +75,23 @@ const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 
   assert.deepEqual([...new Set(asked.map(a => a.replace(' UA', '')))].filter(h => !h.startsWith('127.0.0.1')).sort(), ['api.open-meteo.com', 'api.weather.gov', 'earthquake.usgs.gov', 'geocoding-api.open-meteo.com', 'news.google.com', 'translate.googleapis.com']);
   await page.waitForTimeout(1500);
   assert.equal(store[CRM]['msgr:42'].timezone, 'America/Chicago', 'timezone saved');
+  const {frameTree} = await s.send('Page.getFrameTree');
+  const {executionContextId} = await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+  const stamp = await s.send('Runtime.evaluate',{contextId:executionContextId,returnByValue:true,expression:`(() => {
+    const node = document.createElement('time');
+    node.dateTime = '2026-01-10T18:00:00Z';
+    const original = JSON.stringify;
+    let copied = 0;
+    JSON.stringify = function (value, ...rest) {
+      if (value?.['msgr:42']) copied++;
+      return original.call(this, value, ...rest);
+    };
+    try { return {clock:__btCustomerStamp(node), copied}; }
+    finally { JSON.stringify = original; }
+  })()`});
+  assert(!stamp.exceptionDetails,stamp.exceptionDetails?.exception?.description);
+  assert.match(stamp.result.value.clock,/12:00/);
+  assert.equal(stamp.result.value.copied,0,'customer timestamp must not serialize the contact table');
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('PASS customer city: local time, weather, official alerts, earthquakes, news');

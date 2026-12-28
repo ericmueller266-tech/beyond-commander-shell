@@ -458,9 +458,12 @@ internal sealed class AccountTrayBadge : Form {
     }}
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);
-        using(var font=new Font("Segoe UI",Math.Max(6,ClientSize.Height-2),FontStyle.Bold,GraphicsUnit.Pixel))
-            TextRenderer.DrawText(e.Graphics,number,font,ClientRectangle,Color.White,
-                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine);
+        using var font=new Font("Segoe UI",Math.Max(6,ClientSize.Height-2),FontStyle.Bold,GraphicsUnit.Pixel);
+        using var center=StringFormat.GenericTypographic;
+        center.Alignment=center.LineAlignment=StringAlignment.Center;
+        center.FormatFlags |= StringFormatFlags.NoWrap;
+        e.Graphics.TextRenderingHint=BrandText.Hint;
+        e.Graphics.DrawString(number,font,Brushes.White,ClientRectangle,center);
     }
     static string ClassOf(IntPtr w) {
         var name=new StringBuilder(100);

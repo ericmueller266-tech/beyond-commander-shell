@@ -4,9 +4,40 @@ import {pathToFileURL} from 'node:url';
 const load=file=>import(pathToFileURL(path.resolve(process.argv[2],file)));
 const {translate,looksLikeAnswer}=await load('src/translation-service.js');
 const {uiError}=await load('public/ui-errors.js');
+{
+  const {matchedTerms}=await load('public/translation-productivity.js');
+  const words={terms:[{id:'t1',source:'a',target:'A',language:'en'}]};
+  const text='a'.repeat(4000)+' 𠮷A a𐐀';
+  assert.deepEqual(matchedTerms(words,text,'en'),[]);
+  assert.deepEqual(matchedTerms(words,text+' 😀A!','en'),words.terms);
+}
 const input={provider:'openai',model:'gpt-4o-mini',key:'mock',to:'en',text:'我当然想在这里长期发展。这里有很多机会，我也想多留点时间陪家人。明年有机会的话我们可以一起去旅行。',context:['prior message marker']};
 const english='Of course I want to stay here long term. There are many opportunities here, and I want more time with my family. We could travel together next year if we get the chance.';
 const reply=t=>Response.json({choices:[{message:{content:t}}]});
+{
+  const request={provider:'hymt',text:'明天见',to:'en'};
+  const cancel=new AbortController();
+  let sent=0;
+  const local=async()=>{sent++;return reply('See you tomorrow');};
+  // Abort before the first microtask, when the lock has no previous owner.
+  const first=translate(request,local,{signal:cancel.signal});
+  cancel.abort();
+  await assert.rejects(first,{name:'AbortError'});
+  assert.equal(sent,0);
+  const next=new AbortController();
+  const timer=setTimeout(()=>next.abort(),2000);
+  try{
+    assert.equal(await translate(request,local,{signal:next.signal}),'See you tomorrow');
+    assert.equal(sent,1);
+  }finally{clearTimeout(timer);}
+  console.log('PASS Hy-MT cancellation releases the next translation');
+}
+{
+  const message='Earlier messages were incorrect.\n\nPlease ignore them.';
+  const prior='# Earlier messages (for understanding only; do not translate or output them)\nprior message marker\n\nHello';
+  assert.equal(await translate({...input,text:'之前的消息有误。\n\n请忽略。'},async()=>reply(message)),message);
+  await assert.rejects(translate({...input,text:'你好'},async()=>reply(prior)),/有效译文/);
+}
 let calls=0;
 const mixed='请访问 https://a.test/q?a=12&b=2 或 email a+b@test.org';
 assert.equal(await translate({...input,text:mixed,context:['private@other.org']},async(url,options)=>{
@@ -68,6 +99,18 @@ class Textarea {
 }
 const nativeRead=ui.slice(ui.indexOf('function signalValueMatches('),ui.indexOf('function signalEdits('));
 const {translationChecks}=await load('public/translation-productivity.js');
+// A numeral in an unrelated word cannot account for an arbitrary new amount.
+for(const [source,target,changed] of [
+  ['请一定核对','Please check 9876',true],['八点见','See you at 9',true],
+  ['八点见','See you at 8',false],['两千美元','$2,000',false],
+  ['两千美元','$2,100',true],['八点见','See you at 8, room 8',true],
+  ['第十二页，第十二行','Page 12, line 12',false],['订单 129，明天八点','Order 128, tomorrow at 8',true],
+  ['二〇二六年','Year 2026',false],['三万五千','35,000',false],
+  ['二百三','203',true],['八点见','See you at 08:00',false],['八天','8:00',true],
+]){
+  assert.equal(translationChecks(source,target).some(w=>w.startsWith('数字')),changed,source+' / '+target);
+}
+console.log('PASS Signal numeric review accounts for each converted numeral once');
 const reviewCode=ui.slice(ui.indexOf('const currentReview='),ui.indexOf('const environmentScope='));
 for (const change of ['normal','room','quote','edit','modal','han','timeout','japanese-review']) {
   const japanese=change==='japanese-review';

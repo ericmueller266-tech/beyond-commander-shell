@@ -14,8 +14,8 @@ internal static partial class Core
 
     static List<BitProfile> bitList = new();
     static Task bitBoot;
-    static bool bitLaunchedByCommander, bitLoginWait, bitHideBusy;
-    static uint bitHiddenLaunchPid;
+    static bool bitLoginWait, bitHideBusy;
+    static Process bitGuiChild;
     static long bitUserAt, bitHideUntil;
     sealed class BitTask { public Task task; public LaunchIntent launchIntent; }
     static readonly Dictionary<string, BitTask> bitOpening = new();
@@ -184,30 +184,21 @@ internal static partial class Core
 
     static async Task keepBitHidden(long ms)
     {
-        if (!bitLaunchedByCommander) return;   // 你自己打开的比特浏览器：不去动它
+        var owner = bitGuiChild;
+        if (!HiddenLaunch.Live(owner)) return;
         bitHideUntil = Math.Max(bitHideUntil, Now + ms);
         if (bitHideBusy) return; bitHideBusy = true;
         try
         {
-            var pids = new List<uint>(); long next = 0;
-            while (Now < bitHideUntil && !quitting)
+            var pids = new List<uint> { (uint)owner.Id };
+            while (Now < bitHideUntil && !quitting && owner == bitGuiChild && HiddenLaunch.Live(owner))
             {
-                if (Now - bitUserAt < 60000 || bitLoginWait) break;   // 你刚主动打开过 / 正在等你登录：不藏
-                if (Now >= next) { next = Now + 2500; pids = await Js.Catch(bit.clientPids(), new List<uint>()); }
-                if (Now >= bitHideUntil || Now - bitUserAt < 60000 || bitLoginWait) break;
+                if (Now - bitUserAt < 60000 || bitLoginWait) break;
                 foreach (var h in bitClientWindows(pids)) if (W.IsWindowVisible(h) && !W.IsHungAppWindow(h)) { W.ShowWindowAsync(h, W.SW.HIDE); log("bit client hidden to tray"); }
                 await sleep(150);
             }
         }
         finally { bitHideBusy = false; }
-    }
-
-    // 不弹窗口地启动一个程序（照 launch-hidden.ps1）：返回进程号
-    static uint launchHiddenExe(string exe, string label)
-    {
-        uint pid = HiddenLaunch.Start(exe);
-        if (pid == 0) throw new Exception($"{label}隐藏启动失败，请手动打开{label}后重试。");
-        return pid;
     }
 
     static async Task startBitWithCommander(bool quiet = false)
@@ -217,8 +208,11 @@ internal static partial class Core
         if (quitting) return;
         if (exe == "") { log("bit exe not found"); if (!quiet) alertAction("比特浏览器未打开", "没找到比特浏览器程序，没法自动启动。手动打开一次比特浏览器，下次就能自动启动了。"); return; }
         if (exe != config.bitExe) { config.bitExe = exe; saveConfig(); log("bit exe", exe); }
-        try { bitHiddenLaunchPid = launchHiddenExe(exe, "比特浏览器"); } catch (Exception e) { log("bit hidden launch failed", e.Message); toast(e.Message, "warn"); return; }
-        bitLaunchedByCommander = true; log("bit hidden launch pid", bitHiddenLaunchPid);
+        var next = HiddenLaunch.Start(exe);
+        if (next == null) { toast("比特浏览器隐藏启动失败，请手动打开比特浏览器后重试。", "warn"); return; }
+        bitGuiChild?.Dispose();
+        bitGuiChild = next;
+        log("bit hidden launch pid", next.Id);
         if (!quiet) toast("正在启动比特浏览器…");
         Js.Fire(keepBitHidden(90000));
         for (int i = 0; i < 90 && !quitting; i++)

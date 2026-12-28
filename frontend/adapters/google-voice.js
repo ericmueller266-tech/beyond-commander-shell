@@ -8,15 +8,23 @@ function googleVoice() {
   const preview='gv-attachment-preview,gv-message-attachment,[class*=attachment-preview i],[class*=media-preview i],[class*=thumbnail i]';
   function thumbnails(area) {
     if (!area) return [];
-    return [...area.querySelectorAll('img,'+preview+',[style*="background-image"]')].filter(n=>{
+    const tiles=new Set();
+    const images=[...area.querySelectorAll('img,'+preview+',[style*="background-image"]')].filter(n=>{
       if(n.closest('gv-message-list,gv-avatar,gv-message-actions,[data-tr-owned],[data-emoji],.emoji,[hidden]'))return false;
       const wrapped=n.closest(preview);
       if(!wrapped && n.closest('button,[role=button]'))return false;
       if(!n.getClientRects().length || getComputedStyle(n).visibility!=='visible')return false;
-      return n.matches('img') ? !!(n.currentSrc || n.getAttribute('src')) :
-        !!wrapped && getComputedStyle(n).backgroundImage.startsWith('url(');
+      if(n.matches('img'))return !!(wrapped || n.currentSrc || n.getAttribute('src'));
+      if(n.matches('gv-attachment-preview,gv-message-attachment'))tiles.add(n);
+      return !!wrapped && getComputedStyle(n).backgroundImage.startsWith('url(');
     });
+    // Only a visible preview accounts for a tile. A hidden img behind a spinner
+    // must not make a new upload disappear from the approved attachment list.
+    for(const tile of tiles)if(images.some(image=>tile.contains(image)))tiles.delete(tile);
+    return tiles.size ? images.concat([...tiles]) : images;
   }
+  const loaded=n=>n.matches('img') ? n.complete && n.naturalWidth>0 :
+    getComputedStyle(n).backgroundImage.startsWith('url(');
   function mediaArea(n) {
     const area=entry(n);
     return thumbnails(area).length ? area : null;
@@ -33,18 +41,21 @@ function googleVoice() {
 // #messages
     stagedImages(el) {
       const images=thumbnails(entry(el));
-      return images.length && images.every(n=>!n.matches('img') || n.complete && n.naturalWidth) ? images : null;
+      return images.length && images.every(loaded) ? images : null;
     },
+    stagedReady: el=>thumbnails(entry(el)).every(loaded),
     watchStaged(el) {
-      const area=mediaArea(el);
+      // The strip is outside the text row. Its absence is also part of the
+      // approved draft, including a plain send waiting for the host.
+      const area=entry(el);
       if (!area) return null;
       const key=n=>JSON.stringify([n.closest('[data-attachment-id]')?.dataset.attachmentId,
-        n.matches('img') ? [n.src,n.currentSrc] : getComputedStyle(n).backgroundImage]);
+        n.matches('img') ? [n.src,n.srcset,n.currentSrc] : getComputedStyle(n).backgroundImage]);
       const url=location.href,images=thumbnails(area),sources=images.map(key);
       return ()=>{
         const now=thumbnails(area);
         return url===location.href && entry(el)===area && now.length===images.length &&
-          now.every((n,i)=>n===images[i] && key(n)===sources[i]);
+          now.every((n,i)=>n===images[i] && loaded(n) && key(n)===sources[i]);
       };
     },
     safeArea(el) {

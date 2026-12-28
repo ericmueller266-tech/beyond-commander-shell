@@ -497,8 +497,15 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
           try{await PetLibrary.commit([asset],[]);}
           catch{
             if(session.alive){
-              staged.set(asset.id,asset);adopt(asset);
-              feedback.textContent='形象已生成，桌宠库写入失败。可重试保存或导出主题包，无需重新付费生成。';
+              // 入库失败也要保留已付费的结果，但不能替换等待期间选中的另一只桌宠。
+              staged.set(asset.id,asset);
+              if(ticket===session.version){
+                adopt(asset);
+                feedback.textContent='形象已生成，桌宠库写入失败。可重试保存或导出主题包，无需重新付费生成。';
+              }else{
+                fields.querySelector('[aria-label="我的桌宠"]')?.add(new Option(asset.name,asset.id));
+                feedback.textContent='新形象尚未入库，已暂存到「我的桌宠」。当前选择未改变，请重试保存。';
+              }
             }else status('形象已生成，但桌宠库存储失败。','warn');
             return;
           }

@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -75,9 +73,7 @@ internal static partial class Core
 
     // 指挥舱启动时：AdsPower 没开就替你打开；主界面一出来就最小化，不挡着指挥舱
     static Task adsBoot;
-    static bool adsLaunchedByCommander, adsServiceOwned;
-    static Process adsServiceChild;
-    static uint adsHiddenLaunchPid;
+    static Process adsServiceChild, adsGuiChild;
 
     static async Task ensureAdsReady(bool quiet = false)
     {
@@ -109,29 +105,19 @@ internal static partial class Core
     static long adsMinUntil, adsUserAt; static bool adsMinBusy, adsLoginWait;
     static async Task keepAdsMinimizedAsync(int ms)
     {
-        if (!adsLaunchedByCommander || adsServiceChild != null) return;
+        var owner = adsGuiChild;
+        if (!HiddenLaunch.Live(owner)) return;
         adsMinUntil = Math.Max(adsMinUntil, Now + ms);
         if (adsMinBusy) return; adsMinBusy = true;
         try
         {
-            nint h = 0; uint ownerPid = 0; long nextNativeLookup = 0, nextProcessLookup = 0;
-            while (Now < adsMinUntil)
+            uint ownerPid = (uint)owner.Id;
+            nint h = 0;
+            while (!quitting && Now < adsMinUntil && owner == adsGuiChild && HiddenLaunch.Live(owner))
             {
                 if (Now - adsUserAt < 60000 || adsLoginWait) break;
-                if (h != 0 && (!W.IsWindow(h) || win32.pid(h) != ownerPid)) h = 0;
-                long now = Now;
-                if (now >= nextNativeLookup)
-                {
-                    uint hint = ownerPid != 0 ? ownerPid : adsHiddenLaunchPid;
-                    nint candidate = hint > 0 ? await adsClientWindow(true, new List<uint> { hint }) : 0;
-                    if (candidate != 0) { h = candidate; ownerPid = win32.pid(h); }
-                    if (h == 0 && now >= nextProcessLookup)
-                    {
-                        nextProcessLookup = now + 2500;
-                        h = await adsClientWindow(true); ownerPid = h != 0 ? win32.pid(h) : 0;
-                    }
-                    nextNativeLookup = now + (h != 0 ? 1000 : 150);
-                }
+                if (h == 0 || !W.IsWindow(h) || win32.pid(h) != ownerPid)
+                    h = await adsClientWindow(true, new List<uint> { ownerPid });
                 if (Now >= adsMinUntil || Now - adsUserAt < 60000 || adsLoginWait) break;
                 if (h != 0 && W.IsWindow(h) && win32.pid(h) == ownerPid)
                 {
@@ -145,20 +131,11 @@ internal static partial class Core
     }
     static void keepAdsMinimized(int ms) => Js.Fire(keepAdsMinimizedAsync(ms));
 
-    // 隐藏启动 AdsPower（照 launch-hidden.ps1：CreateProcessW + SW_HIDE + CREATE_NO_WINDOW）
-    static async Task<uint> launchAdsHidden(string exe)
-    {
-        uint pid = HiddenLaunch.Start(exe);
-        if (pid == 0) throw new Exception("AdsPower 隐藏启动失败，请手动打开 AdsPower 后重试。");
-        log("ads hidden launch pid", pid);
-        return pid;
-    }
-
     // 暂时不让 AdsPower 客户端自己抢到前台（不动浏览器网页）
     static readonly Dictionary<nint, (uint pid, bool noactivate)> adsActivationGuards = new();
     static void guardAdsActivation(nint hwnd)
     {
-        if (!adsLaunchedByCommander || adsActivationGuards.ContainsKey(hwnd)) return;
+        if (!HiddenLaunch.Live(adsGuiChild) || adsActivationGuards.ContainsKey(hwnd)) return;
         var saved = setNoActivate(hwnd);                 // R25：AdsPower 正忙（刚启动）时不去改，下一轮再加
         if (saved != null) adsActivationGuards[hwnd] = (saved.Value.pid, saved.Value.had);
     }
@@ -213,7 +190,7 @@ internal static partial class Core
             child = Process.Start(psi) ?? throw new Exception();
         }
         catch { throw new Exception("AdsPower 无界面服务进程启动失败。"); }
-        adsServiceChild = child; adsServiceOwned = true;
+        adsServiceChild = child;
         log("ads service launch pid", child.Id); // 不记命令行：里面有 API Key
         ObserveProcessExit(child, _ => Js.Post(() =>
         {
@@ -231,9 +208,18 @@ internal static partial class Core
         if (quitting) return;
         if (exe == "") { log("ads exe not found"); if (!quiet) toast("没找到 AdsPower 程序，没法自动启动。手动打开一次 AdsPower，下次就能自动启动了。", "warn"); return; }
         bool service = config.adsServiceMode == true;
-        try { if (service) await launchAdsService(exe); else adsHiddenLaunchPid = await launchAdsHidden(exe); }
+        try
+        {
+            if (service) await launchAdsService(exe);
+            else
+            {
+                var next = HiddenLaunch.Start(exe) ?? throw new Exception("AdsPower 隐藏启动失败，请手动打开 AdsPower 后重试。");
+                adsGuiChild?.Dispose();
+                adsGuiChild = next;
+                log("ads hidden launch pid", next.Id);
+            }
+        }
         catch (Exception e) { log("ads hidden launch failed", e.Message); toast(e.Message, "warn"); return; }
-        adsLaunchedByCommander = true;
         log("ads launch mode", service ? "service" : "gui-hidden"); toast(service ? "正在启动 AdsPower 无界面服务…" : "正在启动 AdsPower…");
         if (!service) keepAdsMinimized(90000);                 // 一出来就最小化，启动期间它再弹出来也压回去
         bool askedLogin = false;
@@ -252,7 +238,7 @@ internal static partial class Core
             if (i == 20 && !askedLogin && !quiet && !service)
             {
                 askedLogin = true; adsLoginWait = true; releaseAdsActivationGuards();
-                nint h = await adsClientWindow(true);
+                nint h = HiddenLaunch.Live(adsGuiChild) ? await adsClientWindow(true, new List<uint> { (uint)adsGuiChild.Id }) : 0;
                 if (h != 0) { W.ShowWindowAsync(h, W.SW.RESTORE); W.SetForegroundWindow(h); }
                 toast("AdsPower 还没就绪，可能需要登录：请在 AdsPower 窗口里登录。", "warn");
             }
@@ -302,7 +288,8 @@ internal static partial class Core
     static async Task quitAds(List<string> stoppedIds = null)
     {
         stoppedIds ??= new List<string>();
-        if (!adsLaunchedByCommander) return;
+        var owner = adsServiceChild ?? adsGuiChild;
+        if (!HiddenLaunch.Live(owner)) return;
         if (stoppedIds.Count > 0)
         {
             if (!await waitAdsEnvsClosed(stoppedIds)) { log("ads quit skipped: profile close not confirmed"); return; }
@@ -313,46 +300,41 @@ internal static partial class Core
         var others = engines.ads ? await adsOpenIds() : null;
         if (others == null) { log("ads quit skipped: unknown open profiles"); return; }
         if (others.Count > 0) { log("ads quit skipped: other environments still running", others.Count); return; }
-        if (adsServiceOwned)
-        {
-            var child = adsServiceChild;
-            try { if (child != null && !child.HasExited) await run("taskkill", new[] { "/PID", child.Id.ToString(), "/F" }, 8000); }
-            catch (InvalidOperationException) { }
-            return;
-        }
-        var pids = await adsPids(); if (pids.Count == 0) return;
-        log("ads quit", string.Join(",", pids));
-        await run("taskkill", new[] { "/F" }.Concat(pids.SelectMany(p => new[] { "/PID", p.ToString() })).ToList(), 8000);
+        // 等待环境保存期间，用户可能已经自行重开了客户端。只使用启动时保留的进程句柄。
+        StopAdsClient(owner);
+    }
+
+    static void StopAdsClient(Process owner)
+    {
+        if (owner != (adsServiceChild ?? adsGuiChild) || !HiddenLaunch.Live(owner)) return;
+        try { owner.Kill(); }
+        catch (InvalidOperationException) { }
     }
 }
 
-// 隐藏启动一个图形程序（不弹窗口）：照 launch-hidden.ps1
 internal static class HiddenLaunch
 {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct STARTUPINFO
-    {
-        public int cb; public string lpReserved, lpDesktop, lpTitle;
-        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
-        public short wShowWindow, cbReserved2; public nint lpReserved2, hStdInput, hStdOutput, hStdError;
-    }
-    [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public nint hProcess, hThread; public int dwProcessId, dwThreadId; }
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    static extern bool CreateProcessW(string app, StringBuilder cmd, nint pa, nint ta, bool inherit, uint flags, nint env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
-
-    public static uint Start(string exe, params string[] args)
+    // .NET 8 支持在非 shell 启动时指定隐藏。保留原句柄，不能按同名前缀重新认领进程。
+    internal static Process Start(string exe, params string[] args)
     {
         try
         {
             string full = Path.GetFullPath(exe);
-            if (!File.Exists(full) || !full.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return 0;
-            var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>(), dwFlags = 1 /* STARTF_USESHOWWINDOW */, wShowWindow = 0 /* SW_HIDE */ };
-            var cmd = new StringBuilder(ChromeProc.Quote(full));
-            foreach (var a in args) cmd.Append(' ').Append(ChromeProc.Quote(a));
-            if (!CreateProcessW(full, cmd, 0, 0, false, 0x08000000 /* CREATE_NO_WINDOW */, 0, Path.GetDirectoryName(full), ref si, out var pi)) return 0;
-            W.CloseHandle(pi.hThread); W.CloseHandle(pi.hProcess);
-            return (uint)pi.dwProcessId;
+            if (!File.Exists(full) || !full.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+            var start = new ProcessStartInfo(full) {
+                UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = Path.GetDirectoryName(full)
+            };
+            foreach (string arg in args) start.ArgumentList.Add(arg);
+            return Process.Start(start);
         }
-        catch { return 0; }
+        catch { return null; }
+    }
+
+    internal static bool Live(Process owner)
+    {
+        try { return owner != null && !owner.HasExited; }
+        catch (InvalidOperationException) { return false; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
     }
 }

@@ -66,6 +66,52 @@ test('every manifest content script is in the right bundle', () => {
   assert.ok(!/beyond-patch|sourceURL|\[bt\]/.test(main.replace(src('contentscript/wbx-main-send-guard.js'), '').replace(src('contentscript/bt-contact-key.js'), '')));
 });
 
+test('Signal scope is stable across simultaneous first opens and failed storage writes', async () => {
+  const script = fs.readFileSync(path.join(tmp, 'background/worker.js'), 'utf8');
+  const profile = 'bt:chrome:profile-id';
+  let fail=false, saved, writes = 0, ids = 0;
+  const local = {
+    async get(key) { return key === profile ? { [key]: saved } : {}; },
+    async set(items) {
+      writes++;
+      if (fail) throw Error('disk busy');
+      saved = items[profile];
+    }
+  };
+  function openWorker(host) {
+    const messages = [], event = { addListener() {} };
+    const chrome = {
+      runtime: { id:'extension', getManifest:()=>({content_scripts:[]}), onConnect:event,
+        onMessage:{addListener:fn=>messages.push(fn)} },
+      storage:{local}, tabs:{query:async()=>[],onActivated:event,onRemoved:event,onUpdated:event}
+    };
+    vm.runInNewContext(script, {chrome, URL, __btRuntime:host && {host}, crypto:{randomUUID:()=> 'id-'+(++ids)},
+      BTStorage:{create:()=>({})}, importScripts(){}, handleDrawerRequest(){}, setInterval(){}});
+    return id => new Promise((resolve,reject) => {
+      const req = {channel:'__bt_signal_scope_v49',action:'scope'};
+      const sender = {id:'extension',frameId:0,tab:{id},url:'http://127.0.0.1:7790/'};
+      if (!messages.some(fn=>fn(req,sender,resolve))) reject(Error('missing Signal scope handler'));
+    });
+  }
+  const scope = openWorker();
+  const first = await Promise.all([scope(1),scope(2)]);
+  assert.ok(first.every(r=>r.ok && r.workspace.profileId===saved), 'new tabs must share a durable identity');
+  saved = undefined;
+  fail=true;
+  const retry = openWorker();
+  const failed = await Promise.all([retry(1),retry(2)]);
+  assert.ok(failed.every(r=>!r.ok), 'a failed write must not publish a second profile');
+  fail=false;
+  const ready = await Promise.all([retry(1),retry(2),retry(3)]);
+  assert.equal(writes,3);
+  assert.ok(ready.every(r=>r.ok && r.workspace.scope==='bt49:'+saved+':'));
+  assert.equal((await openWorker()(4)).workspace.profileId, saved);
+  const host = async op => { assert.equal(op,'workspaceProfile'); return 'shared-profile'; };
+  const injected = await Promise.all([openWorker(host)(5),openWorker(host)(6)]);
+  assert.ok(injected.every(r=>r.ok && r.workspace.scope==='bt49:shared-profile:'));
+  assert.equal(writes,3);
+});
+
 test('background modules run with the proxied fetch', () => {
   for (const f of ['background/worker.js', 'background/drawer-service.js', 'background/bt-store.js', 'background/bt-remote-host.js'])
     assert.ok(iso.includes('//# sourceURL=beyond-patch/' + f), f);
@@ -121,17 +167,70 @@ test('no extension is loaded once a profile is migrated', () => {
   assert.match(cs, /if \(!patchMigrated\(key\) && !greenFor\(key\)\) args\.AddRange\(/);
 });
 
-test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1:<port>)', () => {
-  // 原来 http://127.0.0.1/* 不匹配 http://127.0.0.1:7790/…：Signal 页面上的补丁脚本从来没运行，
-  // 从工作台打开 Signal 一直停在“连不上指挥舱。请从工作台的 Signal 入口重新打开这一页。”
+function loadCompatRuntime(overrides = {}) {
   const noop = () => {};
-  function Document() {} Document.prototype.createElement = noop;
+  function Document() {}
+  Document.prototype.createElement = function () {
+    return {ownerDocument:this, isConnected:true, getRootNode:() => this};
+  };
   const win = { location: { href: 'http://127.0.0.1:7790/?workspace=1', origin: 'http://127.0.0.1:7790' }, Document,
     document: { readyState: 'complete', hidden: false, documentElement: {}, addEventListener: noop },
     MutationObserver: class { observe() {} }, addEventListener: noop, setInterval: noop, setTimeout, clearTimeout, crypto: require('node:crypto').webcrypto, console };
   win.top = win; win.window = win;
+  Object.setPrototypeOf(win.document, Document.prototype);
   const ctx = vm.createContext(win);
-  vm.runInContext(fs.readFileSync(path.join(patch, 'inject/bt-runtime.js'), 'utf8'), ctx);
+  Object.assign(ctx, {Request, Response, Headers, URL, DOMException, atob}, overrides);
+  vm.runInContext(fs.readFileSync(path.join(tmp, 'inject/bt-runtime.js'), 'utf8'), ctx);
+  return ctx;
+}
+
+test('detached styles stop polling after collection and owned styles remount once', () => {
+  let sync, reads = 0;
+  const refs = [];
+  const ctx = loadCompatRuntime({
+    WeakRef:class {
+      constructor(node) { this.node = node; refs.push(this); }
+      deref() { reads++; return this.node; }
+    },
+    CSSStyleSheet:class { replaceSync(text) { this.text = text; } },
+    setInterval(fn, delay) { if (delay === 1000 && fn.name === 'syncStyles') sync = fn; }
+  });
+  const doc = ctx.document;
+  doc.adoptedStyleSheets = [];
+  // 模拟回收结果，避免依赖特定引擎触发 GC 的时机。
+  for (let i = 0; i < 50; i++) doc.createElement('style');
+  sync();
+  assert.equal(doc.adoptedStyleSheets.length, 50);
+  for (const ref of refs.slice(1)) ref.node = undefined;
+  refs[0].node.isConnected = false;
+  sync();
+  assert.equal(doc.adoptedStyleSheets.length, 0);
+  refs[0].node.isConnected = true;
+  reads = 0;
+  sync(); sync();
+  assert.equal(reads, 2, 'collected styles are removed from later scans');
+  assert.equal(doc.adoptedStyleSheets.length, 1);
+});
+
+test('compat fetch releases abort listeners after success, host failure and cancellation', async () => {
+  const {getEventListeners} = require('node:events');
+  const ctx = loadCompatRuntime();
+  const controller = new AbortController();
+  const {signal} = controller;
+  for (const outcome of ['success', 'failure', 'success', 'abort']) {
+    const result = ctx.__btRuntime.bgFetch('https://fixture.invalid/request', {signal});
+    const request = (await ctx.__btPump()).find(m => m.op === 'fetch');
+    if (outcome === 'abort') controller.abort();
+    ctx.__btReply(request.id, outcome !== 'failure', outcome === 'failure' ? 'offline' : {status:200, body:'b2s='});
+    if (outcome === 'success') assert.equal(await (await result).text(), 'ok');
+    else await assert.rejects(result, outcome === 'failure' ? /offline/ : {name:'AbortError'});
+    assert.equal(getEventListeners(signal, 'abort').length, 0, outcome);
+  }
+});
+
+test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1:<port>)', () => {
+  // Signal 面板的端口由本机分配，匹配时只对显式指定的端口作约束。
+  const ctx = loadCompatRuntime();
   const { matches } = ctx.__btRuntime;
   const signal = manifest.content_scripts.find(g => g.js.includes('contentscript/bt-signal-integration.js')).matches;
   for (const url of ['http://127.0.0.1:7790/?workspace=1', 'http://127.0.0.1:7790/?workspace=1&settings=1', 'http://127.0.0.1:43127/?panel=x'])

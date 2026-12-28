@@ -44,6 +44,7 @@ internal sealed partial class BridgeLan : IDisposable
 
     readonly string root, work, account, file, cookieName;
     readonly int port;
+    readonly IPAddress listenAddress;
     readonly Func<LanRequest, CancellationToken, Task<HttpResponseMessage>> handler;
     readonly Func<IReadOnlyList<LanNet>> interfaces;
     readonly Func<Task<(X509Certificate2 Cert, string Fingerprint)>> tlsProvider;
@@ -83,7 +84,7 @@ internal sealed partial class BridgeLan : IDisposable
         Func<LanRequest, CancellationToken, Task<HttpResponseMessage>> handler,
         Func<IReadOnlyList<LanNet>> interfaces = null,
         Func<Task<(X509Certificate2 Cert, string Fingerprint)>> tlsProvider = null,
-        Func<long> now = null)
+        Func<long> now = null, bool loopbackOnly = false)
     {
         string acctStr = account.ToString(CultureInfo.InvariantCulture);
         if (!AccountRegex.IsMatch(acctStr) || port < 1024 || port > 65535)
@@ -92,6 +93,8 @@ internal sealed partial class BridgeLan : IDisposable
         this.work = work;
         this.account = acctStr;
         this.port = port;
+        // Interface discovery controls peer checks, not the socket binding. Keep the chosen scope across restarts.
+        listenAddress = loopbackOnly ? IPAddress.Loopback : IPAddress.Any;
         this.handler = handler;
         this.interfaces = interfaces ?? LanInterfaces;
         this.tlsProvider = tlsProvider;
@@ -505,7 +508,7 @@ internal sealed partial class BridgeLan : IDisposable
             lock (sync)
             {
                 if (generation != version || disposed != 0 || listener != null || !JsCompat.Truthy(config["enabled"])) return;
-                tcp = new TcpListener(IPAddress.Any, port);
+                tcp = new TcpListener(listenAddress, port);
                 tcp.Start(64);
                 cts = new CancellationTokenSource();
                 var stop = cts.Token;

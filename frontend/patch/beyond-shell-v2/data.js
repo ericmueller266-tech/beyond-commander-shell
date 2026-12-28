@@ -110,15 +110,18 @@
 
   $('#doExport').onclick = async () => {
     try {
-      const keys = $('#exKeys').checked && $('#exSettings').checked;
+      // 快照读取会让出事件循环。范围和密码必须来自同一次确认。
+      const crm = $('#exCrm').checked, settings = $('#exSettings').checked;
+      const keys = $('#exKeys').checked && settings;
       const lock = keys || $('#exLock').checked;
+      const password = lock ? $('#exPw').value : '';
       if (lock) {
-        if ($('#exPw').value.length < 6) throw new Error('请设置至少 6 位的密码');
-        if ($('#exPw').value !== $('#exPw2').value) throw new Error('两次输入的密码不一致');
+        if (password.length < 6) throw new Error('请设置至少 6 位的密码');
+        if (password !== $('#exPw2').value) throw new Error('两次输入的密码不一致');
       }
-      snap = await call('snapshot');
-      const pack = P.build(snap.storage, { crm: $('#exCrm').checked, settings: $('#exSettings').checked, keys }, { from: navigator.platform });
-      const body = lock ? await P.encrypt(pack, $('#exPw').value) : pack;
+      const snapshot = await call('snapshot');
+      const pack = P.build(snapshot.storage, { crm, settings, keys }, { from: navigator.platform });
+      const body = lock ? await P.encrypt(pack, password) : pack;
       const blob = new Blob([JSON.stringify(body, null, lock ? 0 : 2)], { type: 'application/json' });
       const a = el('a'); a.href = URL.createObjectURL(blob); a.download = '出海指挥舱资料-' + stamp() + '.btpack'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);

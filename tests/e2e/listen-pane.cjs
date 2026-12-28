@@ -118,6 +118,20 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   if (process.env.SHOT) console.log(await page.evaluate(()=>{const b=document.querySelector('.bt-listen-main');const c=getComputedStyle(b);return [b.disabled,c.backgroundColor,c.opacity,c.color].join(' ');}));
   await page.getByRole('button', { name: '复制中文' }).click();
   check(await page.evaluate(() => navigator.clipboard.readText()) === '明天上午十点见', 'copy Chinese');
+  // 降级路径在扩展自己的执行环境里模拟拒绝，不把失败样本交给系统剪贴板。
+  const {frameTree}=await s.send('Page.getFrameTree');
+  const {executionContextId}=await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+  const denial=await s.send('Runtime.evaluate',{contextId:executionContextId,expression:`(()=>{
+    navigator.clipboard.writeText=async()=>{throw Error('denied')};
+    document.execCommand=op=>{if(op==='copy')document.body.dataset.copyDenied='yes';return false};
+  })()`});
+  if(denial.exceptionDetails)throw Error('clipboard denial setup failed');
+  const fields=page.locator('#ct-ui textarea');
+  const countBefore=await fields.count();
+  await page.getByRole('button', { name: '复制原文' }).click();
+  await page.locator('body[data-copy-denied=yes]').waitFor({timeout:2000});
+  check((await page.locator('#ct-toast').textContent()).includes('复制失败'), 'denied recording copy reports failure');
+  check(await fields.count()===countBefore,'copy fallback releases temporary field');
   // 同一次结果不会重复加
   await page.waitForTimeout(2000);
   check(await page.locator('.bt-listen-card').count() === 1, 'one result card for one recording');

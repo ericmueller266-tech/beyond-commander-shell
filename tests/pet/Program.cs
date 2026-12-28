@@ -25,11 +25,22 @@ internal static class Program
             owner.Controls.Add(page);owner.Show();
             using var dock=new Form { FormBorderStyle=FormBorderStyle.None, ShowInTaskbar=false, Bounds=owner.RectangleToScreen(owner.ClientRectangle) };
             nint active=page.Handle;
-            using var pet=new CommanderPet(owner,path,()=>1,()=>{},()=>active,(items,at)=>Task.FromResult<object>(null));
+            int unread=1;
+            using var pet=new CommanderPet(owner,path,()=>unread,()=>{},()=>active,(items,at)=>Task.FromResult<object>(null));
             pet.Configure("栗子",70,false,"",false);
             Application.DoEvents();
             Check(pet.Visible && pet.Owner==owner && !pet.ShowInTaskbar,"owned companion over embedded child");
             Check(pet.LastFramePresented,"Windows accepted the transparent animation surface");
+            // 没有未读角标时，气泡文字也要独立启用平滑绘制。
+            unread=0;
+            Invoke(pet,"Say","notice","收到 2 条新消息",1.5);
+            using(var bubble=new Bitmap(460,460))
+            using(var draw=Graphics.FromImage(bubble)){
+                draw.TextRenderingHint=System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
+                Invoke(pet,"DrawPet",draw);
+                Check(draw.TextRenderingHint==System.Drawing.Text.TextRenderingHint.AntiAliasGridFit,"speech is smoothed without unread badge");
+            }
+            unread=1;
             var petHandle=pet.Handle;
             dock.Show(owner);active=dock.Handle;
             W.SetWindowPos(dock.Handle,0,0,0,0,0,W.SWP.NOMOVE|W.SWP.NOSIZE|W.SWP.NOACTIVATE);

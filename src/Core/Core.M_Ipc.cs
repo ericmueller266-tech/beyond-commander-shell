@@ -66,6 +66,44 @@ internal static partial class Core
         using var _ = Process.Start(psi);
     }
 
+    static string SaveGreenMode(JsonObject o, Action persist)
+    {
+        // 新页面按内存里的模式决定是否安装发送保护。失败的设置也不能随下次保存生效。
+        var extra = config.extra;
+        bool hadGlobal = extra.TryGetPropertyValue("greenMode", out var global);
+        bool hadOverrides = extra.TryGetPropertyValue("greenOverrides", out var overrides);
+        try
+        {
+            string msg = null;
+            if (J.Has(o, "global"))
+            {
+                bool on = J.IsTrue(J.Get(o, "global"));
+                config.extra["greenMode"] = on;
+                // 总开关管所有窗口：以前右键单独设置过的（包括设成“关”的）一并清掉，全部跟总开关；之后还想例外，再右键单独设
+                config.extra["greenOverrides"] = new JsonObject();
+                msg = on ? "已开启绿色模式，网页不再提供翻译和发送保护。" : "已关闭绿色模式，请等待网页发送保护就绪。";
+            }
+            if (J.IsStr(J.Get(o, "key")))
+            {
+                string key = J.Str(J.Get(o, "key"));
+                if (!isWsKey(key)) throw new Exception("设置无效。");
+                var ov = J.Get(config.extra, "greenOverrides")?.DeepClone() as JsonObject ?? new JsonObject();
+                var v = J.Get(o, "value");
+                if (J.IsTrue(v) || J.IsFalse(v)) ov[key] = J.IsTrue(v); else ov.Remove(key);
+                config.extra["greenOverrides"] = ov;
+                msg = greenFor(key) ? "这个窗口已开启绿色模式，网页发送保护已关闭。" : "这个窗口已恢复补丁，请等待发送保护就绪。";
+            }
+            persist();
+            return msg;
+        }
+        catch
+        {
+            if (hadGlobal) extra["greenMode"] = global; else extra.Remove("greenMode");
+            if (hadOverrides) extra["greenOverrides"] = overrides; else extra.Remove("greenOverrides");
+            throw;
+        }
+    }
+
     static void registerIpc1()
     {
         h("state", a => { if (a.IsTrue(0)) { push(); return null; } return snapshot(); });
@@ -239,26 +277,8 @@ internal static partial class Core
         h("setGreenMode", a =>
         {
             var o = a[0] as JsonObject ?? new JsonObject();
-            string msg = null;
-            if (J.Has(o, "global"))
-            {
-                bool on = J.IsTrue(J.Get(o, "global"));
-                config.extra["greenMode"] = on;
-                // 总开关管所有窗口：以前右键单独设置过的（包括设成“关”的）一并清掉，全部跟总开关；之后还想例外，再右键单独设
-                config.extra["greenOverrides"] = new JsonObject();
-                msg = on ? "已开启绿色模式，网页不再提供翻译和发送保护。" : "已关闭绿色模式，请等待网页发送保护就绪。";
-            }
-            if (J.IsStr(J.Get(o, "key")))
-            {
-                string key = J.Str(J.Get(o, "key"));
-                if (!isWsKey(key)) throw new Exception("设置无效。");
-                var ov = J.Get(config.extra, "greenOverrides")?.DeepClone() as JsonObject ?? new JsonObject();
-                var v = J.Get(o, "value");
-                if (J.IsTrue(v) || J.IsFalse(v)) ov[key] = J.IsTrue(v); else ov.Remove(key);
-                config.extra["greenOverrides"] = ov;
-                msg = greenFor(key) ? "这个窗口已开启绿色模式，网页发送保护已关闭。" : "这个窗口已恢复补丁，请等待发送保护就绪。";
-            }
-            saveConfig(); push();
+            string msg = SaveGreenMode(o, saveConfig);
+            push();
             Js.Fire(Js.Catch(applyGreen(msg,J.Has(o,"global") ? null : J.S(o,"key")), e => log("green mode", e.Message)));
             return true;
         });

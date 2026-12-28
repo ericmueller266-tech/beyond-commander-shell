@@ -58,6 +58,22 @@ internal sealed class MediaTests : IBridgeMedia
             Console.WriteLine("PASS media: "+name);
         }
         Check(await FailedGifAttempts() == 1 && !BridgeMediaFormat.Converting, "same GIF encoder is not launched twice after failure");
+        foreach (var clip in new JsonObject[] { null, new() { ["start"] = 1, ["end"] = 3 } })
+        {
+            var attempts = new List<string[]>();
+            var result = await BridgeMediaFormat.FormatMediaAsync(new JsonObject { ["base64"] = "AA==", ["contentType"] = "video/webm" },
+                "video", _ => Task.FromResult(Environment.ProcessPath), clip, default,
+                (_, args, dir, _) =>
+                {
+                    attempts.Add(args.ToArray());
+                    if (args.Contains("libx264")) throw new BridgeMediaFormatException("media-conversion", "encoder not bundled");
+                    return File.WriteAllTextAsync(Path.Combine(dir, args.Last()), "fixture");
+                });
+            Check(attempts.Count == 2 && attempts[0].Contains("libx264") && !attempts[0].Contains("-fpsmax")
+                && attempts[1].Contains("h264_mf") && attempts[1][Array.IndexOf(attempts[1], "-fpsmax") + 1] == "60"
+                && attempts[1].Contains("-ss") == (clip != null) && result["contentType"].ToString() == "video/mp4",
+                "bounded frame rate for WebM fallback, clip=" + (clip != null));
+        }
         var source = new MediaTests();
         var clock = new Clock();
         var media = new BridgeMedia(source,clock);

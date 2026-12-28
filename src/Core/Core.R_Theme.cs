@@ -58,36 +58,58 @@ internal static partial class Core
         };
     }
 
-    static readonly Queue<string> completedDownloads=new();
-    static bool promptingDownload;
+    static Cdp downloadMenu;
+    static JsTimer downloadRefresh;
+    static bool CanShowDownloads(Cdp conn) => conn != null && !conn.Closed && !quitting && !overlay &&
+        appLock?.Locked != true && !away() && navConn(activeTab()) == conn;
 
-    static async Task OfferDownloadLocation(string path)
+    // 目录和最终路径只留在宿主。菜单只能选中这条连接实际完成的文件。
+    static JsonNode DownloadRows(Cdp conn) => J.Node(conn.recentDownloads.Select(item => new {
+        id=item.Id, name=item.Path==null ? item.Name : Path.GetFileName(item.Path),
+        state=item.State, received=item.Received, total=item.Total
+    }).ToArray());
+
+    static void PostDownloads(Cdp conn, bool update)
     {
-        completedDownloads.Enqueue(path);
-        if(promptingDownload)return;
-        promptingDownload=true;
-        try{
-            // Keep completed downloads in order across nested dialogs and app locks.
-            while(!quitting && completedDownloads.Count!=0){
-                if(mainWin==null || mainWin.IsDestroyed)break;
-                if(mainWin.IsMinimized || !mainWin.Visible || !mainWin.IsHandleCreated ||
-                   appLock?.Locked==true || modalOverlay || showingAction){
-                    await Task.Delay(500);
-                    continue;
-                }
-                var file=completedDownloads.Dequeue();
-                try{
-                    showingAction=true;
-                    var choice=BrandDialog.Show(mainWin,Path.GetFileName(file)+"\n\n要打开文件所在的位置吗？",
-                        "下载完成",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2,
-                        new[]{"打开文件位置","暂不打开"});
-                    if(choice==DialogResult.Yes && !quitting && appLock?.Locked!=true)
-                        System.Diagnostics.Process.Start(DownloadLocation(file))?.Dispose();
-                }catch{
-                    if(!quitting)toast("无法定位下载的文件，请检查下载目录。","warn");
-                }finally{showingAction=false;}
-            }
-        }finally{promptingDownload=false;}
+        menuWin.Post(J.Node(new { k="menu", request=menuRequest,
+            v=new { downloads=DownloadRows(conn), theme=themeValue(), update, available=conn.downloadFolder!=null } }).AsObject());
+    }
+
+    static void DownloadChanged(Cdp conn)
+    {
+        // 只更新正在看的菜单，避免每个数据块触发一次网页或顶栏重绘。
+        if(downloadMenu!=conn || downloadRefresh!=null || menuWin?.Loading!=false)return;
+        downloadRefresh=setTimeout(()=>{
+            downloadRefresh=null;
+            if(downloadMenu!=conn)return;
+            if(!CanShowDownloads(conn)) { finishMenu(null); return; }
+            PostDownloads(conn,true);
+        },150);
+    }
+
+    static async Task<bool> ShowDownloads(Tab tab,JsonNode arg)
+    {
+        var conn=navConn(tab);
+        if(!CanShowDownloads(conn))return false;
+        if(downloadMenu==conn){finishMenu(null);return true;}
+        var p=new W.POINT();
+        W.ClientToScreen(mainWin.Handle,ref p);
+        double scale=mainWin.ScaleFactor*mainWin.ZoomFactor;
+        var choice=await showMenuAt(null,R(p.x+J.N0(arg,"x")*scale),R(p.y+J.N0(arg,"y")*scale),themeValue(),conn);
+        if(!CanShowDownloads(conn) || activeTab()!=tab)return false;
+        if(choice is JsonObject){toast("下载列表暂时无法显示，请稍后再试。","warn");return false;}
+        if(choice is not string id || string.IsNullOrEmpty(id))return true;
+        var item=conn.recentDownloads.FirstOrDefault(v=>v.Id==id && v.State=="completed");
+        if(item?.Path==null)return false;
+        try {
+            var target=await Task.Run(()=>DownloadLocation(item.Path));
+            if(!CanShowDownloads(conn) || activeTab()!=tab)return false;
+            await Task.Run(()=>System.Diagnostics.Process.Start(target)?.Dispose());
+            return true;
+        } catch {
+            if(CanShowDownloads(conn))toast("找不到下载的文件，可能已移动或删除。","warn");
+            return false;
+        }
     }
 
     static async Task DownloadEvent(Cdp cdp,string method,JsonNode data)
@@ -95,19 +117,35 @@ internal static partial class Core
         string id=J.S(data,"guid");
         if(!Guid.TryParseExact(id,"D",out _))return;
         if(method=="Browser.downloadWillBegin"){
-            if(cdp.downloadFolder!=null)cdp.downloads[id]=(cdp.downloadFolder,J.S(data,"suggestedFilename"));
+            if(cdp.downloadFolder==null || cdp.recentDownloads.Any(v=>v.Id==id))return;
+            var row=new Cdp.Download(id,cdp.downloadFolder,J.S(data,"suggestedFilename"));
+            cdp.downloads.Add(id,row);
+            cdp.recentDownloads.Insert(0,row);
+            DownloadChanged(cdp);
             return;
         }
+        if(method!="Browser.downloadProgress" || !cdp.downloads.TryGetValue(id,out var item))return;
         string state=J.S(data,"state");
-        if(state=="inProgress"||!cdp.downloads.Remove(id,out var pendingFile)||state!="completed")return;
+        item.Received=Math.Max(0,J.N0(data,"receivedBytes"));
+        item.Total=Math.Max(0,J.N0(data,"totalBytes"));
+        if(state=="inProgress"){ DownloadChanged(cdp);return; }
+        cdp.downloads.Remove(id);
         try{
+            if(state!="completed"){item.State="canceled";return;}
+            item.State="saving";
             var reported=J.S(data,"filePath");
-            if(!string.IsNullOrEmpty(reported)&&!string.Equals(Path.GetFullPath(reported),Path.Combine(pendingFile.Folder,id),StringComparison.OrdinalIgnoreCase))
+            if(!string.IsNullOrEmpty(reported)&&!string.Equals(Path.GetFullPath(reported),Path.Combine(item.Folder,id),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
-            var path=await Task.Run(()=>FinishDownload(pendingFile.Folder,id,pendingFile.Name));
-            Js.Post(()=>Js.Fire(OfferDownloadLocation(path)));
+            item.Path=await Task.Run(()=>FinishDownload(item.Folder,id,item.Name));
+            item.State="completed";
         }catch{
+            item.State="failed";
             if(!quitting)toast("下载已结束，未能恢复文件名。请在下载目录中查找 "+id,"warn");
+        }finally{
+            int finished=0;
+            cdp.recentDownloads.RemoveAll(v=>v.State is not ("inProgress" or "saving") && ++finished>30);
+            cdp.newDownload=true;
+            DownloadChanged(cdp);
         }
     }
 

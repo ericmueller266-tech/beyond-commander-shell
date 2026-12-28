@@ -434,7 +434,10 @@
   function dialogueEcho(output, source) {
     // Background turns may be translated too. Preserve dialogue pasted as the source.
     const turns = value => (String(value || "").match(/^[ \t]*(?:[-*•][ \t]*)?(?:\*\*)?(?:【(?:我|对方|對方|他们|他們)】|\[(?:me|them|我|对方)\]|(?:me|them|我|对方|對方|他们|他們|她们|她們|本人|用户|用戶)[ \t]*[:：])/gim) || []).length;
-    return turns(output) >= 2 && turns(source) === 0;
+    // A copied context heading can introduce even a single private turn. Reject the whole candidate so
+    // callers can retry without context. A sentence starting with the same words is ordinary message text.
+    const header = /<\/?context>|(?:earlier|previous) messages[ \t]*\((?:for understanding only|context only)\b|^[ \t]*(?:#{1,6}[ \t]*)?(?:earlier|previous) messages[ \t]*(?:[:：][ \t]*)?\r?\n/im;
+    return (header.test(output) && !header.test(source)) || (turns(output) >= 2 && turns(source) === 0);
   }
   function promptEcho(output, source) {
     if (dialogueEcho(output, source)) return true;
@@ -773,7 +776,6 @@
     if (!text) return "";
     const src = String(source || "").trim();
     if (echoedInstruction(text, src)) return "";
-    text = text.replace(/^(?:PREVIOUS MESSAGES|Earlier messages)[\s\S]*?\n\n/i, "");
     if (!SOURCE_LABEL.test(src)) text = text.replace(LABEL, "");
     text = text
       .replace(/^\s*<\/?(?:source|translation|target|output)>\s*/gi, "")

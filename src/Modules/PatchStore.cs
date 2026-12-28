@@ -153,6 +153,21 @@ internal sealed class PatchStore
             if (k != null && data.TryGetPropertyValue(k, out var v) && !o.ContainsKey(k)) o[k] = v?.DeepClone();
         return o;
     }
+    // 仅在界面线程调用。并发打开的各个网页必须在第一次异步写盘前就能读到同一个标识。
+    internal const string ProfileKey = "bt:chrome:profile-id";
+    internal string GetOrCreateProfile()
+    {
+        if (data[ProfileKey] is JsonNode existing)
+        {
+            if (existing is not JsonValue value || !value.TryGetValue<string>(out var id))
+                throw new InvalidDataException("分身标识无效，已保留原设置。");
+            if (!string.IsNullOrEmpty(id)) return id;
+        }
+        string created = Guid.NewGuid().ToString("D");
+        Set(new JsonObject { [ProfileKey] = created });
+        return created;
+    }
+
     public List<string> Keys() => data.Select(p => p.Key).ToList();
     public long Bytes(IEnumerable<string> keys) =>
         (keys == null ? data.Select(p => p.Key) : keys).Sum(k => data.TryGetPropertyValue(k, out var v) ? (long)k.Length + (v?.ToJsonString().Length ?? 4) : 0);

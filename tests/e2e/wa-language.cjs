@@ -81,6 +81,23 @@ async function checkReload(browser){
  await sel.waitFor({state:'attached'});
  await check('111@c.us','Alice','第五次','ru');
  console.log('PASS WhatsApp target language survives consecutive requests, rename, same name, switch, reload');
+ const mode=page.getByLabel('回车发送方式');
+ const shortcut=page.getByLabel('设置翻译快捷键');
+ const help=mode.locator('..').locator('.ct-help');
+ await page.locator('[data-bt-action=translate]').click();
+ await mode.selectOption('strict');
+ async function checkMode(id,value,description){
+   await page.evaluate(id=>{window.wid=id;history.replaceState({},'','/?test='+id);},id);
+   await editor.focus();
+   await page.waitForFunction(value=>document.querySelector('select[aria-label="回车发送方式"]').value===value,value);
+   assert.match(await help.textContent(),description);
+   assert.equal(await shortcut.isVisible(),value==='shortcut');
+ }
+ await checkMode('222@c.us','shortcut',/快捷键/);
+ await checkMode('111@c.us','strict',/确认/);
+ await mode.selectOption('shortcut');
+ await page.locator('[data-bt-action=translate]').click();
+ console.log('PASS chat changes refresh send mode help and shortcut editor');
  // A real host key-change event must invalidate the previous request and its cooldown.
  const configKey='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
  function credentials(key){

@@ -747,7 +747,16 @@ async function checkSubmission(page,site) {
   await photo.click();
   await page.evaluate(()=>document.querySelector('#draft').requestSubmit(document.querySelector('#photo')));
   assert.deepEqual(await take(),[],site+' external form with stale hidden caption');
-  await page.evaluate(()=>document.querySelector('[name=caption]').value='');
+  await page.evaluate(()=>{
+    document.querySelector('[name=caption]').value='';
+    const canvas=document.querySelector('#portal canvas');
+    canvas.dataset.attachmentId='first';
+    document.addEventListener('bt-final-click',()=>{canvas.dataset.attachmentId='second';},{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(()=>document.querySelector('#portal canvas').dataset.attachmentId==='second');
+  assert.deepEqual(await take(),[],site+' no permission for a replaced captionless attachment');
+  assert.deepEqual(reads.splice(0),[['media','']]);
   await photo.click();
   await page.waitForFunction(()=>deliveries.length===2);
   assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');
@@ -1199,6 +1208,121 @@ async function checkBackgroundRefresh(page, session, ui) {
 
 // Exercise the overlay at normal widths and the guarded native editor
 // on the same hosts in the compact fixtures below.
+async function checkSiblingReply(page,ui,site,event){
+  // Inserting the first paragraph can move the empty fixture by a full
+  // line. Require the overlay to follow it before sampling mouse coordinates.
+  await ui.until(({field})=>field.clickable && field.visible && field.nativeRect &&
+    Math.abs(field.y-field.nativeRect.y-field.nativeRect.height/2)<1);
+  await ui.fill('field','Hello there 😊');
+  await ui.click('send');
+  await ui.until(s=>!s.field.busy && !s.field.value);
+  assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊']],site+' first click sends once');
+  // The site places its reply beside the form, not inside the editor row.
+  await ui.fill('field','OK');
+  await page.locator('#main footer').evaluate(n=>n.insertAdjacentHTML('afterbegin',
+    '<div data-reply-to="first">中文引用</div>'));
+  await ui.until(s=>s.field.focused && s.shield.visible && s.field.value==='OK');
+  let switched=false;
+  hooks.verifyDraft=async ({stage})=>{
+    if(stage==='send'){
+      await page.locator('[data-reply-to]').evaluate(n=>{
+        n.dataset.replyTo='second';
+        n.dataset.replyTo='first';
+      });
+      switched=true;
+    }
+    return 'ok';
+  };
+  try{
+    await page.keyboard.press('Enter');
+    await ui.until(s=>switched && !s.field.busy && s.field.value==='OK');
+    assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊']],site+' transient sibling reply cancels approval');
+  }finally{delete hooks.verifyDraft;}
+  await ui.click('field');
+  await page.keyboard.press('Enter');
+  await ui.until(s=>!s.field.busy && s.field.value==='');
+  assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']],site+' stable sibling reply sends only the confirmed text');
+  await page.locator('[data-reply-to]').evaluate(n=>n.remove());
+  console.log('PASS nested composer with a sibling reply',site);
+}
+
+async function checkEnterLanguages(page,session,panel,site){
+  const url='https://'+site,key='gm:translate:chat-tr-all-v3:'+new URL(url).origin;
+  const before=store[key],fetch=hooks.fetch,source='你吃饭了吗？明天见';
+  try{
+    for(const [lang,result] of [['ja','ご飯食べた？明日会いましょう。'],['yue','你食咗飯未呀？聽日見'],['zh-CN',source]]){
+      store[key]={...before,lang,sendMode:lang==='zh-CN'?'direct':'quick'};
+      hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+        body:Buffer.from(JSON.stringify([{translations:[{text:result,to:lang}]}])).toString('base64')});
+      await page.goto(url);
+      await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+      const editor=page.locator('#entry');
+      await editor.evaluate(mountEditor,editorKind(site));
+      const ui=await panel(page,session);
+      await ui.fill('field',source);
+      await page.keyboard.press('Enter');
+      if(lang!=='zh-CN'){
+        await ui.until(s=>s.field.value===result&&!s.field.busy);
+        assert.deepEqual(await page.evaluate(()=>sent),[],site+' '+lang+' awaits confirmation');
+        await page.keyboard.press('Enter');
+      }
+      await ui.until(s=>!s.field.busy&&!s.field.value);
+      assert.deepEqual(await page.evaluate(()=>sent),[['keydown',result]],site+' '+lang+' confirmed Han body on Enter-only path');
+      // A second event on the same editor cannot reuse the last body's approval.
+      await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter',keyCode:13});
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      assert.deepEqual(await page.evaluate(()=>sent),[['keydown',result]],site+' '+lang+' rejects replay');
+    }
+  }finally{store[key]=before;hooks.fetch=fetch;}
+  console.log('PASS Enter-only Japanese, Cantonese and Chinese without replay',site);
+}
+
+// Verify the path taken, not wall time on a shared CI machine. The fixture's
+// model can disappear or change independently of the visible native editor.
+async function checkPlainCommit(page,session,panel,site){
+  const kind=editorKind(site);
+  if(!['textarea','input','draft','react'].includes(kind))return;
+  for(const mode of ['normal',...(site.startsWith('www.textnow.')?['late','missing','legacy','uncontrolled']:[])]){
+    await page.reload();
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    const editor=page.locator('#entry');
+    await editor.evaluate(mountEditor,kind);
+    const ui=await panel(page,session);
+    await ui.fill('field','测试内容');
+    await page.keyboard.press('Enter');
+    await ui.until(s=>s.field.value==='Hello'&&!s.field.busy);
+    assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'']);
+    const removeBinding=()=>editor.evaluate(el=>{delete el.__reactProps$chat;});
+    if(mode==='uncontrolled')await removeBinding();
+    const reads=[];
+    hooks.inspectDraft=async d=>{
+      reads.push(['inspect',!!d.text,!!d.commitProof]);
+      return d.commitProof && mode!=='legacy'?'committed':'match';
+    };
+    hooks.verifyDraft=async d=>{
+      reads.push([d.stage,!!d.text,!!d.commitProof]);
+      if(d.stage==='send'){
+        if(mode==='late')await page.evaluate(()=>{window.draft='旧稿';});
+        if(mode==='missing')await removeBinding();
+      }
+      return 'ok';
+    };
+    try{
+      if(kind==='input')await ui.click('send');else await page.keyboard.press('Enter');
+      const blocked=['late','missing'].includes(mode);
+      await ui.until(s=>reads.some(r=>r[0]==='send')&&!s.field.busy);
+      const quick=!['legacy','uncontrolled'].includes(mode);
+      assert.deepEqual(reads.filter(r=>r[0]!=='inspect'),[['write',true,false],['send',true,quick]],site+' '+mode);
+      assert.equal(reads.filter(r=>r[0]==='inspect'&&!r[1]).length,1,'one exact empty read before a fresh write');
+      if(quick)assert(reads.some(r=>r[0]==='inspect'&&r[1]&&r[2]),'committed model evidence before early completion');
+      const event=site.endsWith('?enter')?'keydown':'click';
+      assert.deepEqual(await page.evaluate(()=>sent),blocked?[]:[[event,'Hello']],site+' '+mode);
+      assert.equal((await ui.snapshot()).field.value,blocked?'Hello':'');
+    }finally{delete hooks.inspectDraft;delete hooks.verifyDraft;}
+    console.log('PASS controlled editor commit and final recheck',site,mode);
+  }
+}
+
 async function safeRoutes(browser){
   const panel=require('../fixtures/safe-panel.cjs');
   const page=await browser.newPage();
@@ -1279,6 +1403,13 @@ async function safeRoutes(browser){
       }
       assert.deepEqual(errors,[]);
       console.log('PASS safe input, IME, replacement, manual edits, emoji, click and Enter',site);
+      await page.goto(url);
+      await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+      await page.locator('#entry').evaluate(mountEditor,editorKind(site));
+      await checkSiblingReply(page,await panel(page,session,true),site,event);
+      await checkPlainCommit(page,session,panel,site);
+      if(event==='keydown')await checkEnterLanguages(page,session,panel,site);
+      assert.deepEqual(errors,[]);
     }
   }finally{hooks.fetch=old;await page.close();}
 }
@@ -1400,6 +1531,74 @@ async function checkDrawerReconnect(browser) {
     console.log('PASS media reconnect keeps selection or requires explicit choice');
   } finally { await page.close(); }
 }
+async function checkWhatsAppAttachmentMenu(browser) {
+  const page=await browser.newPage();
+  try {
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:
+      '<main id="main"><header><span title="+12025550112"></span></header><footer><div contenteditable="true">Draft</div></footer></main><section id="ui"></section>'}));
+    await page.goto('https://web.whatsapp.com/');
+    await page.addScriptTag({path:require('node:path').resolve(process.argv[2],'..','contentscript','wbx-media-draft.js')});
+    await page.evaluate(()=>{
+      const replies={connect:{accounts:['fixture']},list:{items:[{id:1,title:'test'}]},
+        preview:{contentType:'image/gif',base64:'R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='},
+        file:{contentType:'video/mp4',base64:'AQI='}};
+      window.chrome??={};
+      window.chrome.runtime={sendMessage:async ({action})=>({ok:true,value:replies[action]})};
+      const delay=window.setTimeout,footer=document.querySelector('footer'),header=document.querySelector('header span');
+      window.setTimeout=(fn,ms,...args)=>delay(()=>{
+        if(ms===100&&window.switchPending){
+          window.switchPending=false;header.title='+12025550113';
+          footer.querySelector('button').ariaLabel='Attach';
+        }
+        fn(...args);
+      },ms===100||ms===70?0:ms);
+      window.begin=mode=>{
+        closeBeyondMediaDraft();
+        document.querySelectorAll('.fixture').forEach(n=>n.remove());
+        window.events=[];window.done=false;window.switchPending=mode==='switch';
+        header.title='+12025550112';
+        const add=(parent,label,action)=>{
+          const button=document.createElement('button');
+          button.className='fixture';button.ariaLabel=label;
+          button.onclick=()=>{events.push(label);action?.();};
+          parent.append(button);return button;
+        };
+        const menu=()=>add(document.body,'Photos & videos',()=>{
+          const input=document.createElement('input');
+          input.type='file';input.accept='video/*';input.className='fixture';
+          input.onchange=()=>{
+            events.push(input.files[0].name);
+            const video=document.createElement('video');
+            video.className='fixture';video.src=URL.createObjectURL(input.files[0]);document.querySelector('main').append(video);
+            add(document.querySelector('main'),'Send');
+          };
+          document.body.append(input);input.click();
+        }).setAttribute('role','menuitem');
+        if(mode==='outside')add(document.querySelector('header'),'Profile');
+        if(mode==='send')add(footer,'Send file');
+        if(mode==='unknown'||mode==='switch')add(footer,mode==='switch'?'Emoji':'Unknown');
+        if(mode==='ambiguous')add(footer,'Attach');
+        if(['ok','ambiguous','stale-menu'].includes(mode)){
+          add(footer,'附加',menu).innerHTML='<span data-icon="wds-ic-plus-rounded"></span>';
+          if(mode==='stale-menu')menu();
+        }
+        openBeyondMediaDraft({ui:document.querySelector('#ui'),guardReady:()=>true,notify:()=>window.done=true,onClose(){}});
+      };
+    });
+    const results={};
+    for(const mode of ['outside','send','unknown','switch','ambiguous','stale-menu','ok']){
+      await page.evaluate(mode=>begin(mode),mode);
+      await page.locator('.bt-media-tile').click();
+      await page.getByRole('button',{name:'作为视频加入草稿'}).click();
+      await page.waitForFunction(()=>done||/菜单|原聊天/.test(document.querySelector('#bt-media-drawer [role=status]')?.textContent),null,{timeout:5000});
+      results[mode]=await page.evaluate(()=>[done,events]);
+    }
+    assert.deepEqual(results,{outside:[false,[]],send:[false,[]],unknown:[false,[]],switch:[false,[]],
+      ambiguous:[false,[]],'stale-menu':[false,[]],ok:[true,['附加','Photos & videos','clip.mp4']]},
+      'WhatsApp attachment handoff only clicks the original composer action');
+    console.log('PASS WhatsApp scoped attachment menu, stale chat and file handoff');
+  } finally { await page.close(); }
+}
 async function checkAttachmentHandoff(browser) {
   const page=await browser.newPage();
   const errors=[];
@@ -1469,6 +1668,7 @@ async function main(){
   const browser=await chromium.launch();
   try{
     await checkDrawerReconnect(browser);
+    await checkWhatsAppAttachmentMenu(browser);
     await checkAttachmentHandoff(browser);
     await startupRoutes(browser);
     const page=await browser.newPage();

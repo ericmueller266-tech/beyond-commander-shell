@@ -525,15 +525,16 @@ internal static partial class Core
         }
         if (mode==='form') return checked('');
         if (!el.getClientRects().length) invalid('unavailable');
-        // Media and Enter-only sends recheck the host's model in the dispatch task.
-        if (typeof tag === 'string' && (mode==='media' || location.protocol === 'file:' ||
+        // Recheck the committed model in the dispatch task. An inspection without a submitter needs no event listeners.
+        const commitProof=mode==='committed';
+        if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
           // Signal has no MAIN guard. Re-read after final acknowledgement as well
           // as before dispatch, with a separate one-use check for the form submit.
-          const suffixes=mode==='media' ? ['', '-click', '-submit', '-enter'] : [''];
+          const suffixes=mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''];
           for (const suffix of suffixes) {
             const event = 'bt-recheck-' + tag + suffix;
             const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
@@ -567,6 +568,8 @@ internal static partial class Core
           if (value!==el.value) invalid('mismatch');
           const controlled=probe(()=>reactProps()?.value);
           if (controlled!=null && String(controlled)!==value) invalid('mismatch');
+          // A DOM value or a tracker alone does not prove a framework commit.
+          if (commitProof && typeof controlled!=='string') invalid('unavailable');
           const tracked=probe(()=>el._valueTracker?.getValue());
           if (tracked!==undefined && tracked!==value) invalid('mismatch');
           return checked(value);
@@ -810,15 +813,16 @@ internal static partial class Core
             readable++;
           });
           if (readable>1) invalid('ambiguous');
-          if (mode==='media' && !matched) invalid('unavailable');
+          if ((mode==='media' || commitProof) && !matched) invalid('unavailable');
         } else {
           const children=probe(()=>props?.children);
           if (typeof children==='string') add(children);
         }
         const value=probe(()=>props?.value);
         if (typeof value==='string') add(value);
+        if (commitProof && !matched) invalid('unavailable');
         return checked(visible);
-      } catch { return mode==='host' || mode==='media' ? {reason} : null; }
+      } catch { return mode==='host' || mode==='media' || mode==='committed' ? {reason} : null; }
     }
     """;
 
@@ -826,12 +830,12 @@ internal static partial class Core
     // restricted to discarding an old draft, never proof of a sendable body.
     // Only allow fixed reason codes into the log. Neither a page-supplied
     // value nor a CDP exception is safe to print, even on failed reads.
-    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected, bool requireModel, bool visibleOnly = false)
+    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected, bool requireModel, bool visibleOnly = false, bool commitProof = false)
     {
         try
         {
             var request = new JsonObject {
-                ["expression"] = "(" + ReadSendEditor + ")('" + tag + "','" + (visibleOnly ? "visible" : requireModel ? "media" : "host") + "')",
+                ["expression"] = "(" + ReadSendEditor + ")('" + tag + "','" + (visibleOnly ? "visible" : commitProof ? "committed" : requireModel ? "media" : "host") + "')",
                 ["returnByValue"] = true
             };
             // Signal's DOM is shared across worlds, but Quill bindings and the
@@ -880,7 +884,11 @@ internal static partial class Core
                         var lifetime = page.Lifetime;
                         string stage = J.S(d, "stage");
                         bool requireModel = J.IsTrue(J.Get(d,"requireModel")) || stage is "media" or "voice" || (stage != "write" && SdAlive(key,page));
-                        var failure = await SendEditorFailure(page,tag,J.S(d,"text"),requireModel);
+                        bool commitProof = requireModel && J.IsTrue(J.Get(d,"commitProof")) && stage is "inspect" or "send" or "confirmed";
+                        var failure = await SendEditorFailure(page,tag,J.S(d,"text"),requireModel,commitProof:commitProof);
+                        // A legacy "match" only means the visible draft was readable.
+                        if (commitProof && stage == "inspect" && decision == "match" && failure == null)
+                            decision = "committed";
                         // A stale model can prevent deletion of the very draft
                         // that caused a mismatch. A second exact visible read
                         // can authorize disposal only, never a body or a send.
@@ -930,6 +938,18 @@ internal static partial class Core
                     if(page.ctx!=ctx||!page.chat||page.green||string.IsNullOrEmpty(key))throw new Exception("聊天窗口未就绪");
                     v=ExchangeReplies("patch:"+key+"\n"+page.origin,d);
                     break;
+                case "workspaceProfile":
+                    {
+                        bool Current() => page.ctx == ctx && !page.cdp.Closed && envKeyFor(page.cdp) == key && !quitting;
+                        if (!Current()) throw new Exception("页面已切换，请重新操作。");
+                        var envStore = store(key);
+                        var profile = envStore.GetOrCreateProfile();
+                        if (!await envStore.ConfirmSaved() || !Current() ||
+                            J.S(envStore.Get(false, [PatchStore.ProfileKey]), PatchStore.ProfileKey) != profile)
+                            throw new Exception("无法确认分身标识，请重试。");
+                        v = JsonValue.Create(profile);
+                        break;
+                    }
                 case "storage.get":
                     {
                         var envStore = store(key);

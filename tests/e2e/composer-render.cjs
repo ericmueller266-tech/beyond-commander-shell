@@ -25,12 +25,15 @@ const path=require('node:path');
       const ui=await panel(page,cdp,true);
       await ui.until(s=>s.shield.visible&&s.field.clickable);
       const sizes=[];
-      for(const [name,value] of [['short','早安 😊'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){
+      for(const [name,value] of [['short','早安 😊'],['emoji','🥹😁😄🫶🏽🫡🫨👩‍💻'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){
         await ui.fill('field',value);
+        if(name==='emoji')await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs') && f.status==='loaded'));
         const s=await ui.until(({field:f,send,shield})=>send.visible&&send.clickable&&shield.visible&&f.clickable&&
           Math.abs(f.nativeRect.right-shield.x-shield.width/2)<1&&
           (name==='long'?f.scrollHeight>f.height&&f.height>=60:name==='multi'?f.height>=63:f.height===21&&f.scrollHeight===21));
         const {field,shield,send}=s;
+        assert.equal(field.value,value);
+        if(name==='emoji')assert.match(field.fontFamily,/Segoe UI Emoji.*Commander Pictographs/);
         const rect=field.nativeRect;
         assert(field.width>0&&field.x+field.width/2<=shield.x-shield.width/2+1);
         assert(shield.x+shield.width/2<=rect.x+rect.width+1);
@@ -41,6 +44,33 @@ const path=require('node:path');
         if(process.argv[3]&&name!=='reset'){
           const clip=await page.locator('#main > footer').boundingBox();
           await page.screenshot({path:path.join(process.argv[3],colorScheme+'-'+scale*100+'-'+name+'.png'),clip});
+        }
+      }
+      // CSS zoom rescales fixed descendants. Unlike device scale it changes
+      // the conversion between a layout coordinate and a viewport rectangle.
+      if(scale===1){
+        await ui.fill('field','First line\nSecond line');
+        for(const zoom of [1.25,1.5,0.8,1]){
+          await page.setViewportSize({width:Math.round(720*zoom),height:Math.round(530*zoom)});
+          await page.evaluate(z=>{
+            document.documentElement.style.zoom=z;
+            document.querySelector('#main').style.right=z>1?'104px':'84px';
+            window.scrollTo(0,90);
+          },zoom);
+          // The sidebar can reflow before a second CDP call. Compare the
+          // microphone and the overlay in the same layout as the editor.
+          const state=await ui.until(({field:f,shield,send})=>f.clickable&&send.clickable&&shield.visible&&
+            Math.abs(f.nativeRect.right-shield.x-shield.width/2)<1&&
+            Math.abs(f.y-f.nativeRect.top-f.nativeRect.height/2)<1&&
+            send.x-send.width/2>=f.nativeRect.right-1&&
+            send.nativeRect.width>0&&send.nativeRect.height>0&&
+            Math.abs(send.x-send.nativeRect.x-send.nativeRect.width/2)<1&&
+            Math.abs(send.y-send.nativeRect.y-send.nativeRect.height/2)<1);
+          assert(Math.abs(state.send.width-state.send.nativeRect.width)<1&&
+            Math.abs(state.send.height-state.send.nativeRect.height)<1);
+          assert.equal(state.field.value,'First line\nSecond line');
+          assert.deepEqual(await page.evaluate(()=>[bodyText(),sent]),['',[]]);
+          console.log('PASS CSS zoom aligns composer, shield and send control',colorScheme,zoom);
         }
       }
       console.log('PASS',colorScheme,scale,JSON.stringify(sizes));

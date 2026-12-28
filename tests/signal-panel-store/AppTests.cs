@@ -118,13 +118,15 @@ static class AppTests
             var saved = Call("PATCH", patch, new JsonObject { ["proxy"] = mask }.ToJsonString());
             Check(saved.code == 200 && (string)AccountRow(saved.body, "Account3")["proxy"] == mask &&
                   (string)store.GetAccounts()[1]["proxy"] == "http://fixture:dummy@127.0.0.1:8080", "masked proxy round trip preserves credentials");
-            var failed = Task.FromException(new IOException(@"C:\private\start at System.IO.File"));
+            // 状态包含临时资料路径，目录名也可能恰好含 private。只把本次注入的诊断标记当作泄漏。
+            string diagnosticMarker = "private-" + Guid.NewGuid().ToString("N");
+            var failed = Task.FromException(new IOException($@"C:\{diagnosticMarker}\start at System.IO.File"));
             typeof(StartQueue).GetField("current", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .SetValue(app.Queue, ("Account2", failed, new CancellationTokenSource()));
             app.Queue.Pump();
             var failedView = Call("GET", "/api/state").body;
             Check((string)AccountRow(failedView,"Account2")["error"] == "启动失败" &&
-                (string)failedView["lastError"] == "Account2: 启动失败" && !failedView.ToJsonString().Contains("private"), "state hides startup details");
+                (string)failedView["lastError"] == "Account2: 启动失败" && !failedView.ToJsonString().Contains(diagnosticMarker), "state hides startup details");
             app.Queue.AccountErrors.Clear();
             app.Queue.LastError = "";
             var health = Call("GET", "/api/cockpit-health", auth: false).body;

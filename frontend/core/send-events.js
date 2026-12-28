@@ -243,6 +243,20 @@ function installSendGate() {
     return draft===translated && draft?.safeWriteCurrent?.() &&
       draft.text===draft.approvedBody && (!draft.targetHan || hanOk(draft.text));
   }
+  // Enter-only routes ask MAIN about Han before the final event check. The
+  // overlay has no native translation history, so bind its answer to the
+  // captured key and the verified body. MAIN still requires bt-final-enter.
+  document.addEventListener('bt-verify-translated-han', e => {
+    const el = composerAdapter.editorAt(e.target);
+    if (!el) return;
+    const ticket = machine.approved, draft = ticket?.state;
+    if (draft?.safeWriteCurrent) {
+      const key = ticket.captured;
+      if (key?.target===el && key.currentTarget===window && key.eventPhase===Event.CAPTURING_PHASE &&
+          draft.el===el && draft.verified && draft.targetHan && safeTarget(draft) && exact(el,draft.text,'send',el))
+        e.preventDefault();
+    } else if (yueDraftOk(value(el))) e.preventDefault();
+  }, true);
   async function sendSafe(el,draft) {
     if (!draft?.verified || draft.el!==el || !safeTarget(draft) || !usable(draft) || needsReview()) return false;
     if (cfg.sendMode==='strict' && (!pending || !valid(pending))) {
@@ -452,6 +466,7 @@ function installSendGate() {
   // an empty editor. Only the final synchronous dispatch borrows focus.
   function sendImages(el, stillEmpty, handoff) {
     const images = btSite.stagedImages?.(el);
+    if (!images && btSite.stagedReady?.(el)===false) return notify('图片尚未加载完成，请核对附件后重试');
     if (!images) return;
     const button=btSite.enterOnly ? null : composerAdapter.buttonFor(el);
     const targetReady=()=>{
@@ -507,17 +522,22 @@ function installSendGate() {
         return finishButton(e, button);
       stop(e);
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
+      if(btSite.stagedReady?.(el)===false){
+        notify('图片尚未加载完成，请核对附件后重试');
+        return true;
+      }
       if(safeComposer?.hasCaption(el)){
         safeComposer.handleGesture(el);
         return true;
       }
       const safe = watchComposer(el,true).body;
       const form = button.form;
+      const sameMedia = composerAdapter.watchMedia(button);
       void machine.releaseMedia(el, button, () => {
         const surface = composerAdapter.nativeAction(button);
         return surface?.editor === el && surface.button === button && button.form === form && !button.disabled &&
           surface.text === native.text && surface.voice===native.voice &&
-          !safeComposer?.hasCaption(el) && !document.hidden && strictGuardReady() && !offline() && safe();
+          !safeComposer?.hasCaption(el) && !document.hidden && strictGuardReady() && !offline() && safe() && sameMedia();
       }, native.text);
       return true;
     }

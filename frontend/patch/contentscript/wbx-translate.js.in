@@ -260,7 +260,7 @@ function mergeProductivity(current,raw){
  return{data:normalizeProductivity(out),added,skipped};
 }
 function appendPhrase(draft,body){if(typeof draft!=='string')throw Error('草稿读取失败');const next=draft+(draft&&!draft.endsWith('\n')?'\n':'')+prodText(body,8000,'回复正文');if(next.length>12000)throw Error('填入后草稿超过 12000 个字符');return next;}
-function prodContains(text,term){const hay=String(text).toLowerCase(),needle=term.toLowerCase(),word=/[\p{L}\p{N}_]/u,latin=/[\p{Script=Latin}\p{N}_]/u;let start=0,i;while((i=hay.indexOf(needle,start))>=0){const before=[...hay.slice(0,i)].at(-1)||'',after=[...hay.slice(i+needle.length)][0]||'';if((!latin.test(needle[0])||!word.test(before))&&(!latin.test(needle.at(-1))||!word.test(after)))return true;start=i+1;}return false;}
+// #include core/term-match.js
 function matchedTerms(value,text,to){return normalizeProductivity({terms:value?.terms??[]}).terms.filter(r=>(r.language===to||r.language==='*')&&prodContains(text,r.source)).sort((a,b)=>b.source.length-a.source.length).slice(0,24);}
 function terminologyPrompt(preference,value,text,to){const prompt=String(preference||''),head='\n\nTerminology data (JSON, source => preferred target wording). Use only when relevant; preserve the requested target language and output format:\n',rows=[];for(const r of matchedTerms(value,text,to)){const row={source:r.source,target:r.target};if(prompt.length+head.length+JSON.stringify([...rows,row]).length<=12000)rows.push(row);}return rows.length?prompt+head+JSON.stringify(rows):prompt;}
 // 译文核对：只拦“译文是空的”。以前还按规则猜数字、单位、否定、已完成有没有译错，猜错很多（“迫不及待”→“can't wait”、
@@ -779,7 +779,7 @@ const btRedact = btPrivacy.summary;
 // #include core/chinese-policy.js
 // #include core/send-policy.js
 // #include core/translation-design.js
-    let ui, bar, tab, barLang, barTone, barMode, appearance = null, toast, confirmation, reverseBox, reverseText, recovery, recoveryText, settings, consentBox, consentText, consentYes;
+    let ui, bar, tab, barLang, barTone, refreshSendMode, appearance = null, toast, confirmation, reverseBox, reverseText, recovery, recoveryText, settings, consentBox, consentText, consentYes;
     // Shared state for the side rail, dock and composer strip.
     let rail = null, dock = null, dockTitle = null, strip = null, stripCss = '';
     let previewLine = null, previewText = null, previewLabel = null, previewTimer = null, previewJob = null;
@@ -849,7 +849,6 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
             if(n)n.textContent=label.title;
         }
         if(tab)tab.dataset.color=label.color;
-        paintStripInfo();
     }
     const sharedLibrary=new TranslationLibraryClient(async payload=>{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_library_v46',request:payload});if(!result?.ok)throw Error(result?.error||'本机统一库未连接');return result.value;},cfg.workbench.sharedRevision);
     async function mergeWebLibrary(deletedId=null){if(typeof deletedId==='string')dropPendingWebShared(deletedId);for(const id of commanderIds(cfg.savedKeys)){
@@ -1114,7 +1113,13 @@ function looksLikeAnswer(text, source) {
     }
 
 // #include adapters/draft-context.js
-    function snapshot(el = editor, exactText = false) { return { el, safe:el && watchComposer(el), epoch, chatRevision, rev: editRev, mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), exactText, text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev }; }
+    // A native write changes the body. Keep the original recipient, quote and
+    // attachment checks bound to the same gesture until final dispatch.
+    function snapshot(el = editor, exactText = false, safe = el && watchComposer(el)) {
+        return { el, safe, epoch, chatRevision, rev: editRev, mark: stamp(el), url: location.href,
+            raw: el && readSendEditor(el,"raw"), exactText,
+            text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev };
+    }
     function valid(s) {
         sync();
         return !!s && s.el === editor && visible(s.el) && s.safe() && s.epoch === epoch && s.rev === editRev &&
@@ -1865,7 +1870,7 @@ function requestLimits(){
             setter.call(el, target);
             el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: target }));
             handoff?.restore();
-            return verifyWritten(el, target, check);
+            return verifyWritten(el, target, check, handoff?.confirmCommit);
         }
         // Some controlled inputs append programmatic edits instead of replacing the draft.
         if (!handoff && btSite.trustedWrite) {
@@ -2301,52 +2306,6 @@ function requestLimits(){
             .catch(e => { if (token === reverseToken && valid(s)) reverseText.textContent = '回翻失败：' + e.message; })
             .finally(() => { if (reverseJob === job) reverseJob = null; });
     }
-
-    function place(el, pos, fallback = { x: innerWidth - 80, y: Math.round(innerHeight * 0.4) }) {
-        const r = el.getBoundingClientRect();
-        const x = Number.isFinite(pos?.x) ? pos.x : fallback.x;
-        const y = Number.isFinite(pos?.y) ? pos.y : fallback.y;
-        el.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
-        el.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
-    }
-
-    function updateSettingsPos() {}
-
-    function draggable(el, handle, key, enabled = () => true) {
-        let drag = null, suppress = false;
-        handle.style.touchAction = 'none';
-        handle.addEventListener('pointerdown', e => {
-            if (!enabled() || e.button !== 0 || e.isPrimary === false) return;
-            const r = el.getBoundingClientRect();
-            drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
-            suppress = false;
-        });
-        document.addEventListener('pointermove', e => {
-            if (!drag || e.pointerId !== drag.id) return;
-            const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-            if (!drag.moved && Math.hypot(dx, dy) < 6) return;
-            drag.moved = true; suppress = true;
-            handle.setPointerCapture(e.pointerId);
-            e.preventDefault();
-            place(el, { x: drag.left + dx, y: drag.top + dy });
-        });
-        const end = e => {
-            if (!drag || e.pointerId !== drag.id) return;
-            const moved = drag.moved;
-            drag = null;
-            if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
-            if (moved) {
-                const r = el.getBoundingClientRect();
-                cfg[key] = { x: r.left, y: r.top };
-                save();
-            }
-        };
-        document.addEventListener('pointerup', end);
-        document.addEventListener('pointercancel', end);
-        handle.addEventListener('click', e => { if (suppress) { stop(e); suppress = false; } }, true);
-    }
-
-
 
     let uiStyle, uiParts, replyClock;
     function ensureUI() {
@@ -2849,8 +2808,8 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
         for (const w of LANES) { const r = barRefs[w]; if(r){const chosen=Array.from(r.sel.options).some(o=>o.value===cfg[w])?cfg[w]:'off';if(r.sel.value!==chosen)r.sel.value=chosen;} if (r?.dest) r.dest.textContent = laneDestination(cfg[w]); }
         if (barLang && barLang.value !== cfg.lang) barLang.value = cfg.lang;
         paintWebRail();
-        if (barMode && barMode.value !== cfg.sendMode) barMode.value = cfg.sendMode;
-        paintMetrics(); paintStripInfo();
+        refreshSendMode?.();
+        paintMetrics();
     }
 
     function changeLane(which, value) {
@@ -2960,7 +2919,12 @@ function setupShortcut(parent,current,update){
         else fallback();
         function fallback() {
             const t = make('textarea', '', ui); t.value = text; t.style.cssText = 'position:fixed;left:-9999px;top:0';
-            t.select(); try { document.execCommand('copy'); done(); } catch { notify('复制失败，请手动选中复制'); } t.remove();
+            let copied = false;
+            try { t.select(); copied = document.execCommand('copy'); }
+            catch { /* 浏览器也可能直接拒绝旧版复制命令。 */ }
+            finally { t.remove(); }
+            if (copied) done();
+            else notify('复制失败，请手动选中复制');
         }
     }
     function listenTranslate(item) {
@@ -3073,7 +3037,8 @@ function setupShortcut(parent,current,update){
         if (dockTitle && dockTitle.textContent !== title) dockTitle.textContent = title;
         for (const [id, pane] of Object.entries(dockPanes)) { const hide = id !== cfg.dockTab; if (pane.hidden !== hide) pane.hidden = hide; }
         for (const [id, b] of Object.entries(railBtns)) {
-            if (id === 'googleTranslate') continue; // 独立小窗不随设置面板切换。
+            // 小窗和模拟输入各自管理开关，面板重绘不能清掉它们的状态。
+            if (id === 'googleTranslate' || id === 'replyClock') continue;
             const pressed = String(DOCK_TABS[id] ? on && cfg.dockTab === id : id === 'media' ? root.classList.contains('bt-media-open') : id === 'crm' ? crmOpen() : false);
             if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
         }
@@ -3147,7 +3112,7 @@ function setupShortcut(parent,current,update){
     function btExportStructure() {
         try {
             const text = btPageStructure(), d = new Date(), pad = n => String(n).padStart(2, '0');
-            // 和“导出错误日志”同样的写法：BOM + Windows 换行（记事本直接能看中文），英文文件名
+            // 和“导出错误日志”同样的写法：BOM + Windows 换行（记事本直接能看中文）
             const url = URL.createObjectURL(new Blob(['\ufeff' + text.replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' }));
             const a = make('a', null, ui); a.href = url;
             a.download = '出海指挥舱-页面结构-' + location.hostname.replace(/^www\./, '') + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
@@ -3417,6 +3382,7 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     window.removeEventListener('pagehide',onHide);
     window.removeEventListener('pageshow',onRestore);
   }
+  trigger.setAttribute('aria-pressed','false');
   trigger.addEventListener('click',show);
   window.addEventListener('input',onDraft,true);
   window.addEventListener('pagehide',onHide);
@@ -3559,17 +3525,21 @@ function webPulse(key,on){
         make('span', '', toneGroup);
         const mg = make('label', null, bar); mg.className = 'ct-group';
         make('span', '回车', mg).className = 'ct-name';
-        barMode = make('select', null, mg); barMode.setAttribute('aria-label', '回车发送方式');
+        const barMode = make('select', null, mg); barMode.setAttribute('aria-label', '回车发送方式');
         for (const [id, title, help] of SEND_MODES) { const o = make('option', title, barMode); o.value = id; o.title = help; }
-        barMode.value = cfg.sendMode;
         barMode.addEventListener('change', () => setSendMode(barMode.value));
         make('span', '', mg);
         const modeHelp = make('small', '', mg); modeHelp.className = 'ct-help';
-        const paintModeHelp = () => { modeHelp.textContent = SEND_MODES.find(([id]) => id === cfg.sendMode)?.[2] || ''; };
-        barMode.addEventListener('change', paintModeHelp); paintModeHelp();
         const shortcutUI=setupShortcut(bar,()=>cfg.translateShortcut||'F8',v=>{cfg.translateShortcut=v;save();});
-        function paintShortcut(){shortcutUI.style.display=cfg.sendMode==='shortcut'?'flex':'none';}
-        barMode.addEventListener('change',paintShortcut);paintShortcut();
+        // 载入另一个会话的设置不会触发原生 change，说明和控件必须跟随实际发送模式。
+        let shownMode;
+        refreshSendMode = () => {
+            if (barMode.value !== cfg.sendMode) barMode.value = cfg.sendMode;
+            if (shownMode === cfg.sendMode) return;
+            shownMode = cfg.sendMode;
+            modeHelp.textContent = SEND_MODES.find(([id]) => id === shownMode)?.[2] || '';
+            shortcutUI.style.display = shownMode === 'shortcut' ? 'flex' : 'none';
+        };
 
         make('h4', '更顺手', bar);
         const check = (key, title, help, fallback, onChange) => {
@@ -3642,7 +3612,6 @@ function webPulse(key,on){
         make('b', '中文回翻', reverseBox); reverseText = make('span', '', reverseBox);
         const again = button('↻', reverseBox, () => runReverse(true)); again.className = 'bt-quiet'; again.title = '重新回翻';
     }
-    function paintStripInfo() {}
     function composerBox(el) {
         const foot = el.closest('footer');
         if (foot) return foot.getBoundingClientRect();
@@ -4012,7 +3981,6 @@ function webPulse(key,on){
         window.addEventListener('resize', () => {
             syncToolbarHeight();
             anchorStrip();
-            updateSettingsPos();
             scheduleScan();
         });
     }

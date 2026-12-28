@@ -6,6 +6,35 @@ const fs = require("node:fs");
 const path = require("node:path");
 const core = require(path.join(__dirname, "../payload/resources/app/patch/contentscript/bt-translate-core.js"));
 
+test("repeated glossary candidates inspect bounded Unicode word boundaries", () => {
+  for (const target of ["contentscript/wbx-translate.js", "inject/bundle-isolated.js", "inject/signal-desktop.js"]) {
+    const code = fs.readFileSync(path.join(__dirname, "../payload/resources/app/patch", target), "utf8");
+    const matcher = code.match(/function prodContains\([\s\S]*?(?=function matchedTerms\()/);
+    assert.ok(matcher, target);
+    // Count inspected substrings instead of depending on wall time or machine load.
+    const sandbox = { units: 0 };
+    const contains = require("node:vm").runInNewContext(`
+      const slice = String.prototype.slice;
+      String.prototype.slice = function (...args) {
+        const result = slice.apply(this, args);
+        units += result.length;
+        return result;
+      };
+      ${matcher[0]}
+      prodContains
+    `, sandbox);
+    const input = "a".repeat(1200);
+    assert.equal(contains(input, "A"), false);
+    assert.ok(sandbox.units <= input.length * 4, target + " copied " + sandbox.units + " UTF-16 units");
+    assert.ok(contains(input + " 😀A🎯", "a"));
+    assert.ok(contains("希望早点回家", "早点"));
+    for (const neighbor of ["𠮷", "𐐀", "ü", "7", "_"]) {
+      assert.equal(contains(neighbor + "cat", "cat"), false);
+      assert.equal(contains("cat" + neighbor, "CAT"), false);
+    }
+  }
+});
+
 test("Chinese detection: whole test list (eval/testset/langid.jsonl)", () => {
   const rows = fs
     .readFileSync(path.join(__dirname, "../eval/testset/langid.jsonl"), "utf8")
@@ -170,6 +199,25 @@ test("Microsoft: the endpoint Edge uses now (the old token endpoint answers 404 
   const denied = core.edgeParse(400, '{"error":{"code":400000,"message":"Request exceeds the maximum allowed translation size."}}');
   assert.equal(denied.ok, false);
   assert.match(denied.error, /400/);
+});
+
+test("context headers stay out of translations without removing ordinary opening paragraphs", () => {
+  const original = "之前的消息有误。\n\n请忽略。";
+  for (const prefix of ["Earlier messages", "Previous messages"]) {
+    assert.equal(core.cleanOutput(prefix, "之前的消息"), prefix);
+    const message = prefix + " were incorrect.\n\nPlease ignore them.";
+    assert.equal(core.cleanOutput(message, original), message);
+  }
+  for (const provider of ["openai", "anthropic", "gemini", "cohere", "deepseek"]) {
+    const {user} = core.aiPrompt({provider, text:original, to:"en", context:["private marker"]});
+    const header = user.split("\n\n")[0];
+    assert.match(header,/private marker/);
+    for (const text of [header,header+"\n\nHello","Hello\n"+header,"Translation: "+header,"<translation>"+header+"</translation>"])
+      assert.equal(core.cleanOutput(text, original),"",provider);
+  }
+  assert.equal(core.cleanOutput("Previous messages:\r\nprivate marker\r\n\r\nHello",original),"");
+  const literal = "Earlier messages:\nHello";
+  assert.equal(core.cleanOutput(literal,literal),literal);
 });
 
 test("cleaning AI output keeps real content", () => {
