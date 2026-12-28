@@ -149,6 +149,8 @@ if current['status']=='completed':
         for line in z.read(member).decode('utf-8','replace').splitlines():
             files.update(re.findall(r'\+ node (tests/[a-zA-Z0-9_./-]+\.cjs)',line))
             for anchor in ('PASS isolated damaged CRM window baselines','PASS extension enumeration, disabled state',
+                           'PASS CRM stale decisions, draft protection and duplicate file fields',
+                           'PASS ambiguous pack rejected before preview, clean re-selection allowed',
                            'PASS accepted paste times out','PASS native browser download','PASS live composer candidates',
                            'PASS composer font fallback timeout','startup retry extension submitted once',
                             'PASS prepared voice receipts','startup retry host submitted once',

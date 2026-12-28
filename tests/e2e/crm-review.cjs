@@ -124,6 +124,31 @@ async function review(browser){
         await button(item,'合并到当前').click();
         await recovery.waitFor({state:'detached'});
         assert.deepEqual((await read())[current].records.map(r=>r.content),['unsaved local edit','shown']);
+        // 回收站恢复也会重建面板。核对草稿及打开列表后切换会话的情形。
+        const restore=button(item,'恢复到当前');
+        await panel.getByText('shown',{exact:true}).waitFor();
+        await button(panel,'编辑').first().click();
+        await edit.fill('pending change');
+        await button(panel,'找回记录').click();
+        const denied=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
+        await restore.click();
+        assert.match((await denied).message(),/草稿/);
+        assert.equal(await edit.inputValue(),'pending change');
+        await button(recovery,'关闭').click();
+        await button(panel,'取消').click();
+        await button(panel,'找回记录').click();
+        await restore.waitFor();
+        await page.evaluate(()=>history.replaceState({},'', '/e2ee/t/888'));
+        const moved=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
+        await restore.click();
+        assert.match((await moved).message(),/切换联系人/);
+        const prior=await read();
+        assert(!prior['msgr:888']);
+        await page.evaluate(()=>history.replaceState({},'', '/e2ee/t/777'));
+        await restore.click();
+        await recovery.waitFor({state:'detached'});
+        assert.deepEqual((await read())[current].records,prior[current].records);
+        console.log('CRM review '+mode+' restore preserved');
       }
       await open();
       const select=async(name,raw)=>{
