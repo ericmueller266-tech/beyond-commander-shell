@@ -144,7 +144,9 @@ internal sealed class ContactStore
             catch (FileNotFoundException) { return; }
             catch (DirectoryNotFoundException) { return; }
             catch (System.Text.DecoderFallbackException e) { throw new BridgeHttpException("旧跟进资料无法读取，已阻止迁移", 0, e); }
-            var v = JsCompat.Parse(raw);
+            JsonNode v;
+            try { v = JsCompat.ParseSnapshot(raw); }
+            catch (InvalidDataException e) { throw new BridgeHttpException("旧跟进资料无法读取，已阻止迁移", 0, e); }
             if (!Valid(v))
                 throw new BridgeHttpException("旧跟进资料无法读取，已阻止迁移");
             System.IO.Directory.CreateDirectory(Directory);
@@ -174,7 +176,7 @@ internal sealed class ContactStore
             catch (DirectoryNotFoundException) { return Empty(); }
             catch (Exception e) { throw new BridgeHttpException("联系人资料无法读取，已阻止覆盖", 0, e); }
             JsonNode v;
-            try { v = JsCompat.Parse(raw); } catch (Exception e) { throw new BridgeHttpException("联系人资料无法读取，已阻止覆盖", 0, e); }
+            try { v = JsCompat.ParseSnapshot(raw); } catch (Exception e) { throw new BridgeHttpException("联系人资料无法读取，已阻止覆盖", 0, e); }
             if (!Valid(v)) throw new BridgeHttpException("联系人资料无法读取，已阻止覆盖");
             return (JsonObject)v;
         }

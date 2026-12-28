@@ -79,7 +79,7 @@ internal sealed class LocalNotesStore
         int count = Math.Min(bytes.Length, 2048);
         int end = Array.IndexOf(bytes, (byte)10, 0, count);
         if (end < 0) throw new InvalidDataException("invalid note header");
-        var header = JsCompat.Parse(JsCompat.StrictUtf8.GetString(bytes, 0, end)) as JsonObject;
+        var header = JsCompat.ParseSnapshot(JsCompat.StrictUtf8.GetString(bytes, 0, end)) as JsonObject;
         if (header == null || !JsCompat.IsNumber(header["version"], out double version) || version != 1 || !JsCompat.IsString(header["preview"], out _))
             throw new InvalidDataException("invalid note header");
         return (header, end + 1);
@@ -142,7 +142,7 @@ internal sealed class LocalNotesStore
         {
             string raw = JsCompat.StrictUtf8.GetString(File.ReadAllBytes(file));
             if (raw.StartsWith('\ufeff')) raw = raw.Substring(1);
-            var notes = JsCompat.Parse(raw) as JsonObject;
+            var notes = JsCompat.ParseSnapshot(raw) as JsonObject;
             if (notes == null || notes.Any(kv => !JsCompat.IsString(kv.Value, out _))) throw new InvalidDataException("invalid notes");
             return notes;
         }
