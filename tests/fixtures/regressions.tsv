@@ -275,3 +275,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-U1	P2	WhatsApp 空白抽屉不能在列表原位置留下竖线，联系人与配文仍可使用	tests/e2e/wa-sidebar.cjs	PASS WhatsApp empty drawer, form, caption and sidebar drag
 779-D2	P0	导入期间收到共享库更新必须保留新回复和术语，禁止恢复已删除项	tests/e2e/replies-import.cjs	PASS imports retain concurrent replies and terms without restoring removed rows
 779-V1	P0	同一录音只允许发起页面在原会话和原设置下自动请求翻译，其他页面可手动重试	tests/e2e/listen-ownership.cjs	PASS shared transcript uses only the recording page for automatic translation
+779-W3	P1	谷歌窗口只保持在前台工作区之上，外部最大化窗口可遮住它，主窗最小化后仍可使用	tests/launch/GoogleMini.cs	external maximized window must cover translation
