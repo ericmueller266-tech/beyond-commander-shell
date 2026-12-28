@@ -50,7 +50,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','963a6cde6e4a769870c5cb527b53ffb8b314cd7a')
+          revised=read_notes('candidate-review.tsv','2add97d4db04fc5d788d8c13cd310823486bf35c')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -348,6 +348,26 @@ jobs:
           name: startup-779
           path: startup.txt
           retention-days: 14
+  ownership:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[ownership-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Locate ownership checks and storage regression entry points
+        run: |
+          set -euo pipefail
+          git grep -inE 'cdpPort|webPort|shared port|port shared|共用|端口重复' -- tests/signal-panel-store tests/signal-panel-store.ps1 src/SignalPanel/PanelStore.cs > locations
+          git grep -inE 'PreparedPanel|bridge-diff|only-stability|signal-panel-store|only-store' -- .github/workflows/build.yml tests/signal-panel-store/Program.cs >> locations
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in sorted(set(line.split(':')[0] for line in Path('locations').read_text().splitlines())):
+              group=[row.split(':',1)[1].strip() for row in Path('locations').read_text().splitlines() if row.startswith(name+':')]
+              for n in range(0,len(group),5):
+                  print('::notice title=Signal::source',name,' '.join(group[n:n+5]))
+          PY
   snapshots:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[snapshots-779]') || contains(github.event.head_commit.message, '[profile-779]'))
     runs-on: windows-latest
@@ -380,10 +400,6 @@ jobs:
         shell: pwsh
         run: |
           $panel = 'payload/Signal-web/SignalPanel.ps1'
-          $source = Get-Content -Raw -LiteralPath $panel -Encoding UTF8
-          $allocator = [regex]::Match($source,'(?ms)^    function New-Account\(.*?^    }').Value
-          if (!$allocator) {throw 'missing creation entry'}
-          Write-Host "::notice title=Account source::account $(($allocator -split '\r?\n' | Select-Object -Skip 10) -join ' ')"
           ./installer/Update-SignalTrayTiming.ps1 -PanelPath $panel
           node tools/prepare-signal-node.cjs payload/Signal-web
           if ($LASTEXITCODE) {throw 'prepare panel'}
@@ -403,7 +419,6 @@ jobs:
           $src = Join-Path $test 'signalwebapp-main'
           git -C $src -c core.autocrlf=false apply --no-index --whitespace=nowarn "$patch"
           if ($LASTEXITCODE) { throw 'storage patch failed' }
-          Select-String -Path "$src/src/contact-store.js" -Pattern 'JSON.parse' | ForEach-Object { Write-Host "::notice title=Zone::$($_.Line.Substring(0,[Math]::Min(180,$_.Line.Length)))" }
           @'
           return BridgeDiffTests.RunStorage(args[0], args[1]);
           static partial class BridgeDiffTests {
@@ -427,7 +442,9 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content check.txt | Select-String -Pattern 'Recovered identity:|PASS recovered account|Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 5 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
           if ($code -ne 0) { exit $code }
-          if (!(Select-String -Quiet -Path check.txt -SimpleMatch 'PASS ambiguous contact')) { throw 'snapshot check missing' }
+          foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
+            if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }
+          }
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')
     runs-on: ubuntu-latest

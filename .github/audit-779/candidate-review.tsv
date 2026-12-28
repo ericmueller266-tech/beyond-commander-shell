@@ -12,15 +12,15 @@ tests/e2e/composer-render.cjs	all	十种基础组合及实际桥接拒绝、错�
 tests/e2e/inject-host.cjs	all	补已打开页面的双世界独立探测和按需字库故障注入，其他场景保持原注册路径。
 tests/e2e/multi-page.cjs	all	进程 RSS 可能重复计共享页，分布及滚动帧与原始输入、切换、发送样本分列，长测保留未强制回收的堆及监听器。
 tests/e2e/native-download.cjs	all	无害临时文件、独立页面、删除与菜单焦点，原生宿主组合未复现。
-tests/e2e/safe-composer.cjs	all	粘贴回调受控释放，放行前核对无额外写入，迟到不自动发，手动重发一次。
+tests/e2e/safe-composer.cjs	all	握住粘贴、确认无额外写入，核对失败提示实际可见后再次确认零写入、零提交并重试一次。
 tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、合成响应，语音回执身份、失败及文字重开。
 tests/e2e/signal-translation.mjs	467-656	抽取发送函数补齐提醒依赖，单次查看拒发及失败恢复不得确认发送。
 tests/e2e/sites-send-safety.cjs	1-268,721-775,811-870,1050-1122,1174-1224,1473-1527,1668-1870	原平台循环前先执行 startup-forms，保留原启动路由验证。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
-tests/fixtures/regressions.tsv	all	保留原登记与 746-62 锚点补测。新增录音、小窗和工作台重载累计 19 条新增登记，区别于 259 条历史基线。
+tests/fixtures/regressions.tsv	all	对 779 的 259 项逐条核对；新增 21 条含 D3、D4。定位不代表每个断言都被执行。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
-tests/stability-registry.cjs	all	新增登记和高风险断言，保留原有必需集合。
+tests/stability-registry.cjs	all	新增风险登记、定位及必需集合，含 D3、D4 级别。
 tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验会话后才处理发起时任务。
 .github/audit-779/font.py	all	锁定字库、索引、PNG 与注入路径校验。
 .github/audit-779/receipt.cjs	all	归档回读种子、操作断言、轮数、七档对照和样本数。
@@ -55,3 +55,12 @@ tests/translation-review.cjs	all	核对空值拒绝与数额、否定、语言�
 src/Host/Bridge.cs	all	页面内 request id 保持数值不变，先比较每次构建文档时的 documentId；过期回执不清理当前请求。
 src/Host/MainForm.cs	all	受信顶层页转发请求时同时捕获 documentId，仍保留实例比对，消息源换新不转发，未撤销已有副作用。
 tests/launch/WorkspaceReplies.cs	all	同一真实 WebView 两次加载，旧回执先到不完成新请求，新回执和同页反序结果分别只到原调用方。
+tests/signal-panel-store/StabilityTests.cs	all	D3 重名字段的临时原件逐字节保留与恢复，D4 旧副本恢复后新建账号不能读入旧资料。
+tests/signal-panel-store/BridgeDiffTests.cs	all	同一存储操作分别断言 Node 和 C# 都拒绝覆盖。保留版本、状态及新旧桥交叉读。
+src/SignalBridge/JsCompat.cs	all	磁盘模式在同一对象内按解码后的键检查重复，普通 JSON 兼容不变。
+src/SignalBridge/ContactStore.cs	all	独立快照解析避免歧义读写或迁移。时区只读显示索引不参与写入。
+src/SignalBridge/NotesStore.cs	all	旧备注表和新备注头分别拒绝歧义，保留用户正文，独立代理项兼容。
+installer/signal-durable-writes.patch	all	兼容包对合法 JSON 逐对象检查属性名，忽略字符串内转义，禁用重名字段文件的保存和迁移。
+tools/prepare-signal-node.cjs	all	脚本定位后加入兼容面板编号保留逻辑；Windows PowerShell 5.1 验证五个子目录和新建账号。
+tests/signal-panel-store.ps1	all	从准备后的程序提取函数，临时账号表与五种原有资料分别验证目录判定及新建。
+src/SignalPanel/PanelApp.Accounts.cs	all	新建时跳过旧主表恢复后残存的五类资料。不更改原账号和历史目录。779-D4。

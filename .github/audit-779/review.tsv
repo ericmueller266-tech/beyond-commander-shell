@@ -40,7 +40,7 @@ tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌�
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-1269,1570-1601,1800-1868,2074-2124,2260-2372	编辑诊断、绿色模式回滚、主世界补装、旧会话拒绝、备份排他、更新传输、共享库与跟进边界、翻页、关闭、窗口重绘、通知分派和前台交接。
+tests/launch/Program.cs	all	控制台分流、窗口前台交接、绿色、恢复与客户资料、下载列表及并发同名、浏览器、信号重试及预览禁用。仍需真实浏览器组合。
 tests/launch/FinalHardening.cs	all	写入超时、语音资源租约、限流、队列、事务恢复、旧设置清理。未找到直接对应重复查询的唯一断言。
 tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
 tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
@@ -100,7 +100,7 @@ frontend/fonts/README.md	all	字库、授权及重新生成要求。未对外部
 tools/prepare-notification-emoji.py	all	生成 3963 个规范键、PNG 位置与 WOFF2 子集。需独立校验打包字库。
 src/Core/NotificationText.cs	all	后台校验摘要和长度，按文本元素枚举、分组测量、窗口内容释放与系统字体回退。
 tools/prepare-workspace-ui.cjs	all	面板工具、回复计时器、输入核验、服务和补丁转换次序，与安装脚本串联。
-tools/prepare-signal-node.cjs	1-78	面板校验、Node 修复、复用已启动客户端的准备入口。
+tools/prepare-signal-node.cjs	all	核对旧面板、启动与退出、导入、退役、恢复副本、异步请求、修复 Node、批量状态。旧资料编号仅检查 LAN。
 installer/Prepare-SignalBridge.ps1	all	锁定 ZIP、字体、迁移与草稿补丁、单测、删除开发资源、重新打包并验证。
 installer/signal-draft-recovery.patch	all	整批转发、单次查看和待恢复草稿分离，已核对与计时器的组装顺序。
 tests/e2e/website-clock.cjs	all	独立路径按键和点击，使用生成包。
@@ -122,8 +122,8 @@ tests/e2e/crm-no-loss.cjs	all	同名手动合并、版本冲突保留输入、�
 tests/e2e/crm-import.cjs	all	文件读取和解锁乱序、导出选择与损坏快照；仅用合成数据。749-R2。
 tests/e2e/gv-layout.cjs	all	预览新增、加载占位、坏图恢复、双草稿、按键及缩放。原第二张前主动聚焦，新增独立路径。769-G1/G2/G3/D1。
 tests/e2e/wa-send-safety.cjs	40-104,335-406	选择失败不删稿、旧视频来源、选中状态和相册图改变，实际发送端与重试。746-25/35，749-C3。
-tests/signal-panel-store/StabilityTests.cs	158-242	账号重名与嵌套路径拒绝恢复、清理及迁移，独立兄弟目录仍能清理。769-S1/S2。
-tests/signal-panel-store/BridgeDiffTests.cs	365-416	Node 与 C# 联系人损坏和备注冲突、合法替换字符保留，逐步比较。761-B1/B2。
+tests/signal-panel-store/StabilityTests.cs	all	队列、代理、账号归属、迁移、临时备注、并发写、转写及子进程超时。
+tests/signal-panel-store/BridgeDiffTests.cs	all	新旧网页桥执行相同步骤，按状态、错误、交叉读及磁盘核对。额外字段用例本身含重复 revision，D3 要核对两端。
 src/Core/Core.F1_Tabs.cs	all	显示、布局回执、前台归还、输入焦点、重试及本地页面刷新。showTab 依赖系统判挂，刚停泵时仍可能阻塞，52395465099。
 src/Core/Core.B_Win32.cs	all	嵌入、停靠、归还、进程作业和原生窗口操作。样式切换与 SetParent 仍有同步调用。
 src/Native.cs	all	核对窗口消息、归属及原生函数封送，异步隐藏可用，原生调用边界受系统消息队列影响。
@@ -177,3 +177,26 @@ src/Host/Bridge.cs	all	仅顶级主页持有窗口 API，每次加载从 1 起�
 src/Core/Core.M_Ipc.cs	all	应用锁、工作台命令、几何与焦点代次、绿色模式、普通分身、批量创建及异常返回。后台策略和自启写失败后的内存状态另需测试。
 src/SignalBridge/BridgeSendApi.cs	all	文本、语音、媒体、引用和编辑均按实际正文判断。手动确认绑定一次性令牌、上下文、会话、文本与期限。未见粤语对应确认，编辑与配文也不走该例外。
 src/SignalBridge/BridgeReactions.cs	1-120	由固定 Node 谓词生成。核对入口、单码点和多码点分离及 Unicode 版权来源，后段数据需对照生成器。
+tests/fixtures/random-input.cjs	all	固定种子重排，CDP IME、选字后、重复表情、旧稿与收件人复核。未涉及真实输入法。
+src/SignalBridge/BridgeWriteApi.cs	all	读取请求体、备注版本冲突与先本地后桌面，不确定结果不重试。
+src/SignalBridge/NotesStore.cs	all	备注旧文件、文件头、预览与严格 UTF-8 正文，缺少重复键拒绝，跟进 D3。
+src/SignalBridge/ContactStore.cs	all	按稳定标识迁移，读后整表保存，时区缓存和冲突处理。D3 重名键覆盖。
+src/SignalBridge/BridgeFollowup.cs	all	提交前重查桌面会话及归属，跟进与备注分两次写，备注冲突可能前一笔已提交。
+src/SignalBridge/JsCompat.cs	all	模拟 Node 解析、字符串、大小写及替换落盘。普通 JSON 同名取最后，磁盘需另外保护。
+tests/signal-panel-store/PanelStoreTest.csproj	all	核对临时 Windows 测试直接包含生产桥、面板及资源，使用 net8.0-windows。
+installer/signal-durable-writes.patch	all	Node 回退 UTF-8、字段、版本与落盘同步，JSON.parse 可能与 C# 同时覆盖 D3。
+tests/signal-panel-store/Program.cs	all	命令行测试选择、配置损坏与回退、PowerShell 互操作、退出码归集。读取子进程输出顺序有大输出阻塞风险。
+tests/signal-panel-store/DataTests.cs	all	Node 和 C# 迁移及删除、快照时间归一、导入目录冲突与备份恢复。通道库并发测试另见 StabilityTests。
+tests/bridge-diff/store-driver.mjs	all	按根目录重映射并调用锁定 Node 包的存储方法。与 C# 分别验证失败，防止两者同时出错。
+src/SignalPanel/PanelStore.cs	all	恢复前核对账号名、上级目录及退役记录，写主本后副本写失败仅记日志，可能仅能恢复旧表。
+src/SignalPanel/PanelAccounts.cs	all	按进程归属及启动时间关闭网页桥，原生与 Node 模式传递同一编号。队列取消、升级回退、ZIP 校验与设置。
+src/SignalPanel/PanelApp.Accounts.cs	all	普通、桌面、外部资料入口共用 NewAccount。目录及身份跳号、桌面启动快照、退出前确认，跟进 D4。
+src/SignalBridge/BridgeHost.cs	all	传递隔离目录，检查活动监听归属、事件与超时关闭。CDP 固定编号用于持久化。
+src/SignalBridge/BridgeLocalApi.cs	all	跟进、备注、缓存、转写按固定编号分区，记录发送诊断码。分开本地、扩展与 LAN 请求入口。
+src/SignalBridge/SignalBridge.cs	all	诊断码过滤、会话事件队列与附件请求。重连后只重试只读请求，不会因确认未知自动重复提交。
+src/SignalBridge/TranslationVault.cs	all	排除易失内容、代际隔离清空、读写分区锁、每 128 次裁剪，不保证绝对峰值。
+src/SignalPanel/PanelData.cs	all	先保留退役身份再清理五个编号子目录及资料，迁移按文件树校验再切换。校验后其他进程并发写风险。
+tests/signal-panel-store/AccountAdminTests.cs	all	测试面板新建、外部导入、快捷方式、同名进程保护、退役与桌面重启。
+tests/signal-prepared-storage.mjs	all	临时目录验证兼容库大小和导入账号迁移、重叠拒绝及副本。
+tests/signal-panel-store.ps1	all	选择解析后的兼容函数，覆盖主文件、副本、退役记录、原子替换和空表。
+src/SignalBridge/CdpClient.cs	all	连接、候选选择、代次更新、分帧收取及超时销毁。核对重连期间未知结果不重发。上下文就绪与切换间仍需实际客户端验证。
