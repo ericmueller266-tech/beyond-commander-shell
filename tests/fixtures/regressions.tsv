@@ -206,3 +206,4 @@ UX19	回归	打开操作菜单不露出原生框	tests/fixtures/safe-panel.cjs	f
 UX20	回归	WhatsApp 引用过程中保留草稿	tests/e2e/safe-composer.cjs	reply never unmounts or hides the composer
 UX21	回归	原生表情残留与核验中回车	tests/fixtures/safe-panel.cjs	native emoji residue must not be submitted by Enter
 UX22	回归	肯定词独立开头的正常译文	tests/e2e/signal-translation.mjs	assert.equal(affirmCalls,1)
+UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-layout.cjs	GV Enter must target the safe composer after reflow
