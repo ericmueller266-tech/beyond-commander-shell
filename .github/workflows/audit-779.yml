@@ -42,13 +42,17 @@ jobs:
           def git(*args):
               return subprocess.check_output(['git', *args])
           root = pathlib.Path('evidence')
+          notes={}
+          for line in pathlib.Path('.github/audit-779/review.tsv').read_text(encoding='utf8').splitlines():
+              name,span,why=line.split('\t')
+              notes[name]=(span,why)
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
               if label == '779':
                   assert len(tree) == 816, len(tree)
               with (root / (label+'.tsv')).open('w', encoding='utf-8') as out:
                   tsv = csv.writer(out, delimiter='\t', lineterminator='\n')
-                  tsv.writerow(['文件','版本','字节','行数','未审范围'])
+                  tsv.writerow(['文件','版本','字节','行数','已走读范围','待核实范围','走读说明'])
                   for entry in tree:
                       info, name = entry.decode().split('\t',1)
                       sha = info.split()[2]
@@ -60,7 +64,14 @@ jobs:
                           todo = '1-'+str(n) if n else '空文件'
                       except ValueError:
                           n, todo = '', '待核实资源或编码'
-                      tsv.writerow([name,sha,len(data),n,todo])
+                      seen,reason='',''
+                      if name in notes and n and (label=='779' or sha==git('rev-parse',os.environ['BASE']+':'+name).decode().strip()):
+                          span,reason=notes[name]
+                          a,b=(1,n) if span=='all' else map(int,span.split('-'))
+                          assert 1<=a<=b<=n, (name,a,b,n)
+                          seen=f'{a}-{b}'
+                          todo=','.join(x for x in [f'1-{a-1}' if a>1 else '',f'{b+1}-{n}' if b<n else ''] if x)
+                      tsv.writerow([name,sha,len(data),n,seen,todo,reason])
               print(label,rev,len(tree))
           items = list(csv.reader(git('show',os.environ['BASE']+':tests/fixtures/regressions.tsv').decode('utf-8-sig').splitlines(),delimiter='\t'))[1:]
           with (root / 'history.tsv').open('w', encoding='utf-8') as out:
@@ -90,6 +101,12 @@ jobs:
               print('::notice title=previous::',name,found[:12])
           PY
           printf '%s\n' "$BASE" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$(git rev-parse 'HEAD^{tree}')" > evidence/resume.txt
+          git fetch --no-tags --depth=1 --filter=blob:none origin 13767995f1a9b1014e68a8ae7278143052b73b11
+          test "$(git rev-parse FETCH_HEAD)" = 13767995f1a9b1014e68a8ae7278143052b73b11
+          git -c core.quotePath=false ls-tree -r FETCH_HEAD > evidence/payload-tree.txt
+          git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
+          git diff --binary "$BASE" HEAD -- frontend tests > evidence/product-and-regressions.patch
+          echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
           cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
@@ -99,7 +116,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
   installer:
-    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && github.event.created && contains(github.event.head_commit.message, '[checks-only]')
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (github.event.created || contains(github.event.head_commit.message, '[soak-779]')) && contains(github.event.head_commit.message, '[checks-only]')
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -116,6 +133,7 @@ jobs:
             $bytes = (Get-Item -LiteralPath $path).Length
             if ($digest -ne $expected -or $bytes -ne 72500965) {throw "Unexpected installer on $target"}
             $sig = (Get-AuthenticodeSignature -LiteralPath $path).Status
+            Write-Host "::notice title=Installer bytes and signature::$target $bytes $digest $sig"
             "$target $bytes $digest $sig" | Tee-Object -FilePath installer.txt -Append
           }
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,44 @@
+AGENTS.md	all	正式分支发布和回归边界，开发分支不改软件内说明。
+docs/stability.md	all	登记与执行分开，原文未列 load 对照基准。
+BeyondShell.csproj	all	入口、嵌入资源、Guard 哈希与受信 UI，发布前要求注入资源。
+Directory.Build.targets	all	WinForms 排除 WPF 依赖，未修改项目。
+global.json	all	8.0.408，CI 明确安装，允许补丁滚动。
+.gitattributes	all	安装补丁换行约定与 frontend 换行。
+.gitignore	all	密钥、构建与回放目录。
+tools/assets/update-notes.txt	all	四条文案与两仓页面核对。
+.github/workflows/build.yml	all	分支与发布条件、五套浏览器检查、三个升级矩阵及打包依赖，审查权限改动单独提交。
+.github/workflows/stability.yml	all	原对照检出默认分支，本次调用锁定 779，逐级回读。
+.github/workflows/hymt-variants.yml	all	模型、独立资源和写回，未触发。
+.github/workflows/translation-eval.yml	all	真实服务及结果写回，未触发。
+frontend/adapters/registry.json	all	11 个入口，Telegram 两路径另计，网页桥独立。
+frontend/adapters/messenger.js	all	消息列表、编辑器归属及按钮发送，后台测试使用会话路径。
+frontend/core/editor-write.js	all	writeEditor 调用 waitForPaste，站点接管超时不再发起自动回退。52385873539 和 52386059443。
+frontend/core/write-checks.js	all	稳定性检查前后复读，异步粘贴轮询耗尽返回 false。
+frontend/core/send-gate.js	all	核对主机读、修订号、同一事件许可和 finally 撤销。
+frontend/core/send-events.js	all	草稿快照、手动确认、图像身份、最终事件及组合输入。不能据此外推真实站点。
+frontend/core/safe-composer.js	all	会话切换、焦点、编辑、配文、未确认回填保稿以及复试，待真实输入法验证。
+frontend/core/translation-scan.js	all	历史目标和缓存释放。52386489751 和 52386666488。
+frontend/core/translation-render.js	all	翻译订阅及 discardRecord 回收；未跟踪完全部上游请求。
+frontend/ui/menu.js	all	按 ID 选择，进度更新保留按钮，Esc 关闭。
+frontend/ui/menu.html	all	菜单资源和 CSP。
+frontend/ui/menu.css	all	下载列表可滚动，顶部关闭按钮。
+frontend/ui/app.js	2355-2424	版本提醒及时间设置片段。
+src/Core/Core.NotificationCard.cs	all	提示路由、异步图标和窗口释放。
+src/Core/Core.T_Menu.cs	all	失焦交接、菜单请求归属和延迟回调，实际无响应仍需现场复核。
+src/Core/Core.R_Theme.cs	1-264	CDP 下载事件、重名处理、菜单、后台打开位置及设置。未见完成事件直接弹模态窗。
+src/Core/Core.D_Nav.cs	694-746	下载前检查标签及布局代次。
+src/Core/Core.Q_Ipc2.cs	145-173	下载目录选择是单独入口。
+src/Core/Core.O_Lift.cs	1-158	响应性探测与原生窗口样式切换。无法排除检查后失去响应。
+tests/e2e/native-download.cjs	all	无害文件单请求；新增双窗口、删除后点击与菜单响应。
+tests/e2e/composer-lifetime.cjs	all	同步候选替换和后台卸载；新增原文单独卸载。
+tests/e2e/stability-run.cjs	all	种子、轮数与最终断言校验。
+tests/e2e/multi-page.cjs	all	每页 700 行、轮次全量历史比对、手势到模拟点击及堆采样。
+tests/e2e/signal-official.cjs	all	空白测试档案、版本升级和握手，不验证线上聊天。
+tests/e2e/safe-composer.cjs	1-378	真实 Lexical 夹具，表情残留、菜单和焦点片段。新增超时重试。
+tests/e2e/sites-send-safety.cjs	1-132	12 条仿真路径与编辑器类型。不同于全部适配器矩阵。
+tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌脚本和模拟响应。
+tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
+tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
+tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
+tests/launch/Program.cs	1-105	读取失败和信号桌面上下文片段。
+tests/launch/FinalHardening.cs	1-99	写入超时、语音资源租约和模型回退片段。
