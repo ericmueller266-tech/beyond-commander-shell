@@ -172,6 +172,9 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/codex/full-audit-779 ]]; then
+            export NODE_V8_COVERAGE="$RUNNER_TEMP/v8-$SUITE"
+          fi
           case "$SUITE" in
             regression)
               node --test tests/stability-registry.cjs tests/write-checks.cjs
@@ -240,6 +243,18 @@ jobs:
               ;;
             *) exit 2 ;;
           esac
+      - name: Record only execution ranges containing unique audit anchors
+        if: always() && github.ref == 'refs/heads/codex/full-audit-779'
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: node .github/audit-779/ranges.cjs
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref == 'refs/heads/codex/full-audit-779'
+        with:
+          name: ranges-${{ matrix.suite }}
+          path: ranges-${{ matrix.suite }}.tsv
+          retention-days: 14
+          if-no-files-found: error
 
   # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
   ffmpeg:
