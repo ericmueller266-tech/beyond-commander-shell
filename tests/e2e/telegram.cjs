@@ -139,6 +139,8 @@ const fixtures={
       await panel.until(s=>!s.field.value && s.field.height===21 && s.field.scrollHeight===21);
       assert.equal((await field.boundingBox()).height,version==='k'?21:32);
       await panel.fill('field','你好');
+      await panel.checkActionMenu();
+      assert.deepEqual(await sent(),[]);
       await page.evaluate(version=>{
         const picker=document.createElement('div');
         picker.className=version==='a'?'SymbolMenu':'emoji-dropdown';

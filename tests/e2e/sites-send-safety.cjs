@@ -1239,6 +1239,8 @@ async function safeRoutes(browser){
       assert((await ui.snapshot()).field.focused,site+' top of input');
       await page.keyboard.insertText('草稿');
       assert.equal((await ui.snapshot()).field.value,'草稿',site);
+      await ui.checkActionMenu();
+      assert.deepEqual(await page.evaluate(()=>sent),[],site+' focused message menu');
       await page.locator('#entry').evaluate(box=>{
         const picker=document.createElement('div');
         picker.dataset.testid='emoji-picker';

@@ -1,4 +1,4 @@
-    function modalBlocks(input, menuOnly = false, nativePlain = false) {
+    function modalBlocks(input, menuOnly = false, nativePlain = false, displayMenu = null) {
   // Only an explicit plain-text send may ignore an idle menu. A focused or
   // linked picker can still own Enter even when it doesn't cover the button.
   function idleMenu(n) {
@@ -13,7 +13,8 @@
   return [...document.querySelectorAll(menuOnly ? '[role="menu"]' :
     'dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay')]
     .some(n => !n.contains(input) && !n.closest('[hidden],[aria-hidden="true"]') &&
-      n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !idleMenu(n));
+      n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !idleMenu(n) &&
+      !displayMenu?.(n,input));
 }
     function watchComposer(input, allowIdleMenu = false) {
   const area = input.closest('footer,.CompositionArea,.module-composition-area,[data-testid="conversation-compose-box"],[class*="composer" i],form') || input.parentElement;

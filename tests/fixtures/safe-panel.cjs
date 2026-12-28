@@ -52,7 +52,69 @@ async function panel(page, session, measureEntry=false) {
     await page.keyboard.insertText(value);
     await until(s => s[key].value === value);
   }
-  return {snapshot, until, click, fill};
+  // Keep a non-editable message menu focused for two paints. A check after
+  // dismissal alone misses a native editor exposed for the menu's lifetime.
+  async function checkActionMenu() {
+    const before=await snapshot();
+    await page.evaluate(()=>{
+      const menu=document.createElement('div');
+      menu.id='fixture-actions';
+      menu.role='menu';
+      menu.innerHTML='<button type="button" role="menuitem">Copy</button>';
+      // The app routes keys to the focused menu before document-level chat
+      // shortcuts. Keep the item mounted through keyup so it owns all three.
+      menu.firstChild.onclick=()=>{menu.dataset.activated='1';};
+      for(const type of ['keydown','keypress','keyup'])menu.addEventListener(type,e=>{
+        if(e.key!=='Enter')return;
+        e.stopPropagation();
+        if(type==='keyup' && menu.dataset.activated)menu.remove();
+      });
+      document.body.append(menu);
+      menu.firstChild.focus();
+    });
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    const current=await snapshot();
+    assert(current.field.visible && current.shield.visible,'focused message actions keep the safe composer visible');
+    assert.equal(current.field.value,before.field.value);
+    assert(await page.locator('#fixture-actions button').evaluate(b=>b===document.activeElement));
+    await page.keyboard.press('Enter');
+    await page.locator('#fixture-actions').waitFor({state:'detached'});
+    await until(s=>s.field.visible && s.field.value===before.field.value);
+  }
+  // Hold the host read so the site can reclaim focus during cleanup. No
+  // picker click occurred, so this native emoji is not a user-confirmed draft.
+  async function checkNativeResidue(hooks,selector,glyph) {
+    const reached=Promise.withResolvers(),release=Promise.withResolvers();
+    const inspect=hooks.inspectDraft;
+    let checkedEmpty=false;
+    hooks.inspectDraft=async d=>{
+      if(d.text===glyph){reached.resolve(true);await release.promise;}
+      if(d.text==='')checkedEmpty=true;
+      return inspect?inspect(d):'match';
+    };
+    try {
+      await click('field');
+      await page.keyboard.press('Enter');
+      assert(await Promise.race([reached.promise,page.waitForTimeout(3000).then(()=>false)]),'expected native residue inspection');
+      const native=page.locator(selector);
+      assert(await native.evaluate(n=>{n.focus();return document.activeElement===n;}),'test must target the native editor');
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await page.evaluate(()=>sent),[]);
+      release.resolve();
+      // A blank DOM can precede the host's verification of the editor model.
+      await until(s=>checkedEmpty && s.field.focused && !s.field.busy && !s.field.value);
+      await page.waitForFunction(sel=>{
+        const n=document.querySelector(sel);
+        return n && !(n.value??n.innerText).trim() && !n.querySelector('img');
+      },selector);
+    } finally {
+      release.resolve();
+      if(inspect)hooks.inspectDraft=inspect;
+      else delete hooks.inspectDraft;
+    }
+    assert.deepEqual(await page.evaluate(()=>sent),[],'native emoji residue must not be submitted by Enter');
+  }
+  return {snapshot, until, click, fill, checkActionMenu, checkNativeResidue};
 }
 
 
