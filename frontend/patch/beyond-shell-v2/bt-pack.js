@@ -87,6 +87,29 @@
     return { customers: Object.keys(crm).length, records, sites, terms, replies, keys: hasSecrets(pack.settings || {}) };
   }
 
+  // JSON.parse 会静默覆盖同名属性。先验证语法，再按对象比较解码后的键名，
+  // 不能把不同客户或不同跟进中的同名字段当成冲突。
+  function parseRecords(text) {
+    const raw = String(text);
+    const value = JSON.parse(raw);
+    const objects = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i] === '{') objects.push(new Set());
+      if (raw[i] === '}') objects.pop();
+      if (raw[i] !== '"') continue;
+      const start = i;
+      while (raw[++i] !== '"') if (raw[i] === '\\') i++;
+      let j = i + 1;
+      while (j < raw.length && /\s/.test(raw[j])) j++;
+      if (raw[j] !== ':') continue;
+      const name = JSON.parse(raw.slice(start, i + 1));
+      const keys = objects.at(-1);
+      if (keys.has(name)) throw new Error('文件中有重复字段，请核对后重新导入');
+      keys.add(name);
+    }
+    return value;
+  }
+
   // ---- encryption ----
   const subtle = () => (root.crypto && root.crypto.subtle) || null;
   const b64 = (buf) => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
@@ -110,15 +133,19 @@
     let plain;
     try { plain = await subtle().decrypt({ name: 'AES-GCM', iv: unb64(envelope.cipher.iv) }, key, unb64(envelope.data)); }
     catch { throw new Error('密码不对，或文件已损坏'); }
-    return validate(JSON.parse(new TextDecoder().decode(plain)));
+    return validate(parseRecords(new TextDecoder().decode(plain)));
   }
   // Text of a .btpack file -> { encrypted, envelope?, pack? }
   function parse(text) {
     let v;
-    try { v = JSON.parse(String(text).replace(/^﻿/, '')); } catch { throw new Error('文件不是有效的资料包'); }
+    try { v = parseRecords(String(text).replace(/^\uFEFF/, '')); }
+    catch (e) {
+      if (e instanceof SyntaxError) throw new Error('文件不是有效的资料包');
+      throw e;
+    }
     if (object(v) && v.format === FORMAT && v.encrypted === true) return { encrypted: true, envelope: v };
     return { encrypted: false, pack: validate(v) };
   }
 
-  root.BTPack = Object.freeze({ FORMAT, VERSION, SETTINGS_PREFIX, CRM_KEY, stripSecrets, hasSecrets, restoreSecrets, build, validate, summarize, encrypt, decrypt, parse });
+  root.BTPack = Object.freeze({ FORMAT, VERSION, SETTINGS_PREFIX, CRM_KEY, stripSecrets, hasSecrets, restoreSecrets, build, validate, summarize, encrypt, decrypt, parse, parseRecords });
 })(typeof globalThis !== 'undefined' ? globalThis : self);

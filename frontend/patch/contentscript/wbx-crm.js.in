@@ -7,6 +7,10 @@ if (globalThis.__sdGate || (location.hostname === "web.whatsapp.com" || location
 // #endtarget
 (async () => {
 const __NS = 'crm';
+// 兼容扩展的后台不在当前脚本环境内，注入版则已在隔离环境加载同一模块。
+// #target compat
+// #include patch/beyond-shell-v2/bt-pack.js
+// #endtarget
 // R31：页面里已经有一份在跑就不再跑（后台补装时据此判断）
 // 上次初始化失败（标记为 'failed'）的允许重新跑一遍
 if ((globalThis.__btLoaded ||= {}).crm && globalThis.__btLoaded.crm !== 'failed') return;
@@ -442,7 +446,7 @@ const GM = { xmlHttpRequest: o => {
             const reader = new FileReader();
             reader.onload = async ev => {
                 try {
-                    const imported = JSON.parse(ev.target.result);
+                    const imported = globalThis.BTPack.parseRecords(ev.target.result);
                     if (!isObj(imported)) throw Error('文件格式错误：应为客户记录对象');
                     const keys = Object.keys(imported);
                     if (!keys.length) throw Error('文件中没有有效的客户记录');
@@ -1262,7 +1266,7 @@ const btRedact = btPrivacy.summary;
                 const file = input.files[0];
                 if (!file) return;
                 if (file.size > 8 * 1024 * 1024) throw Error('导入文件超过 8 MiB');
-                const data = JSON.parse(await file.text());
+                const data = globalThis.BTPack.parseRecords(await file.text());
                 if (!isObj(data)) throw Error('格式无效');
                 if (!data.fields && !Array.isArray(data.records)) {
                     // 整体备份文件：让你自己选导入哪一位
