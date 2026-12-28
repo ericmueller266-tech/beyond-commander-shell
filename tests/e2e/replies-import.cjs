@@ -9,7 +9,7 @@ const fileFor=id=>({name:id+'.json',mimeType:'application/json',
 
 // Hold the file read while a real focus refresh delivers a new shared revision.
 // Only the synthetic host's request is observed. No site or remote account is used.
-async function importDuringRefresh(browser, signalOrigin, workspace) {
+async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
   const web=!signalOrigin;
   const page=await browser.newPage();
   page.setDefaultTimeout(6000);
@@ -85,6 +85,7 @@ async function importDuringRefresh(browser, signalOrigin, workspace) {
     await root.locator('.bp-status').filter({hasText:'已合并'}).waitFor();
     assert.equal(writes.length,1);
     const {before,next}=writes[0];
+    observe?.(writes[0]);
     console.log('::notice title=Import race::',web?'web':'bridge',JSON.stringify({
       before:before.phrases.map(r=>r.id),next:next.phrases.map(r=>r.id),terms:next.terms.map(r=>r.id)
     }));

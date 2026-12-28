@@ -551,6 +551,77 @@ jobs:
           if ($LASTEXITCODE) {throw 'panel'}
           if (!(Select-String -LiteralPath "$env:RUNNER_TEMP/panel.txt" -SimpleMatch 'PASS prepared voice receipts')) {throw 'voice'}
           Write-Host '::notice title=Voice::Prepared bridge passed restarted, failed, mismatched and confirmed receipts'
+  replay-import:
+    if: contains(github.event.head_commit.message, '[persist-779]') || contains(github.event.head_commit.message, '[soak-779]')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.BASE }}
+          path: original
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.408
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reopen temporary libraries after applying both browser requests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ((git -C original rev-parse HEAD) -ne $env:BASE -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) {throw 'SHA mismatch'}
+          git diff --no-index --quiet original/src/Modules/SharedReplies.cs src/Modules/SharedReplies.cs
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1
+          npx playwright install chromium
+          node original/tools/build-patch-bundle.cjs original/payload/resources/app/patch
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node .github/audit-779/exchange.cjs original/payload/resources/app/patch/inject 779
+          node .github/audit-779/exchange.cjs payload/resources/app/patch/inject candidate
+          @'
+          using System.Text.Json.Nodes;
+          namespace BeyondShell;
+          internal static class AuditEntry {
+              public static void Main() {
+                  var dir=Directory.CreateTempSubdirectory("import-");
+                  try {
+                      foreach (string version in new[]{"779","candidate"}) {
+                          string path=Path.Combine(dir.FullName,version+".dat");
+                          var req=JsonNode.Parse(File.ReadAllText("delta-"+version+".json"));
+                          var lib=new SharedReplies(path);
+                          var seed=new JsonObject{["legacy"]=req["before"].DeepClone()};
+                          lib.Exchange("fixture",seed,out bool seeded);
+                          lib.Exchange("fixture",req,out bool changed);
+                          var result=new SharedReplies(path).Exchange("fixture",new JsonObject(),out bool extra);
+                          if(!seeded||!changed||extra||!File.Exists(path+".bak"))throw new Exception("unexpected file state");
+                          foreach(string kind in new[]{"phrases","terms"}) {
+                              var ids=string.Join(",",result[kind].AsArray().Select(r=>r["id"].GetValue<string>()));
+                              if(ids!=(version=="779"?"first,incoming":"concurrent,incoming")||
+                                  !JsonNode.DeepEquals(req["next"][kind],result[kind]))throw new Exception("unexpected row after reopen");
+                              Console.WriteLine($"import {version} {kind} {ids}");
+                          }
+                      }
+                  } finally {dir.Delete(true);}
+              }
+          }
+          '@ | Set-Content -Encoding utf8NoBOM tests/launch/AuditEntry.cs
+          dotnet build tests/launch/LaunchSmoke.csproj -p:StartupObject=BeyondShell.AuditEntry -c Release -o proof
+          $proc=Start-Process dotnet -ArgumentList 'proof/LaunchSmoke.dll' -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput import.txt
+          if ($proc.ExitCode) {throw "reopen failed $($proc.ExitCode)"}
+          $lines=@(Get-Content import.txt)
+          if ($lines.Count -ne 4 -or @($lines -notmatch '^import (779|candidate) (phrases|terms) (first|concurrent),incoming$').Count) {throw 'receipt'}
+          $lines | ForEach-Object {Write-Host "::notice title=Reopened::$_"}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: import-779
+          path: import.txt
+          retention-days: 14
+          if-no-files-found: error
   previous:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
@@ -651,7 +722,7 @@ jobs:
       level: load
       audit_stage: ba
   handoff:
-    needs: [evidence, installer, crm, startup, clock, window, ba]
+    needs: [evidence, installer, crm, startup, clock, window, replay-import, ba]
     permissions:
       contents: read
       actions: read
