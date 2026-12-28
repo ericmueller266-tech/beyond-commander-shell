@@ -77,7 +77,7 @@ internal static partial class Core
         }
     }
 
-    static void CheckGestureWhenBusy(Cdp background = null)
+    static void CheckGestureWhenBusy(Cdp background = null, bool direct = false)
     {
         var prior = (mainWin, hostHwnd, activeId, Js.UiSched, SynchronizationContext.Current);
         using var resume = new ManualResetEvent(false);
@@ -120,15 +120,16 @@ internal static partial class Core
                 // A blocked UI thread would never get to release the test worker.
                 tab.pipe = background;
                 activeId = null;
+                void Hide() { if (direct) showTab(tab, false); else imeLiftTick(); }
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                imeLiftTick();
+                Hide();
                 elapsed.Stop();
-                Console.WriteLine($"background tick download={background.newDownload} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
+                Console.WriteLine($"background tick download={background.newDownload} direct={direct} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
                 if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
                     throw new Exception("Background browser blocked workspace or changed foreground");
                 resume.Set();
                 resumed.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-                imeLiftTick();
+                Hide();
                 if (!SpinWait.SpinUntil(() => !W.IsWindowVisible(tab.hwnd), 1000) || !tab.OwnsWindow ||
                     W.GetWindow(tab.hwnd, GW_OWNER) != hostHwnd || W.GetForegroundWindow() != foreground)
                     throw new Exception("Background browser lost ownership or remained visible after recovery");
@@ -163,7 +164,7 @@ internal static partial class Core
         }
     }
 
-    static void CheckBackgroundAfterDownload(bool completed)
+    static void CheckBackgroundAfterDownload(bool completed, bool direct)
     {
         var dir = Directory.CreateTempSubdirectory("workspace-download-");
         var connection = new Cdp(_ => throw new Exception("Unexpected transport")) { downloadFolder = dir.FullName };
@@ -184,8 +185,8 @@ internal static partial class Core
                 if (!connection.newDownload || item.State != "completed" || item.Path != Path.Combine(dir.FullName, name) ||
                     File.ReadAllText(item.Path) != "fixture") throw new Exception("Temporary download not ready");
             }
-            CheckGestureWhenBusy(connection);
-            Console.WriteLine($"PASS responsive workspace through paused browser download={completed}");
+            CheckGestureWhenBusy(connection, direct);
+            Console.WriteLine($"PASS responsive workspace through paused browser download={completed} direct={direct}");
         }
         finally { connection.Close(); dir.Delete(true); }
     }
@@ -196,8 +197,11 @@ internal static partial class Core
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
         CheckGestureWhenBusy();
-        CheckBackgroundAfterDownload(false);
-        CheckBackgroundAfterDownload(true);
+        foreach (bool direct in new[] { false, true })
+        {
+            CheckBackgroundAfterDownload(false, direct);
+            CheckBackgroundAfterDownload(true, direct);
+        }
         var t = new Tab { id = 1, type = "chrome", navReady = true, navActive = "selected" };
         var seen = new List<string>();
         bool switchDuringRead = false;
