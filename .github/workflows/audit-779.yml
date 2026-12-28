@@ -370,6 +370,56 @@ jobs:
               for n in range(0,len(group),5):
                   print('::notice title=Cover::source',name,' '.join(group[n:n+5]))
           PY
+  generated:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[unicode-779]') || contains(github.event.head_commit.message, '[soak-779]'))
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Signal-web/signalwebapp-main.zip
+            /Signal-web/bundled/node/node.exe
+      - name: Compare dictionaries, casing and zone tables with the bundled runtime
+        shell: pwsh
+        run: |
+          if ((git -C payload rev-parse HEAD) -ne '13767995f1a9b1014e68a8ae7278143052b73b11') {throw 'payload'}
+          $node = (Resolve-Path payload/Signal-web/bundled/node/node.exe).Path
+          $info = & $node -p "JSON.stringify([process.version,process.versions.icu,process.versions.unicode,process.versions.tz])"
+          Write-Host "::notice title=Tables::Runtime $info"
+          & $node tests/bridge-diff/generate-idioms.mjs
+          if ($LASTEXITCODE) { throw 'dictionaries' }
+          & $node tools/update-js-lower-map.cjs
+          if ($LASTEXITCODE) { throw 'casing' }
+          ./tools/Update-SignalTimeZones.ps1 -Node $node
+          $failed = @()
+          foreach ($file in 'BridgeIdioms.json','JsLowerMap.cs','TimeZoneNames.cs') {
+            git diff --exit-code --quiet HEAD -- "src/SignalBridge/$file"
+            if ($LASTEXITCODE) { $failed += $file } else { Write-Host "::notice title=Tables::Matched $file" }
+          }
+          if ($failed.Count) { throw "Changed tables $failed" }
+      - name: Compare reactions with the pinned bridge predicate and Unicode 17 corpus
+        if: always() && !cancelled()
+        shell: pwsh
+        run: |
+          if ((git -C payload rev-parse HEAD) -ne '13767995f1a9b1014e68a8ae7278143052b73b11') {throw 'payload'}
+          $unpacked = Join-Path $env:RUNNER_TEMP 'reaction-input'
+          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $unpacked
+          $file = Join-Path $env:RUNNER_TEMP 'emoji-test.txt'
+          Invoke-WebRequest 'https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt' -OutFile $file -TimeoutSec 35
+          Write-Host "::notice title=Tables::Corpus SHA256 $((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)"
+          & ./payload/Signal-web/bundled/node/node.exe tests/bridge-diff/generate-reactions.mjs (Join-Path $unpacked 'signalwebapp-main/src/server.js') $file
+          if ($LASTEXITCODE) { throw 'reactions' }
+          git diff --exit-code --quiet HEAD -- src/SignalBridge/BridgeReactions.cs
+          if ($LASTEXITCODE) { throw 'Changed reactions' }
+          Write-Host '::notice title=Tables::Matched BridgeReactions.cs'
   snapshots:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[snapshots-779]') || contains(github.event.head_commit.message, '[profile-779]'))
     runs-on: windows-latest
