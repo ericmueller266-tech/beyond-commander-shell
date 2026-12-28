@@ -336,3 +336,34 @@ jobs:
     with:
       level: load
       audit_stage: ba
+  handoff:
+    needs: [evidence, installer, crm, ba]
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: inputs
+      - name: Compare both orders and index the matching build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/audit-779/summary.py
+      - name: Verify packaged files
+        if: always()
+        run: |
+          cd handoff
+          sha256sum * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: handoff-779-${{ github.run_id }}-${{ github.run_attempt }}
+          path: handoff/
+          retention-days: 14
+          if-no-files-found: error
