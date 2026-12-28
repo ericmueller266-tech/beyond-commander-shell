@@ -77,7 +77,7 @@ internal static partial class Core
         }
     }
 
-    static void CheckGestureWhenBusy()
+    static void CheckGestureWhenBusy(Cdp background = null)
     {
         var prior = (mainWin, hostHwnd, activeId, Js.UiSched, SynchronizationContext.Current);
         using var resume = new ManualResetEvent(false);
@@ -114,6 +114,26 @@ internal static partial class Core
             bool Floating() => tab.OwnsWindow && tab.lifted && W.IsWindowVisible(tab.hwnd) && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
             if (!Floating() || responsive(tab.hwnd, 50)) throw new Exception("未建立停泵的浮起窗口");
             nint foreground = W.GetForegroundWindow();
+            if (background != null)
+            {
+                // The workspace switched away while this browser was still visible.
+                // A blocked UI thread would never get to release the test worker.
+                tab.pipe = background;
+                activeId = null;
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                imeLiftTick();
+                elapsed.Stop();
+                Console.WriteLine($"background tick download={background.newDownload} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Background browser blocked workspace or changed foreground");
+                resume.Set();
+                resumed.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                imeLiftTick();
+                if (!SpinWait.SpinUntil(() => !W.IsWindowVisible(tab.hwnd), 1000) || !tab.OwnsWindow ||
+                    W.GetWindow(tab.hwnd, GW_OWNER) != hostHwnd || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Background browser lost ownership or remained visible after recovery");
+                return;
+            }
             var timer = System.Diagnostics.Stopwatch.StartNew();
             hostGestureStart("guard");
             timer.Stop();
@@ -143,12 +163,41 @@ internal static partial class Core
         }
     }
 
+    static void CheckBackgroundAfterDownload(bool completed)
+    {
+        var dir = Directory.CreateTempSubdirectory("workspace-download-");
+        var connection = new Cdp(_ => throw new Exception("Unexpected transport")) { downloadFolder = dir.FullName };
+        try
+        {
+            if (completed)
+            {
+                string guid = Guid.NewGuid().ToString("D"), name = "sample download";
+                string path = Path.Combine(dir.FullName, guid);
+                File.WriteAllText(path, "fixture");
+                // Complete the background save before attaching the paused window to this connection.
+                Task.Run(async () =>
+                {
+                    await DownloadEvent(connection, "Browser.downloadWillBegin", J.Node(new { guid, suggestedFilename = name }));
+                    await DownloadEvent(connection, "Browser.downloadProgress", J.Node(new { guid, state = "completed", filePath = path }));
+                }).GetAwaiter().GetResult();
+                var item = connection.recentDownloads.Single();
+                if (!connection.newDownload || item.State != "completed" || item.Path != Path.Combine(dir.FullName, name) ||
+                    File.ReadAllText(item.Path) != "fixture") throw new Exception("Temporary download not ready");
+            }
+            CheckGestureWhenBusy(connection);
+            Console.WriteLine($"PASS responsive workspace through paused browser download={completed}");
+        }
+        finally { connection.Close(); dir.Delete(true); }
+    }
+
     static async Task CheckWindowReady()
     {
         var prior = (Js.UiSched, config);
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
         CheckGestureWhenBusy();
+        CheckBackgroundAfterDownload(false);
+        CheckBackgroundAfterDownload(true);
         var t = new Tab { id = 1, type = "chrome", navReady = true, navActive = "selected" };
         var seen = new List<string>();
         bool switchDuringRead = false;

@@ -373,6 +373,55 @@ jobs:
                   points=re.findall(r'PASS [A-Za-z0-9_ .-]{4,70}',text)
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
+  window:
+    if: contains(github.event.head_commit.message, '[window-779]')
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.408
+      - name: Exercise a visible background window with its message pump paused
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          @'
+          namespace BeyondShell;
+          internal static partial class Core {
+              internal static void WindowAudit(bool download) {
+                  config=new Config { ownBar=true };
+                  CheckBackgroundAfterDownload(download);
+              }
+          }
+          internal static class AuditEntry {
+              [STAThread]
+              public static int Main(string[] args) {
+                  try { Core.WindowAudit(bool.Parse(args.Single())); return 0; }
+                  catch (Exception e) { Console.WriteLine("window failure "+e.GetType().Name); return 1; }
+              }
+          }
+          '@ | Set-Content -Encoding utf8NoBOM tests/launch/AuditEntry.cs
+          dotnet build tests/launch/LaunchSmoke.csproj -p:StartupObject=BeyondShell.AuditEntry -c Release -o proof
+          if ($LASTEXITCODE) {throw 'Compilation failed'}
+          $bad=0
+          foreach ($mode in 'False','True') {
+            $proc=Start-Process dotnet -ArgumentList "proof/LaunchSmoke.dll $mode" -PassThru -WindowStyle Hidden -Wait -RedirectStandardOutput "$mode.txt"
+            Get-Content "$mode.txt" | Where-Object {$_ -match '^(background tick download=(True|False) elapsed=\d+ watchdog=(True|False) foreground=(True|False)|window failure \w+|PASS responsive workspace through paused browser download=(True|False))$'} | ForEach-Object {
+              Write-Host "::notice title=Background window::$_"
+              Add-Content window.txt $_
+            }
+            if ($proc.ExitCode -ne 0 -or !(Select-String -LiteralPath "$mode.txt" -SimpleMatch "PASS responsive workspace through paused browser download=$mode")) { $bad++ }
+          }
+          if ($bad) {throw "$bad background window cases failed"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-779
+          path: window.txt
+          retention-days: 14
   fonts:
     if: contains(github.event.head_commit.message, '[font-779]') || contains(github.event.head_commit.message, '[gv-779]')
     runs-on: ubuntu-latest
