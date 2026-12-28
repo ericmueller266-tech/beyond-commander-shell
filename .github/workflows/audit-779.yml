@@ -145,6 +145,15 @@ jobs:
           done
           git show FETCH_HEAD:"$(git ls-tree --name-only -r FETCH_HEAD | grep -i 'signalwebapp-main.zip$')" > "$RUNNER_TEMP/bridge.zip"
           unzip -p "$RUNNER_TEMP/bridge.zip" '*/public/translation-productivity.js' | grep -nE 'mergeProductivity|onchange|async function persist|function open\(|function close\(' | cut -c1-900 | sed 's/^/::notice title=Panel source::/'
+      - name: Identify dead tab references and confirm the shipping entry list
+        run: |
+          git grep -nI -E 'importableWebProfiles|diagnoseWeb|runChannelDiagnostic|diagnosticResult|diagnosticRequest|BT_DIAGNOSTIC_URLS|createWorkbenchTabs|libraryChanged:|workbenchUI\.tabs|importableProfiles|id:.library.|统一通道|restoreReview|translationChecks\(' "$BASE" -- frontend src tools installer tests | cut -d: -f2- | cut -c1-140 > evidence/library-refs.txt
+          git grep -nI -E 'translatedOpener|绝对的|确实|LooksLikeAnswer|ModelPreface|ANSWER_OPENERS|modelPreface' "$BASE" -- frontend src tools installer tests | cut -d: -f2- | cut -c1-140 > evidence/opener-refs.txt
+          for file in library-refs opener-refs; do
+            echo "::notice title=References::$file $(awk -F: '{m[$1]=m[$1]","$2} END {for(f in m) print f m[f]}' evidence/$file.txt | paste -sd ' ')"
+          done
+          git grep -nIE 'wa-language|signal-translation-panels|launch/LaunchSmoke|translation-review|translation-entities|translation-dialogue|test_eval' "$BASE" -- .github installer | cut -d: -f2- | cut -c1-190 > evidence/suites.txt
+          echo "::notice title=Execution::suites $(paste -sd ' ' evidence/suites.txt)"
       - name: Reconcile prior high-priority cases against current references
         run: |
           python3 - <<'PY'
