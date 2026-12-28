@@ -1,7 +1,7 @@
 function chatPage(target) {
         const path = location.pathname;
         if (/^\/(?:login|accounts\/login|signup|register|checkpoint|two_factor|recover|link|landing|code)(?:[/?#]|$)/i.test(path)) return false;
-        if (document.querySelector('input[type="password"]')) return false;
+        if (passwordForm(target)) return false;
         return btSite.chatPage(target, true);
     }
     function ready(name) {
