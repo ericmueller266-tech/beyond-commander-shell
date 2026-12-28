@@ -237,3 +237,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-S3	P1	Signal 更新等待期间保留手动启动的默认客户端	tests/signal-panel-store/BackgroundTests.cs	update: manual launch during installer wait stays open
 769-S4	P1	同一分身首次并发打开 Signal 只分配一个绑定标识	tests/patch-inject.cjs	Signal scope is stable across simultaneous first opens
 769-D4	P0	备份目录重定向时停止轮转，保留原有副本	tests/launch/Program.cs	backup rotation rejects redirected backup roots
+769-U1	P2	快捷方式图标更新失败不报成功，旧读取不覆盖新预览	tests/e2e/personalization.cjs	shortcut icon failure keeps last successful preview

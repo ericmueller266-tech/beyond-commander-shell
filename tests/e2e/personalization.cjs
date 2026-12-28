@@ -34,7 +34,36 @@ async function run(){
   assert.equal(await page.getByRole('button',{name:'查看连接与例外'}).count(),0);
   await page.locator('.setrow').filter({hasText:'壁纸主题'}).locator('input[type=file]').setInputFiles(image);
   await until(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1'))?.wall);
+  await page.evaluate(icon=>{
+    const host=window.bt;
+    window.resetCount=0;
+    window.bt=new Proxy(host,{get:(target,key)=>key==='shortcutIcon'?async({op})=>{
+      if(op==='get')return new Promise(resolve=>{window.finishGet=()=>resolve({icon:null});});
+      if(op==='reset')return ++window.resetCount===1?null:{icon:null};
+      return {icon};
+    }:target[key]});
+    window.restoreHost=()=>{window.bt=host;};
+  },'data:image/x-icon;base64,'+image.buffer.toString('base64'));
   await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
+  const iconRow=page.locator('.sc-icon-row'),iconPreview=iconRow.locator('.sc-icon-prev');
+  const fileDialog=page.waitForEvent('filechooser');
+  await iconRow.getByRole('button',{name:'选择图片或 ICO'}).click();
+  await (await fileDialog).setFiles(image);
+  await until(()=>document.querySelector('.sc-icon-note').textContent.includes('已换成新图标'));
+  const beforeReset=await iconPreview.getAttribute('src');
+  assert.match(beforeReset,/^data:image\/x-icon/);
+  const reset=iconRow.getByRole('button',{name:'恢复默认图标'});
+  await reset.click();
+  await until(()=>window.resetCount===1&&!document.querySelector('.sc-icon-row.busy'));
+  assert.equal(await iconRow.locator('.sc-icon-note.warn').count(),1,'shortcut icon failure keeps last successful preview');
+  assert.equal(await iconPreview.getAttribute('src'),beforeReset);
+  await page.evaluate(()=>window.finishGet());
+  assert.equal(await iconPreview.getAttribute('src'),beforeReset,'stale read cannot replace a recent selection');
+  await reset.click();
+  await until(()=>window.resetCount===2&&!document.querySelector('.sc-icon-row.busy'));
+  assert.equal(await iconPreview.getAttribute('src'),'brand-light.png');
+  assert.equal(await iconRow.locator('.sc-icon-note.warn').count(),0);
+  await page.evaluate(()=>window.restoreHost());
   async function upload(index,flag){
     await page.locator('.appearance-fields input[type=file]').nth(index).setInputFiles(image);
     if(flag)await until(flag);
