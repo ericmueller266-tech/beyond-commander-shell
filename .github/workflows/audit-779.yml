@@ -191,6 +191,9 @@ jobs:
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
           node tests/e2e/startup-forms.cjs payload/resources/app/patch/inject | tee "$RUNNER_TEMP/startup.log"
+          node --test tests/stability-registry.cjs tests/adapters.cjs tests/send-gate.cjs
+          node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
+          echo "::notice title=Login::Registration, startup, login, contacts and search passed"
       - name: Report only synthetic submission counts
         if: always()
         run: |
