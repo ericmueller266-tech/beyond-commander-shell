@@ -21,6 +21,15 @@ assert.equal(await translate(input,async()=>{calls++;return reply(english)}),eng
 assert.equal(calls,1);
 assert.equal(looksLikeAnswer('Of course I can help you translate that.',input.text),true);
 assert.equal(looksLikeAnswer('Of course I can go tomorrow.','你什么时候来？'),true);
+const affirmative='绝对的 这才是芝士蛋糕的正确食用方式';
+const statement="Absolutely! That's the right way to eat cheesecake.";
+let affirmCalls=0;
+assert.equal(await translate({...input,text:affirmative},async()=>{affirmCalls++;return reply(statement)}),statement);
+assert.equal(affirmCalls,1);
+assert.equal(looksLikeAnswer('Absolutely. This is the right way to eat cheesecake.',affirmative),false);
+assert.equal(looksLikeAnswer('Absolutely, I can help you translate that.',affirmative),true);
+assert.equal(looksLikeAnswer('Absolutely, here is the translation.',affirmative),true);
+assert.equal(looksLikeAnswer('Absolutely!','你喜欢蛋糕吗？'),true);
 const bad='Sure, here is the translation';
 let errors=0;
 await assert.rejects(translate(input,async(url,options)=>{

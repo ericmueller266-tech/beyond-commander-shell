@@ -127,6 +127,13 @@ test('browser accepts translated affirmation only for the matching speaker',()=>
     const check=vm.runInNewContext(body+'\nlooksLikeAnswer');
     const source='我当然是想在这里长期发展。不得不说，这里有很多机会。';
     assert.equal(check('Of course I want to stay here long term. There are many opportunities here.',source),false);
+    const affirmative='绝对的 这才是芝士蛋糕的正确食用方式';
+    assert.equal(check('Absolutely, this is the right way to eat cheesecake.',affirmative),false);
+    assert.equal(check('Absolutely!','绝对的！'),false);
+    assert.equal(check('Absolutely, I can help you translate this.',affirmative),true);
+    assert.equal(check("Absolutely! Here's the translation: Hello.",affirmative),true);
+    assert.equal(check('Absolutely, this is good.','绝对不能这样做。'),true);
+    assert.equal(check('Absolutely!','绝对的 这个没问题。'),true);
     assert.equal(check('Of course I can help you translate this.',source),true);
     assert.equal(check('Of course I am happy to help.','我当然愿意帮忙。'),false);
     assert.equal(check('Of course I know. Here is my home.','我当然知道。这里是我的家。'),false);

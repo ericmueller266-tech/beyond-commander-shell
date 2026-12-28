@@ -158,6 +158,9 @@ static partial class BridgeDiffTests
         Ai("openai","gpt-5-mini","你好",Response("""{"output":[{"role":"assistant","type":"message","content":[{"type":"output_text","text":"Hi"}]}]}"""));
         cases[cases.Count-1]["request"]["apiFormat"]="responses";
         Ai("openai","gpt-5","我当然是想在这里长期发展。",Hy("Of course, I want to stay here long-term."));
+        Ai("openai","gpt-5","绝对的 这才是芝士蛋糕的正确食用方式",Hy("Absolutely! That's the right way to eat cheesecake."));
+        Ai("openai","gpt-5","绝对的 这个没问题。",Hy("Absolutely!"),Hy("Absolutely, that's fine."));
+        Ai("openai","gpt-5","绝对的 这个没问题。",Hy("Absolutely, I can help translate."),Hy("Absolutely, that's fine."));
         Ai("openai","gpt-5","你能帮我吗",Hy("Sure, I can help."),Hy("Can you help me?"));
         Ai("groq","gpt-oss-test","你好吗",Hy("I cannot assist with this."),Hy("Sure, here is the translation."));
         Ai("deepseek","test","抱歉我不能帮你",Hy("Sorry, I cannot help you."));

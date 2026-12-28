@@ -2,11 +2,19 @@
 // Chinese allows the subject before 当然. An English translation may front
 // the adverb, but it should still preserve the speaker and not introduce a preamble.
 function translatedOpener(out,src) {
-    const match = /^[“"'‘「『\s]*(我(?:们)?|你(?:们)?|他(?:们)?|她(?:们)?)[，,\s]*(?:当然|自然是|肯定|确实|绝对)/u.exec(src);
-    if (!match) return false;
-    const subject = ({我:'i',我们:'we',你:'you',你们:'you',他:'he',她:'she',他们:'they',她们:'they'})[match[1]];
-    const lead = /^(?:of course|certainly|absolutely|sure)[,，\s]+(i|we|you|he|she|they)\b/i.exec(out);
-    if(!lead||lead[1].toLowerCase()!==subject)return false;
+    // A stand-alone affirmation may precede a sentence. Require a boundary
+    // on both sides, and never accept an opener that drops that sentence.
+    const intro=/^[“"'‘「『\s]*(?:绝对|絕對|肯定|确实|確實)(?:的)?(?:[，,。.!！、\s…—-]+|$)/u.exec(src);
+    if(intro){
+        const lead=/^(?:absolutely|certainly|of course|sure)(?:[，,。.!！、\s…—-]+|$)/i.exec(out);
+        if(!lead || /[\p{L}\p{N}]/u.test(src.slice(intro[0].length))!==/[\p{L}\p{N}]/u.test(out.slice(lead[0].length)))return false;
+    }else{
+        const match = /^[“"'‘「『\s]*(我(?:们)?|你(?:们)?|他(?:们)?|她(?:们)?)[，,\s]*(?:当然|自然是|肯定|确实|绝对)/u.exec(src);
+        if (!match) return false;
+        const subject = ({我:'i',我们:'we',你:'you',你们:'you',他:'he',她:'she',他们:'they',她们:'they'})[match[1]];
+        const lead = /^(?:of course|certainly|absolutely|sure)[,，\s]+(i|we|you|he|she|they)\b/i.exec(out);
+        if(!lead||lead[1].toLowerCase()!==subject)return false;
+    }
     if(/\b(?:help|assist)\b/i.test(out)&&!/帮|协助|援助/.test(src))return false;
     if(/\btranslat(?:e|ion)\b/i.test(out)&&!/翻译|译文/.test(src))return false;
     return !/\bprovide\b/i.test(out)||/提供/.test(src);

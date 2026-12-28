@@ -176,13 +176,20 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
    },wrapped);
    await mediaPanel.until(s=>s.field.clickable);
  };
+ // Thumbnail insertion and translated history can shift this row between
+ // reading a static coordinate and clicking. Target the live composer and
+ // prove that Enter goes to its field, never the document behind it.
+ const focusMediaField=async ()=>{
+   await page.locator('#bt-safe-composer').click({timeout:3000});
+   assert((await mediaPanel.snapshot()).field.focused,'GV Enter must target the safe composer after reflow');
+ };
  const mms=page.locator('#mms span');
  await image();
  await mms.click();
  await page.waitForFunction(()=>sent.length===1,null,{timeout:3000});
  await image(true);
  await page.locator('#mms').evaluate(b=>b.removeAttribute('aria-label'));
- await mediaPanel.click('field');
+ await focusMediaField();
  await page.keyboard.press('Enter');
  await page.waitForFunction(()=>sent.length===2,null,{timeout:3000});
  assert.deepEqual(await page.evaluate(()=>sent),['','']);
@@ -227,7 +234,7 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  delete hooks.verifyDraft;
  assert.equal((await mediaPanel.snapshot()).field.value,'Late caption');
  assert.deepEqual(await page.evaluate(()=>sent),['','','Photo caption','']);
- await mediaPanel.click('field');
+ await focusMediaField();
  await page.keyboard.press('Enter');
  await page.waitForFunction(()=>sent.length===5,null,{timeout:3500});
  assert.deepEqual(await page.evaluate(()=>sent),['','','Photo caption','','Late caption']);

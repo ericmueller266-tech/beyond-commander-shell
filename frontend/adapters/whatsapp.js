@@ -226,6 +226,12 @@ function whatsapp() {
   }
   return {
     enterOnly: false,
+    // WhatsApp can wrap the action list and reactions in one dialog.
+    messageMenu(layer,el){
+      if(!el?.matches('#main footer [role=textbox][contenteditable=true]'))return false;
+      return layer.matches('[role=menu],[role=dialog],[aria-modal=true]') &&
+        !!layer.querySelector('[role=menu] [role=menuitem],[data-icon=reply]');
+    },
     // The clock opens settings. Never exempt the dialog's confirmation,
     // an unlabeled clock icon, or a button that can submit a form.
     exemptButton(b) {

@@ -47,6 +47,97 @@ const panel=require('../fixtures/safe-panel.cjs');
   });
   try {
     await host.attach(session,log);
+    await load();
+    await page.evaluate(()=>{
+      pickImageEmoji();
+      document.querySelector('#entry').addEventListener('keydown',e=>{
+        if(e.key==='Enter')sent.push(bodyText());
+      },true);
+    });
+    await ui.checkNativeResidue(host.hooks,'#entry','😍');
+    await fill('Just this');await enter();await expectSent('Just this');
+    // The message menu owns the keyboard until it closes. Closing it may
+    // focus Lexical before the portal has been removed from the document.
+    await load();
+    await fill('草稿😎');
+    await page.evaluate(()=>{
+      const message=document.querySelector('#message');
+      message.className='message-in';
+      message.innerHTML='<button aria-label="消息菜单" aria-haspopup="menu"><span data-icon="down">⌄</span></button>';
+      const trigger=message.firstElementChild;
+      trigger.onclick=()=>{
+        const menu=document.createElement('div');
+        menu.role='menu';
+        menu.innerHTML='<button role="menuitem"><span data-icon="reply"></span>回复</button><button role="menuitem">复制</button>';
+        const shell=document.createElement('div');
+        const owner=document.querySelector('#app');
+        if(trigger.dataset.mode==='modal'){
+          shell.role='dialog';
+          shell.ariaModal='true';
+          owner.ariaHidden='true';
+        }
+        shell.append(menu);
+        document.body.append(shell);
+        const close=()=>{shell.remove();owner.removeAttribute('aria-hidden');};
+        menu.firstElementChild.focus();
+        menu.onkeydown=e=>{if(e.key==='Escape'){close();trigger.focus();}};
+        menu.lastElementChild.onclick=close;
+        menu.firstElementChild.onclick=()=>{
+          document.querySelector('[data-reply-to]')?.remove();
+          document.querySelector('footer').insertAdjacentHTML('afterbegin','<div data-testid="reply-context" data-reply-to="q1">引用文字</div>');
+          document.querySelector('#entry').focus();
+          requestAnimationFrame(close);
+        };
+      };
+      const host=document.querySelector('#bt-safe-composer');
+      window.hiddenFrames=0;
+      new MutationObserver(records=>{
+        hiddenFrames+=records.filter(r=>r.oldValue===null).length;
+      }).observe(host,{attributes:true,attributeOldValue:true,attributeFilter:['hidden']});
+    });
+    const menuTrigger=page.getByRole('button',{name:'消息菜单'});
+    const menuReply=page.getByRole('menuitem',{name:'回复'});
+    for(const dismiss of ['escape','modal','reply','click']){
+      await menuTrigger.evaluate((b,mode)=>b.dataset.mode=mode,dismiss);
+      await menuTrigger.click();
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      assert(await menuReply.evaluate(n=>n===document.activeElement));
+      const opened=await ui.snapshot();
+      assert(opened.field.visible && opened.shield.visible && opened.send.visible,'WhatsApp message menu must not reveal the native editor');
+      assert.equal(opened.field.value,'草稿😎');
+      assert.equal(await native(),'');
+      if(dismiss==='escape')await page.keyboard.press('Escape');
+      else if(dismiss==='modal')await page.getByRole('menuitem',{name:'复制'}).click();
+      else if(dismiss==='click')await menuReply.click();
+      else await page.keyboard.press('Enter');
+      await menuReply.waitFor({state:'detached'});
+      assert.deepEqual(await sent(),[]);
+    }
+    await ui.until(s=>s.field.focused && s.field.value==='草稿😎');
+    assert.equal(await page.evaluate(()=>hiddenFrames),0,'reply never unmounts or hides the composer');
+    assert.equal(await page.locator('[data-reply-to=q1]').count(),1);
+    await page.keyboard.insertText('!');
+    await wait('草稿😎!');
+    await enter();await wait('Hello');
+    assert.deepEqual(await sent(),[]);
+    await enter();await expectSent('Hello');
+    console.log('PASS WhatsApp message menu, Escape and quoted reply keep the protected draft visible');
+    await load();await fill('Pending');
+    await page.evaluate(()=>{
+      const dialog=document.createElement('div');
+      dialog.id='contact-search';
+      dialog.role='dialog';
+      dialog.innerHTML='<div role="menu"><button role="menuitem" data-icon="reply">Reply</button></div><input type="search">';
+      document.body.append(dialog);
+      dialog.lastElementChild.focus();
+    });
+    await ui.until(s=>!s.field.visible);
+    await page.keyboard.insertText('Search');
+    assert.equal(await page.locator('#contact-search input').inputValue(),'Search');
+    await page.evaluate(()=>{document.querySelector('#contact-search').remove();document.querySelector('#entry').focus();});
+    await ui.until(s=>s.field.visible && s.field.value==='Pending');
+    assert.deepEqual(await sent(),[]);
+    console.log('PASS a dialog with its own input stays isolated from the chat draft');
     for(const method of ['enter','click']){
       await load();
       await page.evaluate(()=>{

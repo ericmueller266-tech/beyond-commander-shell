@@ -366,13 +366,14 @@ function createSafeComposer(parent) {
             if(el)measure.observe(el);
         }
         if(document.hidden || !composerAdapter.active() || btSite.recording?.(el))return pause(null);
-        // Preserve the mounted textarea and selection under a native picker.
+        // Preserve the mounted textarea and selection under a native picker or message menu.
         // ready() still rejects sends while the dialog hides its owner.
         if(el && el===watching && !host.hidden && connected() &&
-            (el.closest('[aria-hidden=true]') || host.closest('[aria-hidden=true]')) && btSite.pickerCovers?.(el))return;
+            (el.closest('[aria-hidden=true]') || host.closest('[aria-hidden=true]')) && composerAdapter.coveredEditor(el))return;
         if(!visible(el))return pause(btSite.missingInline?.());
+        // A focused action list still blocks submission in watchComposer.
         if(parts && !parts.caption && !parts.editing && !parts.staged && composerAdapter.hasPreview(parts.footer) ||
-            modalBlocks(el,false,true) && !messageRules.picking?.(el))return pause(null);
+            modalBlocks(el,false,true,composerAdapter.actionMenu) && !messageRules.picking?.(el))return pause(null);
         if(!parts || !host.isConnected)return pause(btSite.requiresInline(el)?el:null);
         if(!connected()){
             retryLayout();

@@ -105,6 +105,8 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
       return {page,panel};
     }
     const {page,panel}=await openSignal();
+    await page.evaluate(()=>Quill.find(document.querySelector('.ql-container')).setText('😝','silent'));
+    await panel.checkNativeResidue(hooks,'.ql-editor','😝');
     const faces=page.locator('#faces'),emoji=page.locator('.FunStaticEmoji');
     async function closeAndPressEnter(outside,expected){
       if(outside)await page.mouse.click(790,370);
@@ -116,6 +118,8 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
       assert.equal(await page.evaluate(()=>opens),expected,'Enter reopened the emoji picker');
     }
     await panel.fill('field','这是什么 ');
+    await panel.checkActionMenu();
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
     await faces.click();
     await emoji.click();
     await panel.until(s=>s.field.value==='这是什么 😎');

@@ -13,13 +13,25 @@ internal sealed partial class BridgeTranslation
 
     static bool TranslatedOpener(string output,string source)
     {
-        var start = Regex.Match(source,@"^[“""'‘「『\s]*([我你他她]们?)[，,\s]*(?:当然|自然是|肯定|确实|绝对)");
-        if (!start.Success) return false;
-        string subject = start.Groups[1].Value switch {
-            "我"=>"i", "我们"=>"we", "你" or "你们"=>"you", "他"=>"he", "她"=>"she", _=>"they"
-        };
-        return Regex.IsMatch(output,@"^(?:of course|certainly|absolutely|sure)[,，\s]+"+subject+@"\b",Ignore)
-            && (!Regex.IsMatch(output,@"\b(help|assist)\b",Ignore) || Regex.IsMatch(source,"帮|协助|援助"))
+        // Keep stand-alone affirmations distinct from absolute negatives and
+        // reject a one-word reply if the source also contains a sentence.
+        var intro = Regex.Match(source,@"^[“""'‘「『\s]*(?:绝对|絕對|肯定|确实|確實)(?:的)?(?:[，,。.!！、\s…—-]+|$)");
+        if (intro.Success)
+        {
+            var lead = Regex.Match(output,@"^(?:absolutely|certainly|of course|sure)(?:[，,。.!！、\s…—-]+|$)",Ignore);
+            if (!lead.Success || Regex.IsMatch(source[intro.Length..],@"[\p{L}\p{N}]") !=
+                Regex.IsMatch(output[lead.Length..],@"[\p{L}\p{N}]")) return false;
+        }
+        else
+        {
+            var start = Regex.Match(source,@"^[“""'‘「『\s]*([我你他她]们?)[，,\s]*(?:当然|自然是|肯定|确实|绝对)");
+            if (!start.Success) return false;
+            string subject = start.Groups[1].Value switch {
+                "我"=>"i", "我们"=>"we", "你" or "你们"=>"you", "他"=>"he", "她"=>"she", _=>"they"
+            };
+            if (!Regex.IsMatch(output,@"^(?:of course|certainly|absolutely|sure)[,，\s]+"+subject+@"\b",Ignore)) return false;
+        }
+        return (!Regex.IsMatch(output,@"\b(help|assist)\b",Ignore) || Regex.IsMatch(source,"帮|协助|援助"))
             && (!Regex.IsMatch(output,@"\btranslat(e|ion)\b",Ignore) || Regex.IsMatch(source,"翻译|译文"))
             && (!Regex.IsMatch(output,@"\bprovide\b",Ignore) || source.Contains("提供"));
     }
