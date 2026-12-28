@@ -280,3 +280,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-D3	P0	Signal 跟进和备注存在同名字段时保留原始文件，拒绝覆盖与迁移，修复文件后能重试	tests/signal-panel-store/StabilityTests.cs	PASS ambiguous contact and note snapshots keep original bytes
 779-D4	P0	Signal 从较早副本恢复后，新建账号不能接手已有联系人、备注、译文、转写和共享配置	tests/signal-panel-store/StabilityTests.cs	PASS recovered account list never assigns retained bridge data
 779-D5	P0	Signal 不同账号共用资料编号或网页端口时拒绝读取、保存和恢复，保留原表和副本	tests/signal-panel-store/StabilityTests.cs	PASS separate account numbers and web ports on read, write and recovery
+779-W5	P1	顶栏连续关闭不能关掉最后一个标签页，明确失败后允许重新操作	tests/launch/WindowReady.cs	PASS concurrent tab close keeps the last page and retries rejected commands

@@ -896,15 +896,37 @@ internal static partial class Core
             case "close":
                 {
                     string id = J.Str(value) ?? "";
-                    var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")).Where(navPage).ToList();
-                    if (!pages.Any(x => J.S(x, "targetId") == id)) return forgetNavTarget(t, conn, id);
-                    if (pages.Count <= 1) { toast("这是最后一个标签页，关掉会关闭整个浏览器。要关浏览器请用左侧的关闭", "warn"); return false; }
+                    if (id == "" || conn.navClosing.Contains(id)) return false;
+                    bool retry = conn.navCloseAccepted.Contains(id);
+                    long revision = conn.navCloseRevision;
+                    var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
+                        .Where(navPage).Select(x => J.S(x, "targetId")).Where(x => x != "").ToHashSet();
+                    if (!stillSelected() || quitting || conn.navClosing.Contains(id)) return false;
+                    // 旧列表可能还包含已经确认消失的页面，不能用它放行最后一页。
+                    if (revision != conn.navCloseRevision || (!retry && conn.navCloseAccepted.Contains(id))) return false;
+                    if (conn.navCloseAccepted.RemoveWhere(x => !pages.Contains(x)) > 0) conn.navCloseRevision++;
+                    if (!pages.Contains(id)) return forgetNavTarget(t, conn, id);
+                    if (!pages.Any(x => x != id && !conn.navClosing.Contains(x) && !conn.navCloseAccepted.Contains(x)))
+                    {
+                        toast(pages.Count == 1 ? "这是最后一个标签页，关掉会关闭整个浏览器。要关浏览器请用左侧的关闭" :
+                            "其他标签页正在关闭，请至少保留一个标签页。", "warn");
+                        return false;
+                    }
+                    conn.navClosing.Add(id);
                     try
                     {
                         var result = await conn.Send("Target.closeTarget", new { targetId = id }, 4000);
                         if (J.IsFalse(J.Get(result, "success"))) throw new Exception("浏览器未能关闭这个标签页。");
+                        conn.navCloseAccepted.Add(id);
                     }
-                    catch (Exception e) { if (Regex.IsMatch(e.Message, "No target with given id found", RegexOptions.IgnoreCase)) return forgetNavTarget(t, conn, id); throw; }
+                    catch (TimeoutException) { conn.navCloseAccepted.Add(id); throw; }
+                    catch (Exception e) when (Regex.IsMatch(e.Message, "No target with given id found", RegexOptions.IgnoreCase))
+                    {
+                        conn.navCloseRevision++;
+                        return navConn(t) == conn && forgetNavTarget(t, conn, id);
+                    }
+                    finally { conn.navClosing.Remove(id); }
+                    if (navConn(t) != conn) return false;
                     forgetNavTarget(t, conn, id); return true;
                 }
             case "new":

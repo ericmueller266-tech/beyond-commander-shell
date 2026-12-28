@@ -37,6 +37,8 @@ assert '::notice title=Window::Workspace oldAccepted=False currentAccepted=True'
 for text in ('independent taskbar window','WebView2 isolation'):
     assert sum(line.startswith('PASS Google mini '+text) for line in google)==1
 windows=(out/'window.txt').read_text().splitlines()
+assert windows.count('PASS concurrent tab close keeps the last page and retries rejected commands')==1
+assert windows.count('tab close attempts=1 firstHeld=True')==1
 for route in ('monitor','direct','dock','park','reveal','rapid','theme'):
     for completed in ('True','False'):
         mode=f'download={completed} route={route}'
