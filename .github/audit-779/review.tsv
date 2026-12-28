@@ -40,5 +40,18 @@ tests/e2e/inject-host.cjs	all	CDP 双世界、请求应答、读取宿主内嵌�
 tests/fixtures/safe-editors.cjs	all	Lexical 选区、图片装饰器及粘贴行为。
 tests/fixtures/safe-panel.cjs	all	闭合阴影观测、真实点击及原生残留检查。
 tests/write-checks.cjs	all	同步模型证据、轮询和两次核对之间的变化。
-tests/launch/Program.cs	1-105	读取失败和信号桌面上下文片段。
+tests/launch/Program.cs	1-174	读取失败和信号桌面上下文片段。
 tests/launch/FinalHardening.cs	1-99	写入超时、语音资源租约和模型回退片段。
+tests/fixtures/regressions.tsv	all	259 项及 43 条历史 P0，8 项未定位。对静态锚点保留复核状态。
+tests/release-version.cjs	all	检查版本转换及说明的覆盖范围，不据此推断实际签名。
+tests/stability-registry.cjs	all	登记引用与唯一锚点、等级和负载输出边界。候选另增加五项。
+tests/e2e/bundle-references.cjs	all	对生成物的未解析引用做静态检查，不能证明已移除特定旧入口。
+src/Modules/ExtensionManifests.cs	all	枚举扩展清单与读取失败回退，746-62 仅指实现。
+src/Core/Core.R2_Inject.cs	all	双世界注入、注册回退和连接、正文模型与宿主核验、迁移和存储。停用旧扩展和异步落盘间的竞态需继续确认。
+src/Modules/PatchStore.cs	all	环境归属与版本、同步写入、删除、迁移及保存确认。结合 StorageSnapshots。
+src/Modules/DurableFile.cs	all	独立临时文件、写穿、同步替换与备份、取消中的写入。未覆盖硬断电。
+src/Modules/SecureFile.cs	all	旧版明文及受保护文件解码边界、读错与内容错误区分。
+src/Modules/Maintenance.cs	all	恢复前校验主表、暂存、事务撤销、备份轮转。损坏的同步基线须在读取时隔离。诊断白名单。
+tests/launch/StorageSnapshots.cs	all	临时目录、旧快照冲突、加密保存与并发撤销。新增客户基线回归。
+tests/launch/LaunchSmoke.csproj	all	宿主共享编译、字体及注入资源，条件复制网页桥。
+src/Core/Core.D2_Crm.cs	all	读取、归一化、三方合并、写盘与广播。单个基线损坏可在归一化后触发误删，候选改为按窗口重建。
