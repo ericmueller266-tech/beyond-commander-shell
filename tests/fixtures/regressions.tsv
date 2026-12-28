@@ -229,3 +229,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-P1	P1	空白受控输入框核实模型后提前结束等待，最终复核时模型变化或消失不得发送	tests/e2e/sites-send-safety.cjs	controlled editor commit and final recheck
 769-N1	P1	Signal 网页翻译新增的数字需逐个对应，不能因为原文含一个汉字数词就忽略全部差异	tests/e2e/signal-translation.mjs	Signal numeric review accounts for each converted numeral once
 769-K1	P2	环境旧选项无效时仍可导入后面的同一密钥有效配置，重复导入只保留一份	tests/key-recovery/Program.cs	failed environment option does not suppress a valid profile
+769-D3	P1	异步导出按点击时确认的范围和密码生成资料包，避免额外带出客户资料	tests/e2e/crm-import.cjs	导出等待快照期间改选范围或修改密码不影响已确认的资料包
