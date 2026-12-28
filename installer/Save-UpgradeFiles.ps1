@@ -49,7 +49,14 @@ $restoreFiles = foreach ($item in $saved) {
     if (!$target.StartsWith($App.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid backup path' }
     $path = $target
     while ($path -ne $App) {
-        if (Test-Path -LiteralPath $path) { Check-Path $path }
+        if (Test-Path -LiteralPath $path) {
+            Check-Path $path
+            # A directory at the leaf or a file above it would fail midway through the copy loop.
+            $isFile = $path -eq $target
+            if (($isFile -and [IO.Directory]::Exists($path)) -or (!$isFile -and [IO.File]::Exists($path))) {
+                throw "Rollback path type conflict: $path"
+            }
+        }
         $path = Split-Path -Parent $path
     }
     if ([IO.File]::Exists($target) -and (Get-FileHash -LiteralPath $target).Hash -eq $item.hash) { continue }

@@ -60,6 +60,37 @@ try {
         throw 'Rollback after unlocking did not restore all files'
     }
     Write-Output 'PASS locked destination rejected before restoring any file, retry succeeds'
+
+    # A later path can be occupied by the wrong kind of object after an interrupted upgrade.
+    $web = Split-Path -Parent $page
+    foreach ($collision in @($page,$web)) {
+        [IO.File]::WriteAllText($library, 'new')
+        if ($collision -eq $page) {
+            [IO.File]::Delete($page)
+            [void][IO.Directory]::CreateDirectory($page)
+        } else {
+            [IO.Directory]::Move($web, "$web.hold")
+            [IO.File]::WriteAllText($web, 'keep')
+        }
+        $blocked = $false
+        try { & $scriptFile -App $app -Restore }
+        catch { $blocked = $true }
+        if (!$blocked -or [IO.File]::ReadAllText($library) -ne 'new') {
+            throw 'Rollback mixed versions on a file/directory conflict'
+        }
+        if ($collision -eq $page) {
+            [IO.Directory]::Delete($page)
+        } else {
+            if ([IO.File]::ReadAllText($web) -ne 'keep') { throw 'Rollback removed a conflicting file' }
+            [IO.File]::Delete($web)
+            [IO.Directory]::Move("$web.hold", $web)
+        }
+        & $scriptFile -App $app -Restore
+        if ([IO.File]::ReadAllText($library) -ne 'old' -or [IO.File]::ReadAllText($page) -ne 'legacy') {
+            throw 'Rollback after resolving a path conflict failed'
+        }
+    }
+    Write-Output 'PASS rollback rejects both path conflicts before any copy and can retry'
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }
