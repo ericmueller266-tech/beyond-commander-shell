@@ -95,44 +95,6 @@ function isAllowedEndpoint(url, method) {
   if (WEATHER_HOSTS.has(url.hostname)) return false;
   return !url.search;
 }
-const reg = async () => {
-  try {
-    const list = await (await fetch(chrome.runtime.getURL('contentscript/wbx-scripts.json'))).json();
-    // Explicit allowlist: no arbitrary MAIN-world injection via edited JSON.
-    const allowed = new Map([
-      ['wbx-crm', { js:['contentscript/bt-contact-key.js','contentscript/wbx-crm.js'], world:'ISOLATED', matches:
-// #patterns crm
-       }],
-      ['wbx-translate', { js:['contentscript/bt-translate-core.js','contentscript/wbx-translate.js'], world:'ISOLATED', matches:
-// #patterns translate
-       }],
-      ['wbx-guard-main', { js:'contentscript/wbx-main-send-guard.js', world:'MAIN', matches:
-// #patterns guard
-       }]
-    ]);
-    if (!Array.isArray(list) || list.length !== allowed.size || list.some(s => {
-      const a = allowed.get(s.id);
-      return !a || s.world !== a.world || !Array.isArray(s.js) ||
-        JSON.stringify(s.js) !== JSON.stringify(Array.isArray(a.js) ? a.js : [a.js]) ||
-        !Array.isArray(s.matches) || JSON.stringify(s.matches) !== JSON.stringify(a.matches);
-    }) || new Set(list.map(s => s.id)).size !== allowed.size) throw Error('Invalid script configuration');
-    const owned = [...allowed.keys(), 'wbx-builtin-crm', 'wbx-builtin-translate'];
-    const old = await chrome.scripting.getRegisteredContentScripts();
-    const active = new Set(old.map(s => s.id));
-    const defs = list.map(s => ({
-      id:s.id,js:s.js,matches:s.matches,runAt:'document_start',
-      world:s.world,allFrames:false,persistAcrossSessions:true
-    }));
-    // Update in place: do not temporarily remove all existing protections.
-    const updates = defs.filter(s => active.has(s.id));
-    const additions = defs.filter(s => !active.has(s.id));
-    if (updates.length) await chrome.scripting.updateContentScripts(updates);
-    if (additions.length) await chrome.scripting.registerContentScripts(additions);
-    const stale = owned.filter(id => active.has(id) && !allowed.has(id));
-    if (stale.length) await chrome.scripting.unregisterContentScripts({ids:stale});
-    console.log('[WBX-USERJS] guarded registration ready',defs.map(s=>s.id).join(','));
-  } catch(e) { console.error('[WBX-USERJS] registration failed',e); }
-};
 const btStore = BTStorage.create(chrome.storage.local);
 globalThis.__btStore = btStore; // shared write queue for the data page (bt-data.js)
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
@@ -146,9 +108,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
 // Fixed local transport. Page messages cannot choose a URL or filesystem path.
 async function beyondContext(sender){
  const tab=await chrome.tabs.get(sender.tab.id);const partition=typeof tab.partitionId==='string'?tab.partitionId:''; // Chrome: one profile = one workspace
- const scope=partition===null?'unresolved-tab:'+sender.tab.id:'partition:'+partition;
+ const scope='partition:'+partition;
  const key='bt:translation:workspace-labels:v1',labels=(await chrome.storage.local.get(key))[key]||{};
- return{scope,identified:partition!==null,label:labels[scope]||null,defaultPartition:partition===''};
+ return{scope,identified:true,label:labels[scope]||null,defaultPartition:partition===''};
 }
 chrome.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!['__bt_translation_context_v46','__bt_translation_library_v46'].includes(message?.channel))return;
@@ -179,7 +141,8 @@ chrome.runtime.onConnect.addListener(port => {
       if (!m || typeof m !== 'object' || typeof m.url !== 'string') throw Error('invalid request');
       const method = typeof m.method === 'string' ? m.method.toUpperCase() : 'GET';
       const u = new URL(m.url);
-      if(m.data!==undefined&&(typeof m.data!=='string'||m.data.length>256000))throw Error('invalid body');
+      const data = m.data;
+      if (data !== undefined && (typeof data !== 'string' || data.length > 256000)) throw Error('invalid body');
       let customProfile=null;
       if(m.customChannel){
         if(!BTCustomChannels.isCustomProvider(m.customChannel)||method!=='POST')throw Error('invalid custom channel');
@@ -187,10 +150,9 @@ chrome.runtime.onConnect.addListener(port => {
         const saved=(await chrome.storage.local.get(key))[key];
         customProfile=BTCustomChannels.normalizeCustomProfile(m.customChannel,saved?.profiles?.[m.customChannel]);
         if(u.href!==customProfile.url)throw Error('custom endpoint changed');
-        const body=JSON.parse(m.data);if(customProfile.apiFormat!=='gemini'&&body.model!==customProfile.model)throw Error('custom model changed');
+        const body=JSON.parse(data);if(customProfile.apiFormat!=='gemini'&&body.model!==customProfile.model)throw Error('custom model changed');
       }else if (!isAllowedEndpoint(u, method)) throw Error('endpoint not allowed');
-      if (m.data !== undefined && (typeof m.data !== 'string' || m.data.length > 256000)) throw Error('invalid body');
-      if (method === 'GET' && m.data != null) throw Error('GET cannot have a body');
+      if (method === 'GET' && data != null) throw Error('GET cannot have a body');
       if (m.headers != null && (typeof m.headers !== 'object' || Array.isArray(m.headers))) throw Error('invalid headers');
       const headers = new Headers();
       for (const [name, value] of Object.entries(customProfile?BTCustomChannels.customHeaders(customProfile):(m.headers||{}))) {
@@ -204,7 +166,7 @@ chrome.runtime.onConnect.addListener(port => {
       const duration = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(Math.max(rawTimeout,1000),localHy ? 125000 : 45000) : 22000;
       timer = setTimeout(() => { timedOut = true; ac.abort(); }, duration);
       const r = await fetch(u.href, {
-        method, headers, body: method === 'GET' ? undefined : m.data,
+        method, headers, body: method === 'GET' ? undefined : data,
         signal: ac.signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer'
       });
       if (Number(r.headers.get('content-length')) > 2000000) throw Error('response too large');

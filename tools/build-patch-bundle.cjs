@@ -82,7 +82,6 @@ function compile(source, target, translator = false) {
     } else if (active) {
       if (line.startsWith('// #include ')) output.push(compile(moduleSource(line.slice(12)), target, translator));
       else if (line === '// #composer-pictographs') output.push('return ' + JSON.stringify(fs.readFileSync(path.join(frontend, 'fonts/Pictographs.woff2'), 'base64')) + ';');
-      else if (line.startsWith('// #patterns ')) output.push(JSON.stringify(patterns(line.slice(13))));
       else if (line.startsWith('// #caller ')) output.push(callerCheck(line.slice(11)));
       else if (line === '// #factories') output.push(adapterFactories(target, translator));
       else if (line === '// #translate-scope') output.push(translationScope(target));

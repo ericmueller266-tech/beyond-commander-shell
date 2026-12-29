@@ -229,6 +229,23 @@ jobs:
           node tools/build-patch-bundle.cjs payload/resources/app/patch
           python3 .github/audit-779/font.py
           cut -d: -f2-3 evidence/callers.txt | paste -sd ' ' | sed 's/^/::notice title=Callers::/'
+      - name: Verify static registration and compiled background
+        if: contains(github.event.head_commit.message, '[workers-779]')
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/worker"
+          mkdir -p "$previous"
+          git archive 592c2f2f3777022832932672161f15f357c2fac9 frontend tools/build-patch-bundle.cjs | tar -x -C "$previous"
+          node "$previous/tools/build-patch-bundle.cjs" "$previous/old"
+          built=payload/resources/app/patch
+          for file in background/worker.js inject/bundle-isolated.js inject/signal-desktop.js; do
+            echo "::notice::size $file $(wc -c < "$previous/old/$file") -> $(wc -c < "$built/$file")"
+          done
+          for file in manifest.json contentscript/wbx-scripts.json inject/bundle-main.js; do
+            cmp "$previous/old/$file" "$built/$file"
+          done
+          node --test tests/{adapters,patch-inject,stability,stability-registry,media-drawer}.cjs > workers.tap 2>&1 || { grep -E 'not ok|error:|Error:|actual:|expected:' workers.tap | cut -c1-140 | sed 's/^/::error::/'; exit 1; }
+          grep -E '^# (pass|fail)|^ok .*Badoo|^ok .*registration' workers.tap | sed 's/^/::notice::/'
       - name: Measure the three translation targets and both isolated worlds
         run: |
           set -euo pipefail

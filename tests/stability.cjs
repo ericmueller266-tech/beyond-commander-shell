@@ -293,9 +293,17 @@ test('Badoo registration covers all worlds and only admits regional chat callers
         for(const path of ['/messages/','/login','/profile/123'])assert.equal(allowed(host,path),false);
     }
     for(const host of ['evilbadoo.com','badoo.com.evil.com','-x.badoo.com','a..badoo.com'])assert.equal(allowed(host),false);
+    // The shipped manifest supplies both initial registration and recovery on existing tabs.
+    const manifest = JSON.parse(read('manifest.json'));
+    const {groups, loadedKey} = vm.runInNewContext(extract(worker,'const groups = () => (chrome.runtime.getManifest()', 'const checking = new Map()')+';({groups,loadedKey})',
+        {chrome:{runtime:{getManifest:()=>manifest}}});
+    assert.doesNotMatch(worker,/\.registerContentScripts\(/);
     for(const pattern of ['https://badoo.com/*','https://*.badoo.com/*']){
-        assert.equal(worker.split(pattern).length-1,2);
-        const groups=JSON.parse(read('manifest.json')).content_scripts.filter(g=>g.matches.includes('https://pof.com/*'));
-        assert.ok(groups.length && groups.every(g=>g.matches.includes(pattern)));
+        const required = manifest.content_scripts.filter(g=>g.matches.includes('https://pof.com/*'));
+        assert.ok(required.length && required.every(g=>g.matches.includes(pattern)));
+        const active = groups().filter(g=>g.matches.includes(pattern));
+        assert.deepEqual(Array.from(active,loadedKey).filter(Boolean).sort(),['guard','translate']);
+        assert.ok(active.every(g=>g.run_at==='document_start'));
+        assert.ok(active.some(g=>g.world!=='MAIN' && g.js.includes('contentscript/wbx-input-lock.js')));
     }
 });
