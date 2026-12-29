@@ -44,8 +44,16 @@ test('rejects sustained load and memory regressions at both high loads',()=>{
     'retainedMiB','heapMiB','rssMiB','anonymousMiB','actionsMs','switchP95Ms','scrollP95Ms','readyMs',
     'cpuMs','nodes','hiddenControls']){
     const pairs=trials();
-    pairs[0].B.at(index)[metric]+=10000;
-    gate(pairs);
+    // A single noisy pair is tolerated only below the independent hard limit.
+    if(metric==='sendP95Ms'){
+      pairs[0].B.at(index)[metric]+=100;
+      gate(pairs);
+      pairs[0].B.at(index)[metric]+=9900;
+      assert.throws(()=>gate(pairs),/send P95 exceeds 500 ms/);
+    }else{
+      pairs[0].B.at(index)[metric]+=10000;
+      gate(pairs);
+    }
     for(const p of pairs.slice(1))p.B.at(index)[metric]+=10000;
     assert.throws(()=>gate(pairs),new RegExp(metric));
   }
