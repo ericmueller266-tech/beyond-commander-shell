@@ -660,6 +660,35 @@ jobs:
           foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
             if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }
           }
+  attachments:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[attachments-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Count attachment deliveries in the packaged drawer
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/media-drawer.cjs tests/whatsapp-gif.cjs tests/stability-registry.cjs
+          node - payload/resources/app/patch/inject <<'JS'
+          const sites=require('./tests/e2e/sites-send-safety.cjs')
+          const log=console.log
+          console.log=(...args)=>log('::notice title=Drawer::',...args)
+          require('playwright').chromium.launch().then(async browser=>{
+            try {
+              await sites.checkWhatsAppAttachmentMenu(browser)
+              await sites.checkAttachmentHandoff(browser)
+            } finally {await browser.close()}
+          }).catch(e=>{console.error('::error::'+e.message.split('\n')[0]); process.exitCode=1})
+          JS
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')
     runs-on: ubuntu-latest

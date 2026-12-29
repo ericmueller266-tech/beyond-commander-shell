@@ -1646,6 +1646,9 @@ async function checkAttachmentHandoff(browser) {
         window.events=[];window.done=false;
         const main=document.querySelector('main'),controller=new AbortController();
         main.innerHTML='<textarea></textarea>'+(['input','change'].includes(mode)?'<input type=file><input type=file>':'');
+        window.received=[];
+        window.notice='';
+        if(mode==='file-late')main.insertAdjacentHTML('beforeend','<input type=file accept="video/*">');
         if(mode==='other')main.innerHTML='<section data-conversation-id="mine"><textarea></textarea></section>'+
           '<section data-conversation-id="other"><input type=file></section>';
         if(mode==='occupied'){
@@ -1660,6 +1663,21 @@ async function checkAttachmentHandoff(browser) {
           main.addEventListener(type,e=>{
             events.push([type,active]);
             if(mode===type)active=false;
+            if(mode.endsWith('-late') || mode==='drop-only'){
+              // The site queues the file, retaining its own input. Its preview can be a canvas or a later network response.
+              if(type==='change')received.push(['file',e.target.files[0].name]);
+              if(type==='paste' && mode!=='drop-only'){
+                e.preventDefault();
+                received.push(['paste',e.clipboardData.files[0].name]);
+              }
+              if(type==='drop'){
+                const file=e.dataTransfer.files[0];
+                received.push(['drop',file.name]);
+                const preview=document.createElement('video');
+                preview.src=URL.createObjectURL(file);
+                main.append(preview);
+              }
+            }
             if(['ok','other','occupied'].includes(mode)&&type==='paste'){
               const preview=document.createElement('video');
               preview.src=URL.createObjectURL(e.clipboardData.files[0]);
@@ -1668,7 +1686,7 @@ async function checkAttachmentHandoff(browser) {
           },{capture:true,signal:controller.signal});
         }
         openBeyondMediaDraft({ui:document.querySelector('#ui'),editor,current:()=>active,
-          notify:()=>window.done=true,onClose:()=>controller.abort()});
+          notify:message=>{window.notice=message;window.done=true;},onClose:()=>controller.abort()});
       };
     });
     for (const mode of ['input','change','focus','paste','dragenter','dragover','ok','other','occupied']) {
@@ -1687,6 +1705,18 @@ async function checkAttachmentHandoff(browser) {
       assert(state.events.every(([,active])=>active),mode+' must not transfer files to a different chat');
       await page.evaluate(()=>closeBeyondMediaDraft());
     }
+    const deliveries=[];
+    for(const mode of ['file-late','paste-late','drop-only','paste-late']){
+      await page.evaluate(mode=>begin(mode),mode);
+      await page.locator('.bt-media-tile').click();
+      await page.getByRole('button',{name:'作为视频加入草稿'}).click();
+      await page.waitForFunction(()=>done,null,{timeout:5000});
+      deliveries.push(await page.evaluate(()=>({received,notice})));
+    }
+    console.log('media deliveries '+JSON.stringify(deliveries.map(d=>d.received.length)));
+    assert.deepEqual(deliveries.map(d=>d.received),['file','paste','drop','paste'].map(type=>[[type,'clip.mp4']]),
+      'one media file per gesture even without an immediate blob preview');
+    for(const {notice} of deliveries)assert.match(notice,/核对/);
     assert.deepEqual(errors,[]);
     console.log('PASS media attachment handoff');
   } finally { await page.close(); }
@@ -1867,4 +1897,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={chatRoutes,editorKind,fixture,mountEditor};
+module.exports={chatRoutes,editorKind,fixture,mountEditor,checkAttachmentHandoff,checkWhatsAppAttachmentMenu};
