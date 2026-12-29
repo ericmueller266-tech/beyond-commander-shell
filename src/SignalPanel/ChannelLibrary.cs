@@ -198,9 +198,24 @@ internal static class ChannelLibrary
         if (!File.Exists(file)) return new JsonObject { ["version"] = 1, ["revision"] = 0, ["items"] = new JsonArray() };
         if (new FileInfo(file).Length > MaxBytes) throw Failure("统一通道库文件过大，未覆盖", 409);
         JsonNode data;
-        try { data = JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8).TrimStart('﻿')); }
+        try
+        {
+            // 保存任意一条通道都会轮换整份备份，不能用替代字符修补损坏的 UTF-8。
+            var raw = new UTF8Encoding(false, true).GetString(File.ReadAllBytes(file));
+            data = JsonNode.Parse(raw.StartsWith('\uFEFF') ? raw[1..] : raw);
+            CheckFields(data);
+        }
         catch { throw Failure("统一通道库无法读取，未覆盖，请保留原文件", 409); }
         return Normalize(FromDisk(data));
+
+        // JsonObject 延迟构建属性表，重复字段要在规范化丢弃未知内容之前发现。
+        static void CheckFields(JsonNode node)
+        {
+            if (node is JsonObject fields)
+                foreach (var pair in fields) CheckFields(pair.Value);
+            else if (node is JsonArray rows)
+                foreach (var row in rows) CheckFields(row);
+        }
     }
 
     static void ValidateRequest(JsonNode request)
