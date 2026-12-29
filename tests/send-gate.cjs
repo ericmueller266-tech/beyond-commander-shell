@@ -238,6 +238,28 @@ test('unverified Chinese and punctuation stay blocked even with a positive host 
   }
 });
 
+test('IME commit boundary does not pin a discarded editor',async()=>{
+  // Run the GC probe outside timed measurements. No test fixture or draft owns this node.
+  const {execFileSync}=require('node:child_process');
+  const script=`
+    const create=eval('('+require('node:fs').readFileSync(process.argv[1],'utf8')+')');
+    const gate=create({now:()=>101});
+    function finish(){
+      const editor={};
+      gate.endComposition(editor);
+      if(!gate.justCommitted(editor))throw Error('commit lost');
+      return new WeakRef(editor);
+    }
+    const discarded=finish();
+    setImmediate(()=>{
+      global.gc();
+      if(discarded.deref())throw Error('IME keeps detached editor alive');
+      if(gate.justCommitted({}))throw Error('commit crossed editors');
+    });
+  `;
+  execFileSync(process.execPath,['--expose-gc','-e',script,__dirname+'/../frontend/core/send-gate.js']);
+});
+
 test('IME signals and exact 100 ms commit boundary', () => {
   const { gate, el, ...f } = fixture();
   for (const signal of [{ isComposing: true }, { keyCode: 229 }])

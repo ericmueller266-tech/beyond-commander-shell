@@ -159,6 +159,60 @@ async function orphanHistory(browser){
   }
 }
 
+// Track observer ownership independently of GC timing and the test's own DOM handles.
+async function removedFooter(browser){
+  const page=await browser.newPage({serviceWorkers:'block'});
+  try{
+    const site='www.messenger.com/t/123';
+    await page.route('**/*',r=>r.request().isNavigationRequest()?
+      r.fulfill({contentType:'text/html',body:fixture(site,true)}):r.abort());
+    const key='gm:translate:chat-tr-all-v3:https://www.messenger.com';
+    store[key]={...store[key],draft:'edge',reverse:'off',bubble:'off',lang:'en'};
+    const session=await page.context().newCDPSession(page);
+    await session.send('Page.enable');
+    await session.send('Page.addScriptToEvaluateOnNewDocument',{worldName:'bt_patch',source:`
+      globalThis.ResizeObserver=class extends ResizeObserver {
+        track=new Set();
+        observe(el,...options){
+          super.observe(el,...options);
+          if(el.id==='entry'&&!this.track.has(el)){
+            this.track.add(el);
+            el.dataset.watches=String(Number(el.dataset.watches||0)+1);
+          }
+        }
+        unobserve(el){
+          super.unobserve(el);
+          if(this.track.delete(el))el.dataset.watches=String(Number(el.dataset.watches)-1);
+        }
+        disconnect(){for(const el of this.track)this.unobserve(el);super.disconnect();}
+      };`});
+    await attach(session,[]);
+    await page.goto('https://'+site);
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    await page.locator('#entry').evaluate(mountEditor,'lexical');
+    const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+    await ui.until(s=>s.field.clickable);
+    await ui.fill('field','Preserve draft');
+    await page.waitForFunction(()=>Number(document.querySelector('#entry').dataset.watches)>=2);
+    await page.evaluate(()=>{
+      window.oldFooter=document.querySelector('footer');
+      oldFooter.remove();
+      dispatchEvent(new Event('resize'));
+    });
+    await ui.until(s=>!s.field.visible);
+    const retained=await page.evaluate(()=>Number(oldFooter.querySelector('#entry').dataset.watches));
+    console.log('::notice::detached editor observer count='+retained);
+    assert.equal(retained,0,'removed toolbar retains a composer observer');
+    await page.evaluate(()=>{
+      document.querySelector('main').append(oldFooter);
+      dispatchEvent(new Event('resize'));
+    });
+    await ui.until(s=>s.field.visible && s.field.clickable);
+    await page.waitForFunction(()=>Number(document.querySelector('#entry').dataset.watches)>=2);
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
+  }finally{await page.close();}
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -167,6 +221,7 @@ async function orphanHistory(browser){
     await page.close();
     await history(browser);
     await orphanHistory(browser);
+    await removedFooter(browser);
     console.log('PASS live composer candidates and detached history cleanup');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

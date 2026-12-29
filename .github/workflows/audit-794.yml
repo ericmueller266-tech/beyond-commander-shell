@@ -8,14 +8,10 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  profile:
-    if: contains(github.event.head_commit.message, '[measure]')
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [trace, memory]
+  reproduce:
+    if: contains(github.event.head_commit.message, '[repro]')
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,85 +19,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Prepare offline synthetic pages
-        run: |
-          mkdir numeric
-          { echo "$ImageOS $ImageVersion $(node -v) $(nproc)"; free -m; uptime; } > numeric/runner.txt
+      - run: |
+          git fetch --depth=1 --no-tags origin "$BASE"
+          git diff --exit-code "$BASE" HEAD -- frontend src
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Profile
-        env:
-          MODE: ${{ matrix.mode }}
+      - name: Probe original editor references
         run: |
-          for task in $(if [[ "$MODE" == memory ]]; then echo plain active; else echo trace; fi); do
-            node tests/e2e/audit-794.cjs payload/resources/app/patch/inject "$task"
-          done
-      - name: Summarize counters
+          set +e
+          node --test tests/send-gate.cjs > "$RUNNER_TEMP/unit" 2>&1
+          a=$?
+          node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject > "$RUNNER_TEMP/ui" 2>&1
+          b=$?
+          echo "::notice::unit=$a ime_retained=$(grep -c 'Error: IME keeps detached editor alive' "$RUNNER_TEMP/unit") browser=$b $(grep 'detached editor observer count' "$RUNNER_TEMP/ui")"
+          grep -oE 'composer-lifetime.cjs:[0-9]+|TimeoutError|AssertionError' "$RUNNER_TEMP/ui" | sed 's/^/::notice::/'
+          exit $((a+b))
+      - name: Probe unchecked metrics
+        if: always()
+        run: |
+          node - <<'JS'
+          const {checkResult}=require('./tests/e2e/stability-run.cjs');
+          const fake=[1,5,10,20,25,30,50].map(pages=>'LOAD '+JSON.stringify({pages,actionsMs:1,readyMs:1,fillMs:1,sendMs:1,fillP95Ms:1,sendP95Ms:1,heapMiB:1,retainedMiB:1,longTasks:0})).join('\n');
+          checkResult('--load-full',fake);
+          console.log('::notice::weekly accepted zero SAMPLES rows');
+          JS
+      - name: Identify storage, layout and host paths for review
         if: always()
         run: |
           python - <<'PY'
-          import json,glob
-          for f in glob.glob('numeric/*.jsonl'):
-            rows=[json.loads(l) for l in open(f)]
-            if 'trace' in f:
-              for r in sorted(rows,key=lambda r:-r['send'])[:5]:
-                print('::notice::trace',r['count'],r['i'],r['click'],round(r['send']),[(p[0],p[2] if p[0]=='verifyDraft' else '',round(p[3]-r['start'])) for p in r['phases']],[(e[0],round(e[3]-r['start'])) for e in r['events'] if e[3]>=r['start']])
-            else:
-              for cycle in (1,2):
-                print('::notice::',f,cycle,[(r['phase'],r['n'],r['sum']) for r in rows if r['cycle'] in (0,cycle)])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: profile-${{ matrix.mode }}-${{ github.run_id }}
-          path: numeric
-          retention-days: 30
-  review:
-    if: contains(github.event.head_commit.message, '[measure]')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Trace the historical sample and locate regression entries
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir evidence
-          gh run download 52445905979 -n replay-52445905979-1 -D "$RUNNER_TEMP/history"
-          python - <<'PY'
-          import json,os,collections,csv
           from pathlib import Path
-          for file in Path(os.environ['RUNNER_TEMP'],'history').rglob('run.log'):
-            hist=[]
-            for line in file.read_text().splitlines():
-              if line.startswith('RESOURCES '):
-                _,r,data=line.split(' ',2)
-                hist.append([int(r)]+[int(json.loads(data)[x]) for x in ('rssMiB','anonymousMiB','heapMiB','nodes','listeners')])
-              if line.startswith('SAMPLES '):
-                f=json.loads(line[8:])
-                if f['pages']==50:
-                  print('::notice::history page-order send',*[round(float(x),2) for x in f['send']])
-                  Path('evidence/history50.json').write_text(json.dumps({k:f[k] for k in ['send','fill','switch']}))
-            if hist:
-              print('::notice::history rs anon heap nodes listeners',hist)
-              Path('evidence/history.json').write_text(json.dumps(hist))
-          build=Path('.github/workflows/build.yml').read_text()
-          tally=collections.Counter()
-          with open('evidence/regression.tsv','w') as out:
-            print('id','severity','path','occurrences','line','direct build reference','status',sep='\t',file=out)
-            for row in list(csv.reader(open('tests/fixtures/regressions.tsv'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
-              key,level,_,path,anchor=row
-              src=Path(path).read_text()
-              n=src.count(anchor) if anchor!='-' else 0
-              line=src[:src.find(anchor)].count('\n')+1 if n else None
-              print(key,level,path,n,line,path in build,'待核对断言与执行',sep='\t',file=out)
-              tally[(level, 'none' if n==0 else 'one' if n==1 else 'multi')]+=1
-          print('::notice::',dict(tally))
+          import re
+          for f in ['frontend/patch/contentscript/wbx-translate.js.in','src/Core/Core.R2_Inject.cs','frontend/adapters/pof.js']:
+            s=Path(f).read_text().splitlines()
+            print('::notice::',f,[(i+1,re.search(r'\b(?:function|class|void|Task|bool|string) [\w]+',l)[0]) for i,l in enumerate(s) if re.search(r'\b(?:function|class|void|Task|bool|string) [\w]+',l) and re.search(r'context|scan|write|paste|observer|visible|layout|session|disposed?|inject|composer|editor|watch|sync\(|readMessages|release|pending|draft|pump|history|message|settings',l,re.I)])
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: history-794
-          path: evidence
-          retention-days: 30
