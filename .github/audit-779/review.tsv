@@ -240,3 +240,60 @@ frontend/core/translation-request.js	all	各通道配置、人工修订、缓存
 frontend/core/translation-appearance.js	all	应用译文样式，兼容调色、字号选项与网页气泡装饰。祖先扫描最多六层。
 frontend/core/translation-preferences.js	all	会话、默认、标记、修订和共享同步及一次升级。每加一项重复枚举现有键，大设置需实测。
 tests/settings-merge.cjs	all	兼容后台取出合并函数。并行新增和删除、同项本页优先、未动项保留最新，共四组。起始常量依赖行号。
+frontend/inject/chat-credentials.js	all	主世界在允许的 HTTPS 范围处理 publicKey 请求，其他凭据调用保留原接收者和返回值。未接触账号。
+frontend/inject/signal-desktop-green.js	all	仅顶层 background 页面建立绿色握手、选择行和长轮询，关闭唤醒等待者，不启动翻译保护。
+frontend/inject/signal-desktop-guard.js	all	隔离世界心跳、监听释放、未读卡、复制选择、标题与列表身份、Esc、媒体及表情选择和最终事件。临时 ID 与失联时保护分别核查。
+signer/Program.cs	all	独立 Windows STA 启动及按屏幕 DPI 初始化。只核对编译。
+signer/Signer.csproj	all	独立 WinExe 与共用授权源链接。签发工具不随安装发布。
+signer/SignerForm.cs	all	选择文件、失败状态、释放资源、到期日、复制和记录。实际签发、账号与剪贴板均未操作。加载失败后旧输出可能留在界面。
+src/NativeGuard/BeyondGuard.csproj	all	win-x64 原生库、编译前资源清单及共享代码顺序。
+src/NativeGuard/Exports.cs	all	核对 v1 调用约定、缓冲长度、返回值及完整 UTF-8 错误前缀。仅功能兼容。
+src/Host/GuardClient.cs	all	核对宿主加载、模块复用、授权调用、资源顺序及返回值清理。未使用现场授权信息。
+tests/native-guard/Check-Release.ps1	all	核对成品与暂存目录同一 DLL、无调试文件并执行 ABI 检查。
+tests/native-guard/GuardTests.csproj	all	编译实际导出与生成清单，测试程序集走相同资源顺序。
+tests/native-guard/Program.cs	all	测试专用数据验证 UTF-8 边界、授权结果、原生 ABI、主程序与四种资源文件对应。
+tools/guard-manifest.cjs	all	四个构建后脚本逐件拒绝空文件并按 v1 顺序写资源清单。
+src/License.cs	all	核对机器信息读取失败时的兼容分支、版本日期和共享数据格式的功能路径，不使用真实凭据。
+tests/license/LicenseCheck.csproj	all	测试工程仅链接授权数据格式的共用文件。
+tests/license/Program.cs	all	仅测试专用发行者及合成授权，核对代次、重复读取、到期和机器绑定结果。
+src/Guard.cs	all	异常退出的守护快照、管道、消息派发、窗口抢救及超时退出。进程强制关闭与多窗共用同一 PID、标识复用有风险。未触发真实崩溃。
+src/Modules/DragGuard.cs	all	鼠标动作和前台快捷键、输入法状态观察及重试释放，拖动放行移动，命中测试有 15ms 上限。系统负载下的调度延迟仍未验。
+src/Core/Core.N_Health.cs	all	内存与 CPU 样本、重入和开窗提示。进程 CPU 只计主进程。资源提醒拒绝后仍能沿用 60 秒免提示，需核实。
+src/Core/Core.P_Res.cs	all	背景资源处理、内存去重、保护会话、冻结中断和健康汇总。异步枚举后各页仍可能导航，统计无法保证消息送达。
+src/Modules/BackgroundSaver.cs	all	父子进程树、同进程最宽松等级、唤醒和退出恢复。快照两秒内可能过期，PID 复用与普通子进程影响待验。
+src/Perf.cs	all	主线程队列、IPC、消息与页面延迟统计，持锁归集、释放后写日志；窗口取样不能判定整机故障。
+src/Host/BrandDialog.cs	all	主题、圆角、字体句柄、辅助键、长文本、模态回退与菜单。YesNo 默认 No；三选项取消快捷键需按调用方核实。
+src/Core/Core.G_Chrome.cs	all	分身目录精确匹配、接回、退出自动重开限频、恢复与旧扩展迁移、补丁失败。非普通分身异常接回时要继续确认管道和接管。
+installer/Test-FirstInstall.ps1	all	临时普通用户清理安装路径后静默首装并等激活窗，实际激活不执行
+installer/Test-FirstInstallRunner.ps1	all	创建临时用户并限定安装目录 ACL，等待六分钟后核对退出及清理
+installer/Test-RunningUpgrade.ps1	all	限托管机，锁 zip 回退退出5、遗留 pak 占用、旧面板和孤儿工作进程、运行中升级、卸载重装及快捷方式，同一构建模拟旧版
+installer/BeyondCommander.iss	all	普通用户安装和旧配置选择、签名、备份恢复和启动顺序，卸载默认留资料，显式清本地目录时重解析路径未实测
+installer/Check-NativeSignalUpgrade.ps1	all	核对既有进程路径并探测旧目录文件删除共享，未实际接管旧客户端
+installer/Close-CommanderForSetup.ps1	all	同会话同路径，标题转义与可调整窗口过滤排除辅助窗，发送关机询问或激活关闭后等65秒
+installer/Restore-Previous.ps1	all	固定401回退校验和备份 config.json，不恢复旧配置，未执行
+installer/Save-UpgradeFiles.ps1	all	备份目录路径与预检、旧面板标志决定回退版本，最后才移除不存在于旧版的标志，专项核验
+installer/Update-RunningBridge.ps1	all	Prepare、Resume、Rollback、Stop 对进程目录时间和会话的约束，部分面板的监听归属和同名账号重启边界需核
+installer/Verify-WebView2.ps1	all	微软签名及启动期间持有文件，解析重启码但不执行重启
+installer/install-voice-runtime.ps1	all	本地或官方 VC++ 包来源及签名校验、退出和收尾，未另行执行
+tests/bridge-upgrade-accounts.ps1	all	PS5.1 合成双账号，本目录孤儿与其他目录 Node 进程区分，卸载后不留恢复记录
+tests/upgrade-panel-flag.ps1	all	新旧标志两态、坏副本、写锁及文件目录冲突，检查未写和解除故障后恢复，缺标记自身被锁
+tests/setup-close-title.ps1	all	隐藏测试窗口只检查自身消息，旧版及自定义标题、模态框替换，未向真实窗口投递
+installer/SignalDesktopStart.ps1	all	桌面视图缓存3秒，按名、目录和编号验证启动，已有主进程和待启动任务分开；参数从生成脚本插入
+installer/SignalImport.ps1	all	枚举已运行主进程、快捷方式和默认目录，重查目录及显式确认后按 PID、路径、时间请求关闭，导入保留源目录
+installer/SignalLocations.ps1	all	显式与常规候选直接按存在性，其他自定义安装目录再核对签名，信任边界有差异
+installer/SignalNodeRepair.ps1	all	修复副本固定摘要，同目录临时替换，竞争时复查目标，仅超时重试版本探测
+installer/SignalStartup.ps1	all	资料编号与端口分离，读取活动端口并在有 PID 时核实唯一监听者，最多等50秒
+installer/SignalStatusBatch.cs	all	禁代理、Cookie 和重定向，八任务按原顺序返回环回请求，1秒单项，调用方同步等全部
+installer/SignalUpdateIndex.cs	all	只读快照按名及目录分类，兼容空格未加引号路径；同时收录首词，近似目录误判风险
+installer/SignalUpdateWatch.ps1	all	按四秒采样和三分钟历史判断恢复，稳定10秒再启、45秒后重查桥，旧路径依赖名称与进程快照，版本变化时首次见默认进程有专门排除
+tests/signal-update-watch.ps1	all	提取旧面板函数并模拟进程和时钟，更新、默认档保护、不同启动参数、断线重连及无更新，独立脚本额验首见时点
+tests/signal-node-repair.ps1	all	提取真实预制面板函数，坏副本未替换、恢复后执行 JS、超时两档及拒绝执行不重试
+tests/signal-dynamic-port.mjs	all	合成本地两服务和端口文件，改号触发重连、缺文件等待和固定模式，未覆盖同号重启
+installer/signal-dynamic-port.patch	all	桥重连监听文件每两秒同步读，关闭清理计时器，同号复用且自动重试耗尽可能漏恢复
+src/SignalPanel/PanelApp.Background.cs	all	退出联动8秒，托盘租约和旧停车处理。升级监视以名称存3分钟历史，用户停止受互斥保护；默认档首见于更新帧和旧脚本结果不同，跟进身份复用
+tests/signal-panel-store/ProcessTests.cs	all	目录和参数表、临时节点修复、版本超时、候选安装目录、双栈监听、状态归属、桥包定位、日志末80行和自启快捷方式
+tests/signal-panel-store/AppTests.cs	all	临时假客户端和本机环回面板，核对旧版字段类型、排队启停、授权与代理遮蔽、诊断、转写和退出顺序，UI 分支检查桌面入口
+tests/signal-panel-store/ExtrasTests.cs	all	工作台编码和旧绑定、资源与扩展来源、共享库并发与大对象、语音重开及跨目录迁移后重启路径
+src/SignalPanel/PanelApp.Storage.cs	all	语音互斥，停所有账号、校验使用者和转写锁、切换新路径并更新已有快捷方式；StopOne 未作废更新恢复计划
+src/SignalPanel/PanelApp.Extras.cs	all	绑定按 profile 和 partition，创建幂等，设置落盘时复核。媒体、语音与通道均有独立入口，通道库写入与迁移并发风险。工作台启动仅按名称排队
+src/SignalPanel/PanelHost.cs	all	互斥、端口应答、会话标记、存储及桥准备、自动排队、后台周期和退出清理。自动启动任务仅留名称；端口任意应答会提前返回

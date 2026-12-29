@@ -17,23 +17,23 @@ tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、合成响应
 tests/e2e/signal-translation.mjs	all	复查全文与补齐提醒依赖后的发送函数。单次查看拒发和恢复不得提前确认；vm 不能代替原生按键。
 tests/e2e/sites-send-safety.cjs	all	逐条核对原平台主循环、定位与新加的 startup-forms。保留独立启动保护和纯回车场景。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
-tests/fixtures/regressions.tsv	all	原 259 条与新增 27 条，含 9 项新增 P0 及 Z1 时区和 P2 工作台设置。
+tests/fixtures/regressions.tsv	all	原259条与新增30条，10项新增P0，含恢复账号身份D8、Z1、P2、W6和I1
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
-tests/stability-registry.cjs	all	原 259 条保留，D5、D6、D7 的 P0 唯一断言、W5、Z1、P2 必需。
+tests/stability-registry.cjs	all	核对历史和新增P0含D8，以及窗口W3至W6、Z1、P2和I1
 tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验会话后才处理发起时任务。
 .github/audit-779/font.py	all	锁定字库、索引、PNG 与注入路径校验。
 .github/audit-779/receipt.cjs	all	核对所有种子及逐轮结果，原始输入分段之和必须与总用时吻合，旧产物不假定有分段。
 .github/workflows/stability.yml	all	先核对基线，再串行运行，交换先后顺序。归档回读后放行下一阶段。
 tests/e2e/gv-layout.cjs	all	预览时序、切换、双草稿及自然焦点，合成接收器逐次记录 ID。未覆盖真实上传。
-.github/audit-779/summary.py	all	核对分段计时、历史、构建、窗口和归档。增加客户面板及资料包两处实际通过标志。
+.github/audit-779/summary.py	all	读取窗口日志核实拒绝后再次确认、保留全部停泵与关页断言，独立标记同提交构建的执行。
 .github/audit-779/ranges.cjs	all	仅取唯一定位最窄 V8 区间的最大次数。不能证明单句断言结果。
-.github/workflows/audit-779.yml	all	独立分支只读，逐级回读与补丁回放。核对资料包、捆绑 Node 落盘和 Unicode 输入，工作台正式版与候选交替计时检查输出一致。
+.github/workflows/audit-779.yml	all	逐级只读回放、资料重试和交替计时。提示放行与回退重试、PS5.1 两模式、原生更新及手动与自动四条启动路径的计数核验
 .github/workflows/build.yml	all	只检查，限制原始截图及工具上传，保留矩阵及安装升级，分支需另核触发条件。
 src/Core/Core.F1_Tabs.cs	all	隐藏后再显示按队列顺序，首次停靠显示先探测，否则异步。复查归属。刚响应就停泵仍有风险。
 src/Core/Core.O_Lift.cs	all	按句柄异步隐藏，移除浮起恒假分支。拖动时仍走动画和 IPC 回执。
 src/Core/Tab.cs	all	待隐藏句柄由标签保存，窗口消失和重新显示时复位。
-tests/launch/WindowReady.cs	all	独立 STA 停泵七种路径有无下载、前台与恢复。控制关闭回执验证最后一页、快速重复、切走及明确拒绝后重试。
+tests/launch/WindowReady.cs	all	保留停泵、前台交接、并发关闭，真实资源提醒拒绝后再次申请、默认否、重入、明确同意与到期复问。
 src/Core/Core.F2_Layout.cs	all	后台停放复用按句柄异步隐藏。应用切换后前台交接仍需实际桌面复核。
 frontend/adapters/whatsapp.js	all	去掉只有文本节点的原生抽屉边线，保留有子元素时全部布局；52396740109。
 tests/e2e/wa-language.cjs	all	原侧栏拖动和重挂后追加独立分隔线与异步导入测试。
@@ -63,10 +63,10 @@ src/SignalBridge/NotesStore.cs	all	旧备注表和新备注头分别拒绝歧义
 installer/signal-durable-writes.patch	all	兼容包对合法 JSON 逐对象检查属性名，忽略字符串内转义，禁用重名字段文件的保存和迁移。
 tools/prepare-signal-node.cjs	all	固定脚本增加原表、恢复副本、保存前三处编号检查与新账号五类目录保留。D4/D5。
 tests/signal-panel-store.ps1	all	准备后面板实际读取与恢复、旧资料跳号、不同账号共用编号的六个场景；保留正常路径。
-src/SignalPanel/PanelApp.Accounts.cs	all	新建时跳过旧主表恢复后残存的五类资料。不更改原账号和历史目录。779-D4。
+src/SignalPanel/PanelApp.Accounts.cs	all	新建时跳过遗留五类资料，原接口仍返回名称，新建即启动在同次存储变更中取得资料身份，拒绝排队后替换
 src/SignalPanel/PanelStore.cs	all	主表、副本、保存与迁移共用正数编号唯一性判断，复用启动器数值转换。冲突时保留原表。D5。
-src/SignalPanel/PanelApp.cs	all	视图、健康状态、设置与入口均复用存储层数值解析，启动前读取已核对的账号表。
-src/SignalPanel/PanelAccounts.cs	all	启动器统一按面板同样的数字读取旧版配置；未改变启动命令及监听方式。
+src/SignalPanel/PanelApp.cs	all	健康与设置沿用存储层数字转换，手动启动在选择目标时保存资料身份，出队核对
+src/SignalPanel/PanelAccounts.cs	all	统一资料编号转换。启动队列可额外持有更新前的身份值，出队重读校验后才启动。原单参入口、去重、取消和顺序保留
 src/SignalPanel/PanelData.cs	all	删除拒绝共用的编号，保持与旧删除程序对应的错误消息，仍保留对被删行的端口范围核对。
 tests/signal-panel-store/Program.cs	all	提取旧面板存储函数时同时包含兼容端口检查，保留未准备旧版的互读入口。
 tests/signal-import.ps1	all	验证准备后账号存储，再单独提取新建和保留编号函数，检查新号和导入移除。
@@ -85,3 +85,12 @@ src/SignalBridge/TimeZoneNames.cs	all	锁定捆绑运行库，新增 Europe/Kyiv
 tools/Update-SignalTimeZones.ps1	all	ICU 不枚举所有别名，固定补入已核实五个新旧名字，仍逐项通过运行库有效性检查。
 tests/translation-dialogue.cjs	all	独立上下文统计累计枚举的键，五个字典满额不丢、超额拒绝、保留字、输入不变及往返一致。
 frontend/core/translation-preferences.js	all	五张表按输入依次计数，保留错误顺序、样本数上限、2 MiB 及一次迁移。P2。
+src/Core/Core.N_Health.cs	all	确认框处于活动状态时禁止重入，重新申请不沿用否决，只有同意才在一分钟内免问。W6。
+installer/Save-UpgradeFiles.ps1	all	全部文件预检后、复制旧程序之前移除新版专属标记，预检后新发生的写入失败仍不保证整体原子性
+tests/upgrade-panel-flag.ps1	all	两种拒绝删除的共享方式须保留新程序和标记，普通文件占用时也不删标记，释放后可完整回退旧面板
+src/SignalPanel/PanelApp.Background.cs	all	每轮核对更新前后账号名称、目录、资料编号和网页端口，身份变化时取消旧历史和两段恢复计划，桌面启动前再读，网页排队绑定快照
+installer/SignalUpdateWatch.ps1	all	兼容面板每轮以独立值核对账号身份，取消同名替换的历史和待恢复计划。已交旧启动器后变化仍有风险
+tests/signal-update-watch.ps1	all	保留更新时序和正常启动，补测账号路径或网页端口在三个阶段变化，不影响另一账号
+tests/signal-panel-store/BackgroundTests.cs	all	更新时8个停止、8个身份变化、正常下一轮与出队前替换。手动、工作台、自启和新建四条入口均核验错误提示
+src/SignalPanel/PanelHost.cs	all	启动单次生成身份快照，保留跳过自启、批量自启和托盘后台退出顺序。启动前账户更换由队列复验
+src/SignalPanel/PanelApp.Extras.cs	all	工作台已绑定账号请求启动，将解析时的身份随名称排队，状态或备注更新不影响复查
