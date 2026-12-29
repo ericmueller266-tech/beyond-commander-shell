@@ -11,6 +11,9 @@ jobs:
   evidence:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[checks-only]')
     runs-on: ubuntu-latest
+    env:
+      BEFORE_ROUTES: b78ba8f1c3a1a09e13b0a7be07f7ffc172ff7a85
+      ROUTES: 9d552892a3c662d9de16359854295c92e9e910f3
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -229,6 +232,17 @@ jobs:
           node tools/build-patch-bundle.cjs payload/resources/app/patch
           python3 .github/audit-779/font.py
           cut -d: -f2-3 evidence/callers.txt | paste -sd ' ' | sed 's/^/::notice title=Callers::/'
+      - name: Rebuild both sides of the MAIN address matcher change
+        run: |
+          set -euo pipefail
+          for rev in "$BEFORE_ROUTES" "$ROUTES"; do
+            dir="$RUNNER_TEMP/$rev"
+            mkdir -p "$dir"
+            git archive "$rev" frontend tools/build-patch-bundle.cjs | tar -x -C "$dir"
+            node "$dir/tools/build-patch-bundle.cjs" "$dir/output"
+          done
+          git diff --exit-code "$BEFORE_ROUTES" "$ROUTES" -- frontend/core frontend/patch/contentscript frontend/inject
+          cmp "$RUNNER_TEMP/$ROUTES/output/inject/bundle-main.js" payload/resources/app/patch/inject/bundle-main.js
       - name: Verify static registration and compiled background
         if: contains(github.event.head_commit.message, '[workers-779]')
         run: |
@@ -241,9 +255,10 @@ jobs:
           for file in background/worker.js inject/bundle-isolated.js inject/signal-desktop.js; do
             echo "::notice::size $file $(wc -c < "$previous/old/$file") -> $(wc -c < "$built/$file")"
           done
-          for file in manifest.json contentscript/wbx-scripts.json inject/bundle-main.js; do
+          for file in manifest.json contentscript/wbx-scripts.json; do
             cmp "$previous/old/$file" "$built/$file"
           done
+          cmp "$previous/old/inject/bundle-main.js" "$RUNNER_TEMP/$BEFORE_ROUTES/output/inject/bundle-main.js"
           node --test tests/{adapters,patch-inject,stability,stability-registry,media-drawer}.cjs > workers.tap 2>&1 || { grep -E 'not ok|error:|Error:|actual:|expected:' workers.tap | cut -c1-140 | sed 's/^/::error::/'; exit 1; }
           grep -E '^# (pass|fail)|^ok .*Badoo|^ok .*registration' workers.tap | sed 's/^/::notice::/'
       - name: Measure the three translation targets and both isolated worlds
@@ -263,7 +278,11 @@ jobs:
               print('file','779','before_cleanup','candidate','gzip779','gzip_before','gzip_candidate',sep='\t',file=out)
               for p in ('inject/bundle-main.js','inject/bundle-isolated.js','inject/signal-desktop.js','contentscript/wbx-translate.js','inject/signal-desktop-green.js'):
                   files=[(root/p).read_bytes() for root in (temp/os.environ['BASE']/'output',prior,pathlib.Path('payload/resources/app/patch'))]
-                  if p.endswith(('main.js','green.js')):
+                  if p.endswith('main.js'):
+                      assert files[1]==(temp/os.environ['BEFORE_ROUTES']/'output'/p).read_bytes()
+                      assert files[2]==(temp/os.environ['ROUTES']/'output'/p).read_bytes()
+                      assert b'function matchesManifest(' in files[2] and b'sourceURL' not in files[2]
+                  elif p.endswith('green.js'):
                       assert files[1]==files[2]
                   else:
                       assert all('tabs:[chat,memory]' in src.decode() for src in files)
