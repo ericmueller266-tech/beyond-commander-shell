@@ -37,6 +37,28 @@ static partial class BridgeDiffTests
         }
     }
 
+    internal static async Task CheckRequestIdioms()
+    {
+        var mock = new TranslationMock { Calls = new(), Responses = new() };
+        using var client = new HttpClient(mock);
+        var translator = new BridgeTranslation(client);
+        foreach (var (text, pay) in new[] {
+            ("我请你帮我确认一下金额。", false), ("我请你不要付款。", false), ("我请你提供订单号。", false),
+            ("今天我请客。", true), ("今天我请你！", true), ("我请你吃饭。", true)
+        })
+        {
+            var input = new JsonObject { ["provider"]="hymt", ["text"]=text, ["to"]="en", ["context"]=new JsonArray("Them: earlier") };
+            mock.Responses.Add(new JsonObject { ["status"]=200, ["raw"]="""{"choices":[{"message":{"content":"Synthetic response"}}]}""" });
+            using var body = new MemoryStream(Encoding.UTF8.GetBytes(input.ToJsonString()));
+            var result = await translator.Post(body, default);
+            string prompt = (string)mock.Calls.Last()["body"]["messages"][0]["content"];
+            if (result.Status != 200 || mock.Calls.Count != mock.Responses.Count || !prompt.EndsWith(text) ||
+                prompt.Contains("it's on me") != pay || prompt.Contains("Them: earlier") == pay)
+                throw new Exception("Unexpected payment reference: " + text);
+        }
+        Console.WriteLine("PASS bridge request and payment references retain intended context");
+    }
+
     internal static async Task CheckTruncatedTranslations()
     {
         var mock = new TranslationMock { Calls = new(), Responses = new() };

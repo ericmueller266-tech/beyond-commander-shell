@@ -634,6 +634,20 @@ jobs:
           Get-Content diff.txt | Select-String -Pattern '^FAIL bridge diff:|^PASS bridge diff: (every step|C# reads|Node reads)|error CS[0-9]+|Unhandled exception' | Select-Object -First 20 | ForEach-Object { Write-Host "::notice title=Paired::$($_.Line)" }
           if ($code -ne 0) { exit $code }
           if (!(Select-String -Quiet -Path diff.txt -SimpleMatch 'PASS bridge diff: every step')) { throw 'comparison missing' }
+      - name: Check translation references in the shipped bundle and native dictionary
+        if: always() && contains(github.event.head_commit.message, '[idiom-779]')
+        shell: pwsh
+        run: |
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) {throw 'bundle'}
+          node tests/bridge-diff/generate-idioms.mjs
+          if ($LASTEXITCODE) {throw 'dictionary'}
+          git diff --exit-code --quiet HEAD -- src/SignalBridge/BridgeIdioms.json
+          if ($LASTEXITCODE) {throw 'dictionary differs'}
+          node --test tests/local-translate-accuracy.cjs tests/translate-core.test.cjs tests/stability.cjs tests/stability-registry.cjs 2>&1 | Tee-Object -FilePath idioms.txt
+          $code = $LASTEXITCODE
+          Get-Content idioms.txt | Select-String -Pattern 'Chinese requests|我请你|^not ok |^# (pass|fail)' | ForEach-Object { Write-Host "::notice title=Idioms::$($_.Line)" }
+          exit $code
       - name: Verify ambiguous storage and recovery in a temporary directory
         if: always()
         shell: pwsh
@@ -641,6 +655,7 @@ jobs:
           dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-stability 2>&1 | Tee-Object -FilePath check.txt
           $code = $LASTEXITCODE
           Get-Content check.txt | Select-String -Pattern 'Bridge identity|Unsafe profile|PASS separate account|Recovered identity:|PASS recovered account|Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 7 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
+          Get-Content check.txt | Select-String -Pattern 'payment reference' | ForEach-Object { Write-Host "::notice title=Idioms::$($_.Line)" }
           if ($code -ne 0) { exit $code }
           foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
             if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }

@@ -373,6 +373,7 @@ internal static class StabilityTests
     public static void Run()
     {
         CheckBridgeIdentity();
+        BridgeDiffTests.CheckRequestIdioms().GetAwaiter().GetResult();
         CheckRecoveredAccountData();
         CheckAmbiguousSnapshots();
         CheckNestedAccountDelete();
