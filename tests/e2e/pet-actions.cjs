@@ -122,10 +122,15 @@ const ui=path.resolve(process.argv[2]);
     await page.getByLabel('自定义图像模型 ID').fill('example-image-v1');
     await page.getByLabel('AI 动作描述').fill('抱着爱心转圈');
     await page.getByLabel('AI 动作密钥').fill('sk-test');
-    await page.getByRole('button',{name:'AI 画动作'}).click();
+    await page.evaluate(()=>{
+      window.pendingSaves=0;
+      window.holdSave=new Promise(resolve=>window.finishSave=resolve);
+    });
+    await page.getByRole('button',{name:'AI 画动作'}).dblclick();
+    assert.equal(await page.evaluate(()=>{window.finishSave();window.holdSave=null;return window.pendingSaves;}),1);
     await page.getByText('新动作「抱着爱心转圈」已加进右键菜单').waitFor();
     // 填的密钥存进指挥舱；画图时界面不带密钥，主程序用存好的
-    assert.deepEqual(await page.evaluate(()=>window.aiCalls.map(c=>[c[0],c[1],c[2]])),[['','data:image/png;base64,','抱着爱心转圈']]);
+    assert.deepEqual(await page.evaluate(()=>window.aiCalls.map(c=>[c[0],c[1],c[2]])),[['@saved:commander-1','data:image/png;base64,','抱着爱心转圈']]);
     assert.equal(await page.evaluate(()=>window.aiCalls[0][3]),'example-image-v1');
     assert.equal(await page.getByLabel('自定义图像模型 ID').inputValue(),'example-image-v1');
     assert.deepEqual(await page.evaluate(()=>window.savedKeys.map(k=>[k.provider,k.key])),[['openai','sk-test']]);
@@ -281,6 +286,9 @@ const ui=path.resolve(process.argv[2]);
     console.log('Pet receipt',JSON.stringify({pending,saved:result[0],generated:result[1].length,selected:result[1][0]==='@saved:commander-2'}));
     assert.deepEqual(result[1].slice(0,1),['@saved:commander-2'],'portrait uses newly saved account');
     assert.deepEqual([pending,...result],[1,2,['@saved:commander-2']],'one key save and one portrait per selection');
+    await page.getByText('使用指挥舱里保存的 OpenAI 密钥（•••• ture）').waitFor();
+    await page.locator('[data-pet-refresh]').click();
+    await until(page,()=>window.modelQueries.at(-1)==='@saved:commander-2');
     assert.deepEqual(failures,[]);
     console.log('pet-actions: ok');
   }finally{await browser.close();}

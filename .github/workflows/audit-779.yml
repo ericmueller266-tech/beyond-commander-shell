@@ -967,12 +967,23 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - uses: actions/checkout@v4
+        if: contains(github.event.head_commit.message, '[pet-779]') || contains(github.event.head_commit.message, '[settings-779]')
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: fixture
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /Signal-web/signalwebapp-main.zip
       - name: Verify a held key save using synthetic accounts and a local image stub
         if: contains(github.event.head_commit.message, '[pet-779]') || contains(github.event.head_commit.message, '[settings-779]')
         run: |
           set -eo pipefail
           node tests/e2e/pet-actions.cjs payload/resources/app/ui 2>&1 | tee pet.log || { grep -E 'Pet receipt|TimeoutError|AssertionError|Error:|pet-actions.cjs:|waiting for' pet.log | cut -c1-160 | sed 's/^/::error::/'; exit 1; }
           grep '^Pet receipt' pet.log | sed 's/^/::notice::/'
+          mkdir -p payload/Signal-web
+          cp fixture/Signal-web/signalwebapp-main.zip payload/Signal-web/
+          node tests/e2e/personalization.cjs payload/resources/app/ui 2>&1 | tee theme.log || { grep -E 'TimeoutError|AssertionError|Error:|personalization.cjs:|waiting for' theme.log | cut -c1-160 | sed 's/^/::error::/'; exit 1; }
           node --test tests/stability-registry.cjs
       - name: Retry channel editing and cancel local analysis in the packaged UI
         if: contains(github.event.head_commit.message, '[settings-779]')

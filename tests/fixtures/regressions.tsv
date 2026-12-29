@@ -307,3 +307,5 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-D15	P0	局域网分享限当前账号，不能复用或修改本机多账号共用的常用动图记录	tests/signal-panel-store/AdultGifTests.cs	LAN account cannot read local recent selections
 779-D16	P1	常用动图文件写入失败时未移除的记录仍可重试，其他本机窗口重读时不得恢复旧项	tests/signal-panel-store/AdultGifTests.cs	recent delete retry reaches disk
 779-P3	P2	Signal 网页端分卷导出按本次会话时区复用日期格式，每条消息按顺序只导出一次	installer/signal-tests/chat-split.test.mjs	one day formatter per export and one occurrence per message
+779-K3	P0	桌宠有旧密钥时生成形象和查询模型均用刚保存的账号，保存失败不生成	tests/e2e/pet-actions.cjs	portrait uses newly saved account
+779-K4	P1	桌宠形象或动作保存密钥期间连续双击只保存一次，成功后只生成一次	tests/e2e/pet-actions.cjs	one key save and one portrait per selection

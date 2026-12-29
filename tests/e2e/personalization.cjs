@@ -156,10 +156,10 @@ async function run(){
     // 填的密钥存进指挥舱首页「AI 密钥」，生成时界面不带密钥（主程序用存好的）
     window.savedKeys=[];
     window.bt=new Proxy({}, {get:(o,k)=>k==='aiKeySave'?async r=>{window.savedKeys.push(r);return {ok:true,id:'commander-1'};}:
-      k==='aiKeys'?async()=>window.savedKeys.map(r=>({provider:r.provider,mask:'•••• '+r.key.slice(-4)})):
+      k==='aiKeys'?async()=>window.savedKeys.map(r=>({id:'commander-1',provider:r.provider,mask:'•••• '+r.key.slice(-4)})):
       k==='generatePetPortrait'?async(secret,png,style,model)=>{
       if(model!=='gpt-image-2.5-sunburst')throw Error('wrong model');
-      if(secret!==''||window.savedKeys[0]?.key!=='test-only'||!png.startsWith('data:image/png;'))throw Error('missing reference');
+      if(secret!=='@saved:commander-1'||window.savedKeys[0]?.key!=='test-only'||!png.startsWith('data:image/png;'))throw Error('missing reference');
       const img=new Image();img.src='pet-dog.webp';await img.decode();
       const c=document.createElement('canvas');c.width=c.height=512;c.getContext('2d').drawImage(img,0,0);
       return {png:c.toDataURL()};
