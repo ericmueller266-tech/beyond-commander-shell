@@ -112,3 +112,26 @@ diff --git a/public/adult-media-picker.js b/public/adult-media-picker.js
 +        if (!closed && previewing === g) { backToGrid(); search(''); }
 +      } }) : null;
      const doSend = async format => {
+diff --git a/test/adult-gif-sources-r6.test.mjs b/test/adult-gif-sources-r6.test.mjs
+--- a/test/adult-gif-sources-r6.test.mjs
++++ b/test/adult-gif-sources-r6.test.mjs
+@@ -7,3 +7,10 @@
+ const memFs = () => { const files = new Map(); return {files,
+-  readFileSync:(p)=>{ if(!files.has(p)) throw new Error('ENOENT'); return files.get(p); },
++  readFileSync:(p)=>{ if(!files.has(p)) throw Object.assign(new Error('ENOENT'),{code:'ENOENT'}); return Buffer.from(files.get(p)); },
++  openSync:(p,mode)=>{
++    assert.equal(mode,'wx');
++    if(files.has(p)) throw Object.assign(new Error('EEXIST'),{code:'EEXIST'});
++    files.set(p,''); return 7;
++  },
++  closeSync:fd=>assert.equal(fd,7),
++  unlinkSync:p=>files.delete(p),
+   writeFileSync:(p,d)=>files.set(p,String(d)), renameSync:(a,b)=>{files.set(b,files.get(a));files.delete(a);} }; };
+@@ -66,2 +73,3 @@
+   assert.deepEqual(JSON.parse(fs.files.get(file)).map(x=>x.id),['gp-a2']);
++  assert.deepEqual([...fs.files.keys()],[file]);
+ });
+@@ -91,2 +99,2 @@
+-  const fs = {readFileSync:p=>files.get(p), writeFileSync(){}, renameSync(){}};
++  const fs = {readFileSync:p=>Buffer.from(files.get(p)), writeFileSync(){}, renameSync(){}};
+   const r = createAdultGifService({fetcher:async()=>{throw new Error('no');}, recentFile:'/r.json', fs}).recent().results;
