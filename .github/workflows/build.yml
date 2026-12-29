@@ -25,6 +25,11 @@ env:
   PAYLOAD_REF: 13767995f1a9b1014e68a8ae7278143052b73b11
 
 jobs:
+  performance:
+    uses: ./.github/workflows/stability.yml
+    with:
+      gate: true
+
   signal-compat:
     strategy:
       fail-fast: false
@@ -280,7 +285,7 @@ jobs:
     # 只有打包任务会创建 GitHub Release。
     permissions:
       contents: write
-    needs: [e2e, ffmpeg, wizard, signal-compat]
+    needs: [e2e, ffmpeg, wizard, signal-compat, performance]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -336,6 +341,10 @@ jobs:
       - name: Test instance handoff
         shell: pwsh
         run: ./tests/commander-reopen.ps1
+
+      - name: Test verified bridge probes, staged engine downloads and import paths
+        shell: pwsh
+        run: ./tests/audit-hardening.ps1
 
       - uses: actions/setup-dotnet@v4
         with:

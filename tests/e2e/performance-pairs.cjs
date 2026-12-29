@@ -14,7 +14,8 @@ const median = xs => {
 // Small floors account for timer granularity and near-zero event counts.
 const limits = {
   fillP95Ms:[1.15,5], sendP95Ms:[1.12,10], sendMs:[1.10,8],
-  actionsMs:[1.12,100], readyMs:[1.15,200], longTasks:[1.25,4],
+  actionsMs:[1.12,100], readyMs:[1.15,200], longTasks:[1.25,4], cpuMs:[1.15,100],
+  nodes:[1.03,100], hiddenControls:[1,0],
   retainedMiB:[1.03,2], heapMiB:[1.05,4], rssMiB:[1.025,16], anonymousMiB:[1.04,10],
   switchP95Ms:[1.25,2], scrollP95Ms:[1.20,4], over500:[1,0]
 };
@@ -44,6 +45,8 @@ function measurements(log,inject){
     }
     assert.equal(row.fillP95Ms,row.latency.fill.p95);
     assert.equal(row.sendP95Ms,row.latency.send.p95);
+    assert(Math.abs(sample.send.reduce((total,v)=>total+v,0)/row.pages-row.sendMs)<.011,
+      'mean send time differs from samples');
     const over500=sample.send.filter(v=>v>500).length;
     assert.equal(row.latency.send.over500,over500);
     return {...row,over500,switchP95Ms:row.latency.switch.p95,scrollP95Ms:row.latency.scrollFrame?.p95};
@@ -58,7 +61,7 @@ function compare(pairs, report=console.log){
       if(metric==='scrollP95Ms' && row.pages<30 && row[metric]==null)continue;
       const value=row[metric];
       assert(Number.isFinite(value) && value>=0,metric+' missing at '+row.pages);
-      if(metric.endsWith('MiB') || metric==='sendP95Ms')assert(value>0,metric+' is zero');
+      if(metric.endsWith('MiB') || ['sendP95Ms','cpuMs','nodes'].includes(metric))assert(value>0,metric+' is zero');
     }
   }
   const errors=[];
@@ -73,6 +76,7 @@ function compare(pairs, report=console.log){
     }
     // Don't average away a severe, one-order-only stall such as the 779 trace.
     b.forEach((r,i)=>{
+      if(r.sendP95Ms>500)errors.push(pages+' pages, pair '+(i+1)+': send P95 exceeds 500 ms');
       if(r.over500>=a[i].over500+2 && r.sendP95Ms>1.4*a[i].sendP95Ms+40)
         errors.push(pages+' pages, pair '+(i+1)+': repeated send stalls');
     });
