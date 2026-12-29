@@ -213,6 +213,61 @@ async function removedFooter(browser){
   }finally{await page.close();}
 }
 
+// The library is data, but a closed tool's last list and its handlers can be discarded.
+async function closedToolbox(browser){
+  const page=await browser.newPage({serviceWorkers:'block'});
+  const key='gm:translate:chat-tr-all-v3:https://www.messenger.com';
+  const original=store[key], errors=[];
+  page.on('pageerror',e=>errors.push(e.name));
+  try{
+    const site='www.messenger.com/t/123';
+    await page.route('**/*',r=>r.request().isNavigationRequest()?
+      r.fulfill({contentType:'text/html',body:fixture(site,true)}):r.abort());
+    const terms=Array.from({length:300},(_,i)=>({id:'term'+i,source:'Term '+i,target:'Value '+i,language:'en'}));
+    store[key]={...original,bubble:'off',draft:'edge',reverse:'off',lang:'en',
+      productivity:{version:1,phrases:[{id:"phrase",title:"Example",body:"Synthetic reply"}],terms,autoReview:false}};
+    const session=await page.context().newCDPSession(page);
+    await attach(session,[]);
+    await page.goto('https://'+site);
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    await page.locator('#entry').evaluate(mountEditor,'lexical');
+    const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+    await ui.until(s=>s.field.clickable);
+    await ui.fill('field','Keep this draft');
+    const toggle=page.locator('#bt-rail [data-bt-action="tools"]');
+    const box=page.locator('#bt-translation-productivity');
+    const body=box.locator('.bp-body');
+    const samples=[];
+    for(const way of ['escape','button','insert']){
+      await toggle.click();
+      await box.waitFor({state:'visible'});
+      const count=await body.locator('.bp-card').count();
+      const before=await body.locator('*').count();
+      console.log('::notice::tool '+way+' list='+count+' open='+before);
+      assert.equal(count,300,'reopening should render the complete library');
+      assert.equal(await body.getByText('Term 299 → Value 299',{exact:true}).count(),1);
+      if(way==='escape')await page.keyboard.press('Escape');
+      else if(way==='button')await box.locator('.bp-head button').click();
+      else {
+        await box.getByRole('button',{name:'常用回复',exact:true}).click();
+        await body.getByRole('button',{name:'填入草稿',exact:true}).click();
+      }
+      await box.waitFor({state:'hidden'});
+      if(way!=='insert')assert.ok(await toggle.evaluate(b=>document.activeElement===b),'restore toolbox focus');
+      if(way!=='insert')await ui.until(s=>s.field.value==='Keep this draft');
+      samples.push(await body.locator('*').count());
+    }
+    console.log('::notice::closed toolbox child counts='+samples.join(','));
+    assert.deepEqual(samples,[0,0,0],'closed toolbox retained a rendered library');
+    await ui.until(s=>s.field.value==='Keep this draft\nSynthetic reply');
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
+    assert.deepEqual(errors,[]);
+  }finally{
+    store[key]=original;
+    await page.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -222,6 +277,7 @@ async function removedFooter(browser){
     await history(browser);
     await orphanHistory(browser);
     await removedFooter(browser);
+    await closedToolbox(browser);
     console.log('PASS live composer candidates and detached history cleanup');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
