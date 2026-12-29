@@ -1188,6 +1188,30 @@ jobs:
           path: handoff/
           retention-days: 14
           if-no-files-found: error
+  prior-metrics:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[prior-metrics-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    env:
+      ARCHIVED_SHA: 82368956e5c556074715139037ddf88680cce7a6
+      ARCHIVED_RUN: '52408976543'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: handoff-779-52408976543-1
+          run-id: ${{ env.ARCHIVED_RUN }}
+          github-token: ${{ github.token }}
+          path: handoff
+      - name: Confirm archived measurements
+        run: |
+          (cd handoff && sha256sum -c SHA256SUMS)
+          python3 .github/audit-779/digest.py
   previous:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
@@ -1317,6 +1341,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/audit-779/summary.py
+      - name: Check measurements and historical execution ranges
+        run: python3 .github/audit-779/digest.py
       - name: Verify packaged files
         if: always()
         run: |
