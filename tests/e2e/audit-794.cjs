@@ -66,6 +66,27 @@ async function sample(browser,tabs,phase,cycle){
  const cdp=await browser.newBrowserCDPSession();
  try{
  const {processInfo}=await cdp.send('SystemInfo.getProcessInfo');
+ if(process.platform==='win32'){
+   const ids=processInfo.map(p=>Number(p.id));
+   const script=`
+     $ErrorActionPreference='Stop'
+     Add-Type -Namespace Audit -Name Gui -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetGuiResources(System.IntPtr handle,uint flags);'
+     $rows=foreach($p in (Get-Process -Id ${ids.join(',')} -ErrorAction SilentlyContinue)){
+       [pscustomobject]@{id=$p.Id;working=$p.WorkingSet64;privateBytes=$p.PrivateMemorySize64;handles=$p.HandleCount;threads=$p.Threads.Count;gdi=[Audit.Gui]::GetGuiResources($p.Handle,0);user=[Audit.Gui]::GetGuiResources($p.Handle,1)}
+     }
+     $mem=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
+     [pscustomobject]@{rows=@($rows);systemCommit=$mem.CommittedBytes;available=$mem.AvailableMBytes}|ConvertTo-Json -Depth 4 -Compress`;
+   const win=JSON.parse(require('node:child_process').execFileSync('pwsh',['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8',windowsHide:true}));
+   const rows=processInfo.map(({type,id,cpuTime})=>{
+     const rec=win.rows.find(p=>p.id===id);
+     if(!rec)return {type,cpuTime};
+     const {id:_,...rest}=rec;
+     return {type,cpuTime,...rest};
+   });
+   const sum=['working','privateBytes','handles','threads','gdi','user'].map(key=>rows.reduce((s,r)=>s+r[key],0));
+   record('win',{at:now(),phase,cycle,n:tabs.length,rows,sum,commit:win.systemCommit,avail:win.available});
+   return;
+ }
  const rows=[];
  for(const {id,type,cpuTime} of processInfo){
    let metrics;
@@ -92,6 +113,11 @@ async function memory(){
  try{
  const tabs=[];
  await sample(browser,tabs,'empty',0);
+ if(mode==='counters'){
+   tabs.push(await open(browser,0));
+   await sample(browser,tabs,'one',0);
+   return;
+ }
  for(let cycle=1;cycle<=2;cycle++){
    for(let i=0;i<50;i++){
      tabs.push(await open(browser,i));

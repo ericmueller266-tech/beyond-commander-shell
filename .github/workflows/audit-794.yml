@@ -8,46 +8,61 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  disconnected:
-    if: contains(github.event.head_commit.message, '[queue]')
+  workspace:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/resources/app/patch/
+            !/resources/app/ui/
+            !/resources/app/send-guard/
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Prepare browser and original bundle
+      - name: Prepare identical isolated workspace
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
-          git fetch --no-tags --depth=1 origin "$BASE"
-          git worktree add --detach comparison "$BASE"
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Measure disconnected queue and stable redraw
+      - name: Run workspace cases and preserve all assertion positions
         run: |
-          set +e
-          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject
-          a=$?
-          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject --desktop
-          b=$?
-          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --fixed
-          c=$?
-          node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
-          d=$?
-          echo "::notice::web=$a desktop=$b fixed=$c redraw-after=$d"
-          exit $((a+b+c+d))
-      - name: Classify prior diagnostic failures
-        if: always()
+          python - <<'PY'
+          import subprocess,shlex,re
+          from pathlib import Path
+          steps=Path('.github/workflows/build.yml').read_text().split('            workspace)')[1].split(';;')[0]
+          fail=0
+          for entry in steps.splitlines():
+            if not entry.strip():continue
+            args=shlex.split(entry)
+            assert args[0]=='node'
+            p=subprocess.run(args,capture_output=True,text=True)
+            if p.returncode:
+              fail+=1
+              log=p.stdout+'\n'+p.stderr
+              print('::notice::',args[1],re.findall(r'[a-z0-9-]+\.cjs:\d+|AssertionError|ReferenceError|SyntaxError|TimeoutError|Cannot find module .[a-z-]+.',log)[-15:],re.findall(r'^not ok \d+ - [\w .-]{1,80}',log,re.M)[:5],flush=True)
+          print('::notice::workspace failures',fail)
+          exit(bool(fail))
+          PY
+  prior:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Locate previous failures by assertion or timeout
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
           import os,re,subprocess,json
-          for run in [52454575890,52455528214,52455557386,52455814453]:
+          for run in [52455557386,52455814453,52455528214,52456010022]:
             def get(path):return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path])
             for j in json.loads(get('runs/'+str(run)+'/jobs?per_page=50'))['jobs']:
               if j['conclusion']!='failure':continue
@@ -55,35 +70,10 @@ jobs:
               except Exception as e:
                 print('::warning::No job log',j['id'],type(e).__name__)
                 continue
-              print('::notice::',j['name'],run,re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z-]+\\.cjs:[0-9]+|AssertionError",s)[-10:])
+              print('::notice::',j['name'],run,re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z0-9-]+\.cjs:[0-9]+|AssertionError|SyntaxError|ReferenceError|HTTP [0-9]{3}",s)[-10:],re.findall(r'not ok \d+ - [\w .-]{1,80}',s)[:5])
           PY
-  dispatch:
-    if: github.ref == 'refs/heads/codex/full-audit-794' && contains(github.event.head_commit.message, '[candidate]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Dispatch only the reviewed branch from a clean runner
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          test "$GITHUB_REPOSITORY" = ericmueller266-tech/beyond-commander-shell
-          test "$GITHUB_REF_NAME" = codex/full-audit-794
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/build-794" --jq .object.sha)" = "$BASE"
-          for task in build nightly load weekly; do
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
-            if [[ "$task" == build ]]; then
-              gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
-            else
-              gh workflow run stability.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f level="$task"
-            fi
-          done
-  controls:
-    if: contains(github.event.head_commit.message, '[candidate]')
-    runs-on: ubuntu-latest
+  windows:
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -92,100 +82,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Reconstruct candidate and check source boundaries
+      - name: Verify Windows counter availability on hosted runner
+        shell: pwsh
         run: |
-          set -euo pipefail
-          mkdir proof
-          git fetch --no-tags --depth=50 origin "$GITHUB_SHA"
-          git fetch --no-tags --depth=1 origin "$BASE"
-          git merge-base --is-ancestor "$BASE" HEAD
-          git diff --check "$BASE" HEAD
-          git diff --binary "$BASE" HEAD > proof/candidate.patch
-          git log --format='%H %s' "$BASE"..HEAD > proof/commits.txt
-          git diff --stat "$BASE" HEAD > proof/changes.txt
-          git diff --exit-code "$BASE" HEAD -- tools/assets/update-notes.txt
-          git worktree add --detach comparison "$BASE"
-          export GIT_INDEX_FILE="$RUNNER_TEMP/replay.index"
-          git read-tree "$BASE"
-          git apply --cached proof/candidate.patch
-          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
-          echo "::notice::patch replays to $(git rev-parse HEAD^{tree})"
-          unset GIT_INDEX_FILE
-      - uses: actions/upload-artifact@v4
-        with:
-          name: replay-proof
-          path: proof
-          retention-days: 30
-      - name: Compare stable composer mutations and verify editor cleanup
-        run: |
+          New-Item -Type Directory numeric | Out-Null
           npm install --no-save --no-audit --no-fund playwright@1.49.1
-          npx playwright install --with-deps chromium
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          npx playwright install chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node --test tests/send-gate.cjs tests/write-checks.cjs tests/stability-registry.cjs tests/performance-budget.cjs
-          node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
-          before="$RUNNER_TEMP/before"
-          if node tests/e2e/composer-render.cjs comparison/payload/resources/app/patch/inject > "$before" 2>&1; then
-            echo "::warning::Original renderer did not show repeated attribute writes"
-          else
-            grep -q 'stable layout must not rewrite composer accessibility attributes' "$before"
-            grep -E '^::notice::repeated composer attributes=[0-9]+$' "$before"
-          fi
-          node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
-  profile:
-    if: contains(github.event.head_commit.message, '[candidate]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 95
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Prepare comparisons
-        run: |
-          mkdir numeric
-          git fetch --depth=1 --no-tags origin "$BASE"
-          git worktree add --detach comparison "$BASE"
-          npm install --no-save --no-audit --no-fund playwright@1.49.1
-          npx playwright install --with-deps chromium
-          { echo "$ImageOS $ImageVersion $(node -v) $(nproc)"; free -m; uptime; } > numeric/runner.txt
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Record same-runner staged timings and recovery
-        run: |
-          for role in A B; do
-            path=payload/resources/app/patch/inject
-            if [[ "$role" == A ]]; then path=comparison/$path; fi
-            for mode in trace active; do
-              node tests/e2e/audit-794.cjs "$path" "$mode"
-              mv numeric/"$mode".jsonl numeric/"$role-$mode".jsonl
-            done
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: recovery-794
-          path: numeric
-          retention-days: 30
-  report:
-    needs: [controls, profile, dispatch]
-    if: always() && contains(github.event.head_commit.message, '[candidate]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 140
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Assemble scrubbed comparisons and replay evidence
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 tools/audit-794-report.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Build-794-audit
-          path: report
-          if-no-files-found: error
-          retention-days: 30
+          node tests/e2e/audit-794.cjs payload/resources/app/patch/inject counters
+          if ($LASTEXITCODE) {throw 'Counter collection failed'}
+          Get-Content numeric/counters.jsonl | ForEach-Object { $record=$_ | ConvertFrom-Json; Write-Host "::notice::Win $($record.phase) $($record.sum)" }
