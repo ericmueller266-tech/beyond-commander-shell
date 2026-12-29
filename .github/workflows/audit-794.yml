@@ -8,57 +8,44 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  gallery:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Reproduce a full-size synthetic gallery over a live footer
-        run: |
-          set -eu
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node --test tests/stability-registry.cjs tests/adapters.cjs tests/send-gate.cjs tests/write-checks.cjs
-          rc=0
-          for case in media-viewer composer-lifetime composer-render; do
-            if ! node "tests/e2e/$case.cjs" payload/resources/app/patch/inject > "$RUNNER_TEMP/res" 2>&1; then
-              grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError)' "$RUNNER_TEMP/res" | head -3 | sed "s/^/::notice::$case failure /"
-              rc=1
-            fi
-            grep -E '^::notice::(viewer|closed toolbox)' "$RUNNER_TEMP/res" || true
-          done
-          exit $rc
-  evalprior:
+  earlier:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Attribute earlier stalls
+      - name: Correlate the earlier four stalls with neighboring pages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import re,subprocess,os,csv,io,zipfile,json
+          import subprocess,os,csv,io,zipfile,json,statistics,math,re
           def take(path):
               return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path])
-          for n in [52540492286,52542130735,52540445913]:
-              meta=json.loads(take(f'actions/runs/{n}/jobs'))['jobs']
-              for j in meta:
-                  if j['conclusion'] in ['cancelled','failure']:print('::notice::job',n,j['name'],[(s['number'],s['conclusion'],s['started_at'],s['completed_at']) for s in j['steps']])
-          log=subprocess.run(['gh','run','view','52540492286','-R',os.environ['GITHUB_REPOSITORY'],'--log'],capture_output=True).stdout.decode('utf8','replace')
-          print('::notice::failure',re.findall(r'AssertionError|TimeoutError|Performance regression|[a-z0-9-]+\.cjs:\d+|30 pages[: ,a-zA-Z0-9]+|50 pages[: ,a-zA-Z0-9]+|(?:30|50) \w+ [\d.]+ -> [\d.]+',log)[-32:])
-          for n in [52540481141,52540492286]:
+          for n in [52540492286]:
               for a in json.loads(take(f'actions/runs/{n}/artifacts'))['artifacts']:
                   if not a['name'].startswith('replay-'):continue
                   z=zipfile.ZipFile(io.BytesIO(take('actions/artifacts/'+str(a['id'])+'/zip')))
                   for file in z.namelist():
                       if file.endswith('pairs.json'):
                           pairs=json.loads(z.read(file))['pairs']
-                          for index in [5,6]:
-                              print('::notice::pairs',n,index,[[(role,*[p[role][index].get(k) for k in ['sendP95Ms','fillP95Ms','rssMiB','longTasks','over500']],round(p[role+'Start']['load'][0],2)) for role in p['order']] for p in pairs])
+                          p=pairs[2]
+                          for role in ['B','A']:
+                              log=next(k for k in z.namelist() if k.endswith(p[role+'Log']))
+                              samples=[json.loads(l[8:]) for l in z.read(log).decode().splitlines() if l.startswith('SAMPLES ')][-1]
+                              assert samples['pages']==50
+                              print('::notice::resources',role,samples['resources'],p[role+'Start'],p[role+'End'])
+                              rows=[]
+                              for j in range(50):
+                                  i=(3*j+21)%50
+                                  rows.append([j+1,i+1,i%12,'click' if j%2 else 'enter',round(samples['send'][i],2),round(samples['switch'][150+j],2),*[round(samples['renderers'][k][i],3) for k in ['longTasks','taskSeconds','layouts']],round(max(samples['scrollFrame'][i],default=0),2)])
+                              print('::notice::worst',role,sorted(rows,key=lambda r:-r[4])[:7])
+                              print('::notice::sequence',role,[round(r[4]) for r in rows])
+                              print('::notice::switch',role,[round(r[5]) for r in rows])
           PY
+  references:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test tests/stability-registry.cjs tests/send-gate.cjs tests/performance-budget.cjs
