@@ -221,10 +221,20 @@ for run_id in [rid,run]:
     for art in json.loads(api('runs/'+run_id+'/artifacts?per_page=100'))['artifacts']:
         link=f"https://github.com/{repo}/actions/runs/{run_id}/artifacts/{art['id']}"
         refs.append('\t'.join([art['name'],art['expires_at'],link,art.get('digest') or '']))
-        if run_id!=rid or not re.fullmatch('ranges-(workspace|translation|whatsapp|regression|sites)',art['name']): continue
+        if run_id!=rid or not re.fullmatch('candidate-provenance|ranges-(workspace|translation|whatsapp|regression|sites)',art['name']): continue
         body=api(f"artifacts/{art['id']}/zip")
         if art.get('digest'): assert 'sha256:'+hashlib.sha256(body).hexdigest()==art['digest']
         with zipfile.ZipFile(io.BytesIO(body)) as pack:
+            if art['name']=='candidate-provenance':
+                for filename in ('build-provenance.txt','installer-sha256.txt','stage-manifest.txt'):
+                    (out/filename).write_bytes(pack.read(filename))
+                provenance=(out/'build-provenance.txt').read_text(encoding='utf-8-sig').splitlines()
+                assert 'source='+head in provenance and 'payload=13767995f1a9b1014e68a8ae7278143052b73b11' in provenance
+                staged=(out/'stage-manifest.txt').read_text(encoding='utf-8-sig').splitlines()
+                total=sum(int(row.split('\t')[0]) for row in staged)
+                assert 'stageBytes='+str(total) in provenance
+                print('::notice title=Staged files::',len(staged),total,*(row for row in provenance if row.startswith('installer')))
+                continue
             tsv=pack.read(art['name']+'.tsv')
         (out/(art['name']+'.tsv')).write_bytes(tsv)
         for line in tsv.decode().splitlines():
