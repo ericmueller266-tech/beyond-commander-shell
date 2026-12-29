@@ -260,8 +260,18 @@ async function closedToolbox(browser){
       samples.push(await body.locator('*').count());
     }
     console.log('::notice::closed toolbox child counts='+samples.join(','));
-    assert.deepEqual(samples,[0,0,0],'closed toolbox retained a rendered library');
+    let state=await ui.until(s=>s.field.visible);
+    const t=state.field.value;
+    const info=await page.evaluate(()=>{
+      const txt=document.querySelector('#ct-toast')?.textContent||'';
+      return {ok:txt.includes('已追加'),changed:txt.includes('聊天已'),busy:txt.includes('忙'),
+        guard:txt.includes('接管'),held:txt.includes('先处理'),size:txt.length,active:document.activeElement?.id==='bt-safe-composer',
+        native:document.querySelector('#entry')?.textContent.length};
+    });
+    console.log('::notice::draft '+process.env.SIDE,JSON.stringify({len:t.length,prev:t.startsWith('Keep this draft'),
+        end:t.endsWith('Synthetic reply'),line:t.includes('\n'),...info}));
     await ui.until(s=>s.field.value==='Keep this draft\nSynthetic reply');
+    assert.deepEqual(samples,[0,0,0],'closed toolbox retained a rendered library');
     assert.deepEqual(await page.evaluate(()=>sent),[]);
     assert.deepEqual(errors,[]);
   }finally{

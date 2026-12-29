@@ -8,37 +8,30 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  scope:
+  toolbox:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.BASE }}
           persist-credentials: false
-      - name: Classify review inputs and check prior evidence
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Measure retained library controls with bundled editors
         run: |
-          python - <<'PY'
-          import subprocess,os,json,collections,csv,pathlib,io,zipfile,re
-          def load(path):
-              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path])
-          files=subprocess.check_output(['git','ls-files','-z']).decode().strip('\0').split('\0')
-          assert len(files)==832
-          for top in ['docs','src','frontend','installer','tools','tests','eval']:
-              entries=sorted(((pathlib.Path(f).read_bytes().count(b'\n'),f) for f in files if f.startswith(top+'/') and not f.startswith('eval/results/')))
-              print('::notice::',top,len(entries),sum(n for n,f in entries),[str(n)+':'+f.split('/')[-1] for n,f in entries[:16]],'large',entries[-4:])
-          s=pathlib.Path('frontend/core/safe-composer.js').read_text()
-          print("::notice::insert",s[s.index("function insert("):][:960].replace("\n"," "))
-          old=zipfile.ZipFile(io.BytesIO(load('actions/artifacts/18122426862/zip')))
-          def table(path):
-              return list(csv.reader(io.StringIO(old.read(path).decode('utf-8-sig'))))[1:]
-          if 'historical.csv' in old.namelist():
-              missing=[(r[0],r[3],r[4]) for r in table('historical.csv') if r[1]=='P0' and r[3].endswith('.cjs') and not r[7]]
-              print('::notice::untouched',missing)
-          print('::notice::review docs',[f for f in files if f.startswith('docs/')])
-          pr=json.loads(load('pulls/123'))
-          body=pr.get('body') or ''
-          print('::notice::history',len(body),len(re.findall(r'^[0-9]+[.、]',body,re.M)),[f for f in files if '779' in f or '794' in f or 'audit' in f.lower()])
-          PY
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          git fetch --no-tags --depth=1 origin 72abccd7677421065aa982c33cc17b3b70d2be76
+          git worktree add --detach comparison 72abccd7677421065aa982c33cc17b3b70d2be76
+          rc=0
+          for side in comparison .; do
+            (cd "$side" && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+            if ! SIDE=$side node tests/e2e/composer-lifetime.cjs "$side/payload/resources/app/patch/inject" > "$RUNNER_TEMP/res" 2>&1; then
+              grep -Eo '(composer-lifetime.cjs:[0-9]+|AssertionError|TimeoutError)' "$RUNNER_TEMP/res" | head -3 | sed "s/^/::notice::$side failure /"
+              rc=1
+            fi
+            grep -E '^::notice::(draft|closed toolbox)' "$RUNNER_TEMP/res"
+          done
+          exit $rc
