@@ -42,6 +42,7 @@ hooks.fetch = async d => {
   const sent = () => page.evaluate(() => window.sent.slice());
 
   await page.goto('https://web.whatsapp.com/'); await page.waitForTimeout(2000);
+  await require('../fixtures/translation-pane.cjs')(page);
   const lang = await page.locator('select[aria-label="发送语言"]').evaluate(x => [...x.options].map(o => o.value + ':' + o.text));
   check(lang.includes(chinese?'zh-CN:中文':'yue:粤语（香港）'), '目标语言可选');
 

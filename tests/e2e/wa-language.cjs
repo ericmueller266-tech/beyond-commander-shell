@@ -61,6 +61,7 @@ async function checkReload(browser){
  await attach(session,[]);
  await page.goto('https://web.whatsapp.com/');
  const sel=page.locator('select[aria-label="发送语言"]');
+ await require('../fixtures/translation-pane.cjs')(page);
  await sel.waitFor({state:'attached'});
  await sel.selectOption('ru',{force:true});
  const editor=page.locator('#box');
@@ -78,6 +79,7 @@ async function checkReload(browser){
  await check('222@c.us','Renamed','第三次','en');
  await check('111@c.us','Alice','第四次','ru');
  await page.reload();
+ await require('../fixtures/translation-pane.cjs')(page);
  await sel.waitFor({state:'attached'});
  await check('111@c.us','Alice','第五次','ru');
  console.log('PASS WhatsApp target language survives consecutive requests, rename, same name, switch, reload');
@@ -133,6 +135,7 @@ async function checkReload(browser){
    return result;
  };
  await page.reload();
+ await require('../fixtures/translation-pane.cjs')(page);
  await sel.waitFor({state:'attached'});
  const ready=()=>page.locator('#ct-toast').filter({hasText:/已翻译|已替换|请核对输入框/}).waitFor();
  const send=async text=>{

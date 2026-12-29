@@ -94,6 +94,7 @@ hooks.fetch = async d => {
     node.setAttribute('aria-label','message '+value);
     node.setAttribute('data-id',value);
   },secret);
+  await require('../fixtures/translation-pane.cjs')(page);
   for(const name of ['导出错误日志','导出翻译失败记录','导出页面结构']){
     const file=page.waitForEvent('download',{timeout:5000});
     await page.locator('.bt-about-btns').getByText(name,{exact:true}).evaluate(b=>b.click(),null,{timeout:3000});

@@ -475,6 +475,7 @@ const panel=require('../fixtures/safe-panel.cjs');
     const paused=page.locator('#bt-safe-paused[role=alert]');
     host.store['bt:hanMode:v1']={'web.whatsapp.com':true};
     await load();
+    await require('../fixtures/translation-pane.cjs')(page);
     const language=page.locator('select[aria-label="发送语言"]');
     await language.waitFor({state:'attached'});
     const badge=page.locator('#bt-rail .bt-rail-brand');

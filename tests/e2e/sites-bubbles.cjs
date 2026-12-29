@@ -174,6 +174,7 @@ function layout(site,contextTest=false){
  }
  if(provider==='edge'&&site.includes('whatsapp')){
    const row=p.locator('.incoming .ct-row');
+   await require('../fixtures/translation-pane.cjs')(p);
    await p.locator('select[aria-label="发送语言"]').selectOption('it',{force:true});
    await row.hover();
    await p.locator('[aria-label="修正并记住"]').first().click();

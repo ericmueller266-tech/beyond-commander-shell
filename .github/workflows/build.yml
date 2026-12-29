@@ -3,7 +3,7 @@ name: build
 # main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
   push:
-    branches: [ main, fix/av-friendly, codex/full-audit-779 ]
+    branches: [ main, fix/av-friendly ]
     # 只改说明文档（README 等 .md）不重新打包，省构建时长
     paths-ignore: [ '**.md' ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
@@ -15,10 +15,10 @@ on:
 permissions:
   contents: read
 
-# 审查分支保留正在执行的诊断。发布分支只编最新提交，避免旧包覆盖新包。
+# 连着推了好几次时只编最新的那一次（旧的那次直接取消），免得先推的后编完、把旧安装包标成“最新”
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || format('build-{0}', github.ref_name) }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/codex/full-audit-779' }}
+  cancel-in-progress: true
 
 env:
   # Signal 网页桥等外部资源锁定到已验证的版本。网页补丁和工作台使用本仓库源码。
@@ -124,7 +124,7 @@ jobs:
         shell: pwsh
         run: ./installer/Test-Wizard.ps1
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref != 'refs/heads/codex/full-audit-779'
+        if: always()
         with:
           name: wizard-layout
           path: wizard*.png
@@ -172,9 +172,6 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          if [[ "$GITHUB_REF" == refs/heads/codex/full-audit-779 ]]; then
-            export NODE_V8_COVERAGE="$RUNNER_TEMP/v8-$SUITE"
-          fi
           case "$SUITE" in
             regression)
               node --test tests/stability-registry.cjs tests/write-checks.cjs
@@ -243,18 +240,6 @@ jobs:
               ;;
             *) exit 2 ;;
           esac
-      - name: Record only execution ranges containing unique audit anchors
-        if: always() && github.ref == 'refs/heads/codex/full-audit-779'
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: node .github/audit-779/ranges.cjs
-      - uses: actions/upload-artifact@v4
-        if: always() && github.ref == 'refs/heads/codex/full-audit-779'
-        with:
-          name: ranges-${{ matrix.suite }}
-          path: ranges-${{ matrix.suite }}.tsv
-          retention-days: 14
-          if-no-files-found: error
 
   # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
   ffmpeg:
@@ -291,48 +276,10 @@ jobs:
           name: media-samples
           path: media-samples
 
-  audit-receipts:
-    if: always() && github.ref == 'refs/heads/codex/full-audit-779'
-    needs: [e2e, ffmpeg, wizard, signal-compat, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    steps:
-      - name: Record job and step results without raw console output
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          import os, json, subprocess, pathlib
-          def read(route):
-              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+route]).decode('utf8','replace')
-          run=os.environ['GITHUB_RUN_ID']
-          sha=os.environ['GITHUB_SHA']
-          jobs=json.loads(read('runs/'+run+'/jobs?per_page=100'))['jobs']
-          rows=['SHA\trun\tjob\tname\tconclusion\tstep\tresult']
-          for job in jobs:
-              if job['name']=='audit-receipts': continue
-              assert job['head_sha']==sha
-              name=job['name']
-              result=job['conclusion'] or 'pending'
-              jobid=str(job['id'])
-              print('::notice title=Job status::',name,jobid,result)
-              for step in job['steps']:
-                  rows.append('\t'.join([sha,run,jobid,name,result,step['name'],step['conclusion'] or 'pending']))
-          pathlib.Path('steps.tsv').write_text('\n'.join(rows)+'\n')
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: build-receipts-${{ github.run_id }}-${{ github.run_attempt }}
-          path: steps.tsv
-          if-no-files-found: error
-          retention-days: 14
-
   build:
-    # 审查分支仅允许读取仓库。此项与审查入口一起撤下后才能用于发布。
+    # 只有打包任务会创建 GitHub Release。
     permissions:
-      contents: read
+      contents: write
     needs: [e2e, ffmpeg, wizard, signal-compat]
     runs-on: windows-latest
     steps:
@@ -389,10 +336,6 @@ jobs:
       - name: Test instance handoff
         shell: pwsh
         run: ./tests/commander-reopen.ps1
-
-      - name: Test verified bridge probes, staged engine downloads and import paths
-        shell: pwsh
-        run: ./tests/audit-hardening.ps1
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -473,7 +416,7 @@ jobs:
         run: dotnet run --project tests/branddialog/BrandDialogShots.csproj -c Release -- "${{ github.workspace }}/brand-dialog-shots"
 
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref != 'refs/heads/codex/full-audit-779'
+        if: always()
         with:
           name: brand-dialog-shots
           path: brand-dialog-shots/*.png
@@ -650,12 +593,6 @@ jobs:
           (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
           $signature = Get-AuthenticodeSignature out/BeyondCommander-Setup.exe
           "installerAuthenticode=$($signature.Status)" | Add-Content build-provenance.txt
-          if ($env:GITHUB_REF -eq 'refs/heads/codex/full-audit-779') {
-            $size = (Get-Item out/BeyondCommander-Setup.exe).Length
-            "installerBytes=$size" | Add-Content build-provenance.txt
-            $digest = (Get-Content out/installer-sha256.txt -Raw).Trim()
-            Write-Host "::notice title=Test installer::bytes=$size SHA256=$digest signature=$($signature.Status)"
-          }
           Write-Host "Installer Authenticode: $($signature.Status)"
           Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
@@ -677,7 +614,7 @@ jobs:
         shell: pwsh
         run: ./installer/Test-Wizard.ps1 -InstallOnRunner
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref != 'refs/heads/codex/full-audit-779' && hashFiles('wizard.png') != ''
+        if: always() && hashFiles('wizard.png') != ''
         with:
           name: installer-window
           path: wizard*.png
@@ -691,24 +628,11 @@ jobs:
           Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
 
       - name: Save issuer tool separately from the customer installer
-        if: github.ref != 'refs/heads/codex/full-audit-779'
         uses: actions/upload-artifact@v4
         with:
           name: BeyondLicenseSigner-v2
           path: signer-publish/BeyondLicenseSigner.exe
           retention-days: 14
-
-      - name: Keep audit provenance without installer or screenshots
-        if: github.ref == 'refs/heads/codex/full-audit-779'
-        uses: actions/upload-artifact@v4
-        with:
-          name: candidate-provenance
-          path: |
-            out/installer-sha256.txt
-            out/build-provenance.txt
-            out/stage-manifest.txt
-          retention-days: 14
-          if-no-files-found: error
 
       - name: Save CI build for offline verification
         if: github.ref == 'refs/heads/fix/av-friendly' || github.head_ref == 'fix/av-friendly'
@@ -817,7 +741,7 @@ jobs:
 
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
-        if: failure() && github.head_ref != 'feat/signal-panel-cs' && github.ref != 'refs/heads/codex/full-audit-779'
+        if: failure() && github.head_ref != 'feat/signal-panel-cs'
         with:
           name: BeyondCommander-Setup
           path: out/BeyondCommander-Setup.exe

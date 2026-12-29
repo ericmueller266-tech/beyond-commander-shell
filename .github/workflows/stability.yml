@@ -1,14 +1,6 @@
 name: Stability replay
 
 on:
-  workflow_call:
-    inputs:
-      level:
-        type: string
-        required: true
-      audit_stage:
-        type: string
-        required: true
   pull_request:
     branches: [main]
     paths:
@@ -39,11 +31,7 @@ jobs:
   replay:
     runs-on: ubuntu-latest
     timeout-minutes: 240
-    permissions:
-      contents: read
-      actions: read
     env:
-      AUDIT_STAGE: ${{ inputs.audit_stage }}
       LEVEL: ${{ inputs.level || (github.event_name == 'pull_request' && 'smoke') || (github.event.schedule == '17 3 * * 0' && 'weekly') || 'nightly' }}
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
         if: env.LEVEL == 'load'
         with:
-          ref: ${{ inputs.audit_stage && '4fb876d56061a7c7bb1bd0c69d479642d21b1079' || github.event.repository.default_branch }}
+          ref: ${{ github.event.repository.default_branch }}
           path: comparison
           persist-credentials: false
       - name: Prepare disposable browser and injection bundle
@@ -63,59 +51,23 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Verify the audit candidate and comparison before timing
-        if: inputs.audit_stage
-        run: |
-          test "$GITHUB_REF" = refs/heads/codex/full-audit-779
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [[ "$LEVEL" == load ]]; then
-            test "$(git -C comparison rev-parse HEAD)" = 4fb876d56061a7c7bb1bd0c69d479642d21b1079
-            (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          fi
-      - name: Measure comparison first on this runner with the same fixtures
-        if: env.LEVEL == 'load' && inputs.audit_stage != 'ba'
+      - name: Measure default branch on this runner with the same fixtures
+        if: env.LEVEL == 'load'
         env:
           BEYOND_REPLAY_INJECT: comparison/payload/resources/app/patch/inject
         run: |
           git -C comparison rev-parse HEAD
-          if [[ -z "$AUDIT_STAGE" ]]; then (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch); fi
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tests/e2e/history-scan-benchmark.cjs comparison/payload/resources/app/patch payload/resources/app/patch
           node tests/e2e/stability-run.cjs load
       - name: Verify test plan and replay
         run: |
           node --test tests/stability-registry.cjs tests/write-checks.cjs
           node tests/e2e/stability-run.cjs "$LEVEL"
-      - name: Measure comparison second on the same runner
-        if: env.LEVEL == 'load' && inputs.audit_stage == 'ba'
-        env:
-          BEYOND_REPLAY_INJECT: comparison/payload/resources/app/patch/inject
-        run: node tests/e2e/stability-run.cjs load
       - uses: actions/upload-artifact@v4
-        id: archive
         if: always()
         with:
-          name: replay-${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.audit_stage && format('-{0}', inputs.audit_stage) || '' }}
+          name: replay-${{ github.run_id }}-${{ github.run_attempt }}
           path: stability-results-*/run.log
           if-no-files-found: error
           retention-days: 14
-      - name: Retrieve the exact archive and verify its SHA-256 before parsing it
-        if: inputs.audit_stage
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ steps.archive.outputs.artifact-id }}
-          DIGEST: ${{ steps.archive.outputs.artifact-digest }}
-        run: |
-          set -euo pipefail
-          DIGEST="${DIGEST#sha256:}"
-          [[ "$ARTIFACT" =~ ^[0-9]+$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
-          # A new archive can be visible to the uploader before it is readable by ID.
-          for n in 1 2 3 4; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/replay.zip"; then break; fi
-            if (( n == 4 )); then exit 1; fi
-            echo "::warning::Artifact $ARTIFACT unreadable on attempt $n"
-            sleep $((2**n))
-          done
-          echo "$DIGEST  $RUNNER_TEMP/replay.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/replay.zip" -d replay-proof
-      - name: Read back archived replay before starting the next stage
-        if: inputs.audit_stage
-        run: node .github/audit-779/receipt.cjs

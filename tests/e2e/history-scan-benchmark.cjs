@@ -44,6 +44,17 @@ async function compare() {
         parent.append(el);
         return el;
       };
+      const rows=Array.from({length:200},()=>add(container));
+      function compareRows(){
+        const a=previous(container),b=current(container);
+        if(a.length!==b.length||a.some((n,i)=>n!==b[i]))throw Error('缓存的历史消息列表已失效');
+      }
+      compareRows(); compareRows();
+      rows[1].firstChild.data=''; compareRows();
+      rows[2].setAttribute('aria-hidden','true'); compareRows();
+      rows[3].remove(); compareRows();
+      rows[4].append(document.createElement('div')).textContent='Nested'; compareRows();
+      container.replaceChildren();
       for(let i=0;i<60;i++) {
         const anchor = add(container);
         const nodes = [container];

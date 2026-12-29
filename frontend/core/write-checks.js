@@ -1,8 +1,15 @@
 function createWriteChecks({sleep,same}) {
     async function verifyWritten(el, target, check = () => {}, confirmCommit, pendingDelay=0) {
+        // A fresh plain draft can start the model round-trip while the editor
+        // settles. Keep the full stability window, plus the independent host
+        // write and final dispatch checks. A late model gets the normal retry.
+        const early = target && confirmCommit && same(el,target);
+        if (early) check();
         for (const delay of [80, 160, 240]) {
-            await sleep(delay); check();
+            const [,proved] = await Promise.all([sleep(delay),early && delay===80 && confirmCommit()]);
+            check();
             if (!same(el, target)) throw Error('输入内容已变化，已停止继续回填，请核对草稿');
+            if (proved) return true;
             // Never shorten a delete or an unconfirmed write. The safe
             // composer also requires a fresh model read at final dispatch.
             if (confirmCommit) {

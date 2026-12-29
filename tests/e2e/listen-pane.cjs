@@ -42,6 +42,10 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   const rail = page.locator('#bt-rail [data-bt-action="listen"]');
   const more=page.locator('#bt-rail [data-bt-action="more"]');
   await more.waitFor({timeout:15000});
+  check(await page.locator('#ct-bar').count()===0,'未打开翻译设置时不创建隐藏控件');
+  await require('../fixtures/translation-pane.cjs')(page);
+  await require('../fixtures/translation-pane.cjs')(page);
+  check(await page.locator('#ct-bar').count()===1,'重开翻译设置时复用同一组控件');
   const lanes=await page.locator('#bt-dock .ct-group select').evaluateAll(nodes=>nodes.map(n=>Array.from(n.options).map(o=>o.value)));
   check(lanes.filter(ids=>ids.includes('hymt')&&ids.includes('google')&&ids.includes('edge')&&ids.includes('off')&&ids.length===4).length>=3,'未填密钥时三个翻译选择器只提供基础通道');
   const actions=await page.locator('#bt-rail [data-bt-action]:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction));

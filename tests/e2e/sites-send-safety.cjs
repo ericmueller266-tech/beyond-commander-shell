@@ -1086,6 +1086,7 @@ async function checkSecondaryInputs(page, ui, site, event) {
     const visit=url=>page.evaluate(path=>history.replaceState({},'',path),url);
     // A retained composer may expose the same DOM conversation ID across
     // different Google accounts or before a route's new thread has painted.
+    await require('../fixtures/translation-pane.cjs')(page);
     const language=page.locator('select[aria-label="发送语言"]');
     for (const path of routes) {
       await visit(path);

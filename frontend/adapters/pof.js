@@ -44,6 +44,8 @@ function pof() {
       function pofTexts(list) {
         const out = new Set();
         for (const li of list.children) {
+          // The shared observer schedules another scan when a row comes into view.
+          if (list.childElementCount >= 100 && !nearScreen(li)) continue;
           const r = li.getBoundingClientRect();
           if (!r.height || r.bottom < -200 || r.top > innerHeight + 200) continue;
           // 有的账号把自己发的整条消息包在一个按钮里（MUI Button，点开有菜单）：按钮里的文字只认气泡，别的（按钮上的字）不翻
