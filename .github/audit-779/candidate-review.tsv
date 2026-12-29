@@ -17,7 +17,7 @@ tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、语音回执
 tests/e2e/signal-translation.mjs	all	复查全文与补齐提醒依赖后的发送函数。单次查看拒发和恢复不得提前确认；vm 不能代替原生按键。
 tests/e2e/sites-send-safety.cjs	all	保留原站点、启动表单验证，M2 比较交付数，增加 C1 五种入口和失败恢复。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
-tests/fixtures/regressions.tsv	all	259 条旧记录与 49 条新增记录，新增 P3 的路径在准备网页桥的步骤实跑。
+tests/fixtures/regressions.tsv	all	旧 259 项与 53 条新增锚点，桌宠 K3、K4 分别核账号和次数，H3 动效恢复与 H4 首屏可见，原断言保留。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
 tests/stability-registry.cjs	all	保留全部历史记录及 17 条新增 P0，增加 I2 的定位检查。
@@ -26,10 +26,10 @@ tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验
 .github/audit-779/receipt.cjs	all	核对所有种子及逐轮结果，原始输入分段之和必须与总用时吻合，旧产物不假定有分段。
 .github/workflows/stability.yml	all	先核对基线，再串行运行，交换先后顺序。归档回读后放行下一阶段。
 tests/e2e/gv-layout.cjs	all	预览时序、切换、双草稿及自然焦点，合成接收器逐次记录 ID。未覆盖真实上传。
-.github/audit-779/summary.py	all	新增 15 条原生及网页上下文的后续日志标志，独立列出观察结果，保留原有 V8 区间、耗时与完整性检查。
+.github/audit-779/summary.py	all	复核构建、明细和四级原始数据，分开记录 15 条 P0 后续标志和 V8。含工作台扫描和突发样本。
 .github/audit-779/ranges.cjs	all	仅取唯一定位最窄 V8 区间的最大次数。不能证明单句断言结果。
-.github/workflows/audit-779.yml	all	只读诊断限定审查提交。临时机双端常用动图、面板重试，完整 Windows 单测及账号恢复后身份验证。
-.github/workflows/build.yml	all	只检查，限制原始截图及工具上传，保留矩阵及安装升级，分支需另核触发条件。
+.github/workflows/audit-779.yml	all	分支只读临时机核验。含启动可见性、减动、记录隔离、账号恢复、资源对照、顺序长测和最终 ZIP 下载回读。
+.github/workflows/build.yml	all	仅检查，保留矩阵、ABI、安装升级和运行中升级，增加 PS 恢复断言，分支触发时排除正式与预览发布。
 src/Core/Core.F1_Tabs.cs	all	隐藏后再显示按队列顺序，首次停靠显示先探测，否则异步。复查归属。刚响应就停泵仍有风险。
 src/Core/Core.O_Lift.cs	all	按句柄异步隐藏，移除浮起恒假分支。拖动时仍走动画和 IPC 回执。
 src/Core/Tab.cs	all	待隐藏句柄由标签保存，窗口消失和重新显示时复位。
@@ -101,7 +101,7 @@ tests/signal-panel-store/AppTests.cs	all	临时环回面板验证不匹配拒收
 tests/signal-panel-store/AccountTests.cs	all	验证编号为零不会停止同名现有假桥，紧跟正确资料重试和复用原 PID。
 tests/local-translate-accuracy.cjs	all	保留双次结果选择等既有测试，新增请求及付款共 8 个中文提示和前文去留断言。
 frontend/patch/contentscript/bt-translate-core.js	all	请求帮忙、核对、不要付款不应出请客提示，保留请客、餐饮和句末场景。字典由同一入口生成。
-.github/audit-779/digest.py	all	核对归档的三个标识，报告 30 和 50 页延迟分布及区间未命中的历史 P0。
+.github/audit-779/digest.py	all	复核归档的运行、基线与候选，30 和 50 页延迟分布，按表头识别 V8 与后续日志，列出未观测 P0。
 frontend/patch/contentscript/wbx-media-draft.js	all	M2 已交付文件和已接管粘贴不自动重复添加。保留未接管时拖放和切会话保护。
 src/SignalPanel/ChannelLibrary.cs	all	D10 严格读 UTF8 及逐层实体化属性表，错误在生成临时文件前返回 409，保留 BOM 正常格式。
 frontend/patch/background/worker.js.in	all	静态清单加恢复补装，序列化探测器只携带公开清单并复查当前地址。无效地址不显示告警，主世界正常回执移除告警。
@@ -114,7 +114,7 @@ frontend/adapters/manifest-match.js	all	首次加载与延迟补装使用同一�
 frontend/patch/inject/bt-runtime.js.in	all	隔离环境按当前解析出的地址决定是否启用脚本组，保留回环非默认端口与已运行组去重。
 tests/e2e/badoo.cjs	all	地区聊天、非聊天、相似路径和非默认端口；隔离脚本先到要提示，真实 MAIN 到达后提示消失。
 frontend/patch/home.js	all	用户网址缩写标记不再带域名请求图标。同源锁内重读后比较，冲突展示最新列表，拒绝时保留输入。
-tests/e2e/signal-entry.cjs	all	对照两种存储，自定义域名请求统计，另页添加后从原页删除并核对重试。入口与假会话仍单独调用。
+tests/e2e/signal-entry.cjs	all	合成两种存储和并发删除，私有快捷方式不外发域名。另核卡片、菜单和箭头三项动效开关并恢复，保留原对比度和假会话校验。
 tests/win/panel-records.mjs	all	按临时目录构造坏表、坏指针、坏记录、嵌套删除和迁移，同级账号清理和正常搬迁。测试锁不会访问真实进程。
 frontend/patch/beyond-shell-v2/data.js	all	文件大小和选择序号验证后严格解码预览，不再容错替换记录标识。
 src/Modules/AiKeys.cs	all	D14 读表先核对编号唯一，分配时防重。K1 空值仅对同服务、同主机、相同有效端口生效。
@@ -135,7 +135,16 @@ src/SignalBridge/BridgeAdultGifs.cs	all	本机各账号保留共用文件，LAN 
 tests/signal-panel-store/AdultGifTests.cs	all	临时目录内两个桥，模拟素材响应，核对本机与局域网记录隔离和只读共享下删除失败重试。
 tests/audit-hardening.test.cjs	all	启动探测前重新读取状态后按账号唯一、目录、两个端口核对复原身份。配合实际 PS 恢复。
 tests/signal-prepared-storage.mjs	all	嵌套目录和同一存储下兄弟目录分别测试，拒绝后核对来源与目标位置无变化。
-.github/audit-779/resources.py	all	两树核对历史数据、图片、字库、第三方和生成物。T2 词表按改前及改后分别记摘要。文件名引用不涵盖动态拼接。
+.github/audit-779/resources.py	all	两树核历史表、700题、图片、字库、第三方与生成物，T2 词表单独记两版。20 个嵌入 SVG 解码验证。逐件列出不在手读范围的行并拒绝未分类文件。
 .github/audit-779/export.mjs	all	跨纽约夏令时固定 2500 条，核对四模式正文与文件名，六轮两种先后顺序记录耗时和构造数。
 tools/signal-chat-split.cjs	all	日期格式器仅限本次导出，按会话时区转换，首尾时间各取一次。文件名、内容、分卷数量保持。
 installer/signal-tests/chat-split.test.mjs	all	四模式按索引逐条比对不丢不重，代理统计格式器并在 finally 还原，原 CRC 和个数断言均保留。
+tests/e2e/personalization.cjs	all	保留模拟落库失败后暂存和选择断言，改为明确核对保存返回的账号编号，拒绝空字符串和密钥原文。
+frontend/ui/pet-editor.js	all	K3、K4 保存时锁定、匹配返回编号与服务、停止失效操作。模型目录和请求按当前显示的账号隔离。重开仍选默认第一项。
+tests/e2e/pet-actions.cjs	all	双击动作和照片时令保存等待，失败可再试，成功后分别核对仅一次及新账号的模型查询，未使用真实通道。
+tests/audit-hardening.ps1	all	使用安装器实际核对函数，拒绝零端口和换端口，不探测错误实例。保留校验失败暂存清理、成功替换旧文件和非法导入路径。
+frontend/patch/home.css	all	H3 减动偏好放到末尾处理卡片、入口与菜单。只移除已被后置网格替代的底纹定义，保留当前主题。
+.github/audit-779/review.tsv	all	本人的 779 逐文件记录，按基线对象和范围核对，生成资源单列。
+.github/audit-779/candidate-review.tsv	all	本轮修改与新增文件走读记录，复核后按版本匹配，不代替功能验证。
+frontend/ui/glass.css	all	H4 减动时直接展示终态，退出隐藏，保留背景单独的开关和原 2px 直角边距。
+tests/e2e/host-loading.cjs	all	合成宿主、两种主题与五档比例，记录开屏首次挂载的文字、提示、进度的实际样式，并核对退出和工作区切换。

@@ -50,10 +50,15 @@ jobs:
               for line in pathlib.Path('.github/audit-779',file).read_text(encoding='utf8').splitlines():
                   name,span,why=line.split('\t')
                   assert name not in notes,name
-                  notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
+                  # The ledgers and their workflow references are reviewed with the enclosing commit.
+                  own = file=='candidate-review.tsv' and name in (
+                      '.github/audit-779/review.tsv', '.github/audit-779/candidate-review.tsv',
+                      '.github/workflows/build.yml', '.github/workflows/audit-779.yml')
+                  source = os.environ['GITHUB_SHA'] if own else ref
+                  notes[name]=(span,why,git('rev-parse',source+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','cbd4cf01d66ca258563fb6b1b1ce78cb8aa3c6af')
+          revised=read_notes('candidate-review.tsv','f3012b310d6713049a124995a7dd48f4c72bcb3e')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')

@@ -527,3 +527,83 @@ frontend/core/rail-replies.css	all	吸顶搜索、选中或悬停显示操作，
 frontend/core/rail-language.css	all	中英文名称与单字样式、中文提醒色、无语言的 SVG 和键盘焦点。
 frontend/core/rail-settings.css	all	首尾吸附和卡片列布局。旧密钥样式应再核动态类名再删。
 frontend/core/productivity.css	all	遮罩面板限高可滚，回复工具只读预览和提示。窄屏切单列，主题来自系统及显式覆盖。
+frontend/core/translation-design.js	all	1–109 色值、图片、对比度、底色、时间避让及尺寸监听，110–224 阴影树调色面板。滑动即时预览，变更时保存，图片解码后才缩放。
+tools/assets/signal-translation-panels.css	all	较窄窗口的收件人第二行、收缩、停靠栏、跟进、设置和动图弹窗分别限宽。亮暗主题和滚动容器分开。
+eval/results/run-1/说明.txt	all	旧流程按每片 6 题试跑，未跑计失败是旧评分口径，借助新版分母测试核对。
+frontend/ui/work-scenes.js	all	场景去空重名，保留至少一张卡片，按钮和拖动同一排序方法，静默仅隐藏桌宠标记。
+frontend/ui/theme-transition.html	all	静态过渡页无脚本，暗色靠属性切换，减少动画时禁用扩散。
+frontend/ui/google-voice.svg	all	本地静态形状，无外链，打包使用，未核上游许可。
+frontend/ui/pet-editor.js	all	1–135 造型与菜单，136–260 阶段生成及重画，261–370 动作与删除，371–548 模型、照片、导入导出。新填密钥早于防重复保护，主程序用第一条。
+frontend/ui/pet-library.js	all	1–77 IndexedDB 和行为清洗，78–143 图集和动作，余段导入、分割、内置造型及肖像。压缩字节限制不保证解码峰值。
+tests/e2e/pet-actions.cjs	all	懒加载、合成 ZIP、两主题布局、模拟动作和形象、导出不带密钥、进化与删除、保存取消及重开。
+tests/e2e/personalization.cjs	all	壁纸图标重置与迟到请求、三类皮肤、场景重载和取消、模拟生成、入库失败保留新选择、网页桥与首页图标还原。
+tests/audit-hardening.ps1	all	旧脚本从首个循环取生产片段。D8 后缺少身份核对函数和资料字段。下载暂存及非法导入用临时数据。
+tests/chinese-media-regression.md	all	逐条对照入口、媒体和核验恢复、合成输入与复跑命令。短负载五档，完整七档另有参数。
+tests/commander-reopen.ps1	all	唯一互斥和事件名临时替换，通知恢复，退出中等待，释放后单实例接管。
+tests/passkey.cjs	all	注册站点与打包清单同序，仅受管聊天路径限制公钥操作，密码和验证码委托原生。
+tests/shared-wall.ps1	all	临时子窗和所有者窗实调透明度，失去归属不修改，消息循环先取消息后验证。
+tests/speech-upgrade.mjs	all	假依赖和临时目录下回滚、恢复、缺少 DLL，Windows 核对进程返回码。
+tests/live/microsoft-translate.cjs	all	五个方向只看语种粗判且需真实外联，本轮禁止执行，保留离线模拟。
+tests/branddialog/BrandDialogShots.csproj	all	独立 WinExe 引用实际 BrandDialog，启用 PerMonitorV2。
+tests/branddialog/Program.cs	all	四类模拟弹窗两主题，像素和尺寸、最后一行、滚动、菜单与控件重建后的原生字体。
+tests/devicecheck/Check.csproj	all	链接实际保护、区域和窗口意图源码，控制台输出。
+tests/devicecheck/Test.cs	all	工作台来源和摘要修改、缺失检查，五档缩放、裁切、焦点与隐藏父窗下顺序。
+tests/dialogcover/DialogCoverTest.csproj	all	独立窗口工程链接原生和遮挡逻辑。
+tests/dialogcover/Program.cs	all	跨进程临时窗嵌入、另外停靠、2 秒停止取消息，核对界面排位、投递次数和退出。
+tests/pet/PetWindowTest.csproj	all	链接渲染、原生、持久化和桌宠实例。
+tests/pet/Program.cs	all	真实窗口层级、不夺焦点、拖动与进度恢复、跟随主人、睡眠和自定义菜单、漫游隐藏再显示。
+tests/securefile/SecureFileTest.csproj	all	Windows 独立临时文件工程链接存储层实现。
+tests/securefile/Program.cs	all	往返、旧明文、异常字节、空文件和 5MB、备份及延迟写入。注释所述换用户未实际覆盖。
+tests/send-gate.cjs	all	1–156 事件票据与桌面模型核验，157–268 媒体、录音、组合输入边界，余段回车、断开重试、撤销、二次读和手动确认。
+tests/e2e/cantonese-send.cjs	all	粤语及中文两参数模拟 WhatsApp 编辑，首按只翻、二按提交、中文另核取消重试，改字和原文反例。
+tests/e2e/japanese-send.cjs	all	日语含汉字及标点的译文允许一次，原稿与手改汉字不直发，结尾用 DOM 点击。
+tests/e2e/edited-draft.cjs	all	WA 与 Signal 编辑后正文及次数，隐形模型、撤销、删除汉字、临时引用与核验时变动。切换后主动手势按当前输入重新核对。
+tests/e2e/group-translate.cjs	all	模拟 WA 群聊 ID 与私聊切换，关闭群聊翻译时核对 DOM 和请求数。
+tests/e2e/composer-less-cover.cjs	all	提取打包定位逻辑，在回译高度变化前后比较提示条交集为零。
+tests/e2e/crm-city.cjs	all	城市修改后旧查询不得保存时区，当前新闻与预警和相邻摄像头，时间标记不序列化整库。全部响应模拟。
+tests/e2e/engine-chips.cjs	all	Ads 和比特按钮、启动不清输入、保存本地端口及模拟密钥。未启动真实引擎。
+tests/e2e/green-mode.cjs	all	注册表逐个工作区加 Signal 网页及 Ads、比特。取消、释放回收、迟到状态、独立与全局开关，只核 IPC。
+tests/e2e/history-scan-benchmark.cjs	all	固定种子 749 对比 60 组嵌套、分段消息和三种长列表，同页交替运行五组有效采样。
+tests/e2e/translation-bottom.cjs	all	提取打包贴底逻辑，40 条译文、分帧增长保持底部；读历史不拉回。
+tests/e2e/translation-burst.cjs	all	离线注入两千条历史、5 次核对后发送，最后缺号取消不出现第 6 次。
+tests/e2e/translation-select.cjs	all	临时 Chromium 核对译文可选、站点原文复制仍走原监听器、空白穿透，仅读合成内容。
+tests/e2e/translator-single-instance.cjs	all	双隔离环境及同环境重复注入、失败后接手，移除 50 个样式仅保留显式引用的一个再挂载。
+tests/e2e/wa-bare-ids.cjs	all	裸消息标识、标题手机号和私密别名两种旧跟进读取，语音视频不再挂旧转写。
+tests/e2e/wa-bubble-style.cjs	all	深层包装下两侧背景、文字和时间，切图和还原、谷歌入口、反译收放及按会话保存。
+tests/e2e/sites-bubbles.cjs	all	11 条网址两通道，Signal 网页设计器。输入法、模拟输入换人、上下文回显回退、修订替换和一次发送、汉字警示与还原。
+tests/e2e/host-loading.cjs	all	1–82 两主题五档缩放和切换回执，83–240 罗盘、搜索、分组、恢复选择、焦点，末段加载遮罩、标签滚入、菜单回收和迟到保存。
+tests/e2e/nav-clock.cjs	all	六种宽度、两个账号状态、下载中禁用及进度焦点。时区按稳定编号，重载、隐藏显示、百次导航复用。
+tests/e2e/settings-layout.cjs	all	栏目搜索、版本提醒、模拟更新失败重试、稍后安装及旧错误保留、通道确认、退出后弹窗、摘要字段白名单。
+tests/e2e/signal-account-manager.cjs	all	实际准备面板，添加、启动、运行中、慢响应、备注失败和添加重试，确认单页导航与仅一条新增。
+tests/e2e/signal-contact-click.cjs	all	含发送字样的联系人不被拦，真实按钮和弹窗拦截，窄屏悬停不遮挡及已读未读滚动。
+tests/e2e/signal-desktop-menu.cjs	all	桌面独有菜单、移动分组、角标、模拟导入，批量限制、备份乱序，站点快捷方式和长菜单滚动。
+tests/e2e/signal-escape.cjs	all	空白编辑与心跳丢失、可见弹层、在发状态和无会话，保留站点 Esc 或切换关闭快捷键。
+tests/e2e/signal-tab-row.cjs	all	全屏脚本返回值和单标签布局，网络切换不恢复旧延迟轮询。
+tests/e2e/signal-picker-focus.cjs	all	真实 Quill 和 Radix 弹窗，旧表情残留、回焦不重开、翻译迟到、窄屏多行、双击、双窗口同 ID 切聊、登录搜索和离线字形。
+tests/e2e/signal-desktop.cjs	all	1–224 宿主和 Quill 核验，225–500 媒体、原生选择、编辑和独立配文，501–750 提醒、末行和表情，751–998 按钮与模型冲突及新手势，999–1230 配文变更撤销、回译、截屏、导出和悬停过期，1231–1401 旧开关无效、缩放、快捷键、Esc 和断连停用。
+docs/audit749/chat.md	all	旧23–71、同号草稿、相册、心跳、表格和历史扫描的合成范围对照当前实现。旧版扫描数字不混算。
+docs/audit749/host.md	all	旧宿主项及 H1–10 对照配置回退、进程归属、导航、加载选择与锁，旧交互桌面失败与本轮检查分列。
+docs/audit749/scenarios.md	all	25 个发送入口/恢复场景对照聊天矩阵及现行夹具，原生菜单和实传不由模拟覆盖。
+docs/audit749/signal.md	all	旧 S1–5 及18–72桥接、迁移、旧端口与超时原因，复核网页桥单条中文、假名与无粤语边界。
+frontend/ui/brand-icons.js	all	19 个平台及添加窗口的 Chrome 常量，逐行核资源标识和包装。内嵌 SVG 按生成资产另核。头注列 Iconify Logos 1.2.17、Simple Icons 16.35.0，不代替商标授权。
+eval/testset/ambiguity.jsonl	all	A001–050 英西上下文列表和中文按目标语言分组，结合释义分辨 bank、cuenta 和“走了”等。
+eval/testset/colloquial.jsonl	all	C001–034 三语口语与缩写，存在自由改写，单一参考的词面得分不能衡量全部语义。
+eval/testset/langid.jsonl	all	1–40、91–100 中文及混排，41–90 外语姓名、地址、符号等，主语种分类与正文含汉字的保护不同。
+eval/testset/numbers.jsonl	all	N001–034 核对数字、单位、日期、人名和原样项。N003 未独立查区号，N030 未核否定，分数有边界。
+eval/testset/single.jsonl	all	S001–100 三语日常短句，含请求、口语、否定、时间，单参考不排除同义译法。
+eval/testset/long.jsonl	all	L001–034 三语复句条件、顺序、否定和程度，L006 楼层的地区表达有歧义，仅为离线样本。
+frontend/patch/design-system.css	all	生成的共用主题、别名、键盘与减动规则。工作台 home.html 只直接加载 home.css。
+frontend/patch/foundation.css	all	共享亮暗色板和媒体偏好，不覆盖仅引用 home.css 的起始页。
+frontend/patch/product-ui.css	all	旧页头和网格窄屏下折行，键盘与无悬停设备删除按钮可见。未作为当前首页的生效依据。
+frontend/patch/unified.css	all	旧卡片和控件密度、700px 断点，对照实际 home.html 资源链。
+frontend/patch/home.css	all	1–58 深浅色与过期等深线，59–140 搜索、卡片、快捷方式，141–210 后置过渡覆盖减动设置，账号菜单未响应减动。
+frontend/ui/design-system.css	all	生成兼容主题，双模式、滚动、焦点和全局减动。主窗口 index.html 未单列此表。
+frontend/ui/foundation.css	all	亮暗色变量和自动主题，核与工作台兼容色板、手工指定亮色条件。
+frontend/ui/brand.css	all	启动和侧栏同源明暗图标，名字省略且徽标不挤压，主窗随 index 引用。
+frontend/ui/product-menu.css	all	菜单窗口专用间距、悬停焦点、危险操作和分隔线依赖 ds 变量。
+frontend/ui/unified.css	all	合并标题栏、状态徽标、收起按钮和统计窄屏，旧版规则不能视作当前主窗口布局。
+frontend/ui/product-ui.css	all	旧列表、角标、提示、首页统计、遮罩、菜单和窄屏，透明图标有独立规则。
+frontend/ui/beyond.css	all	旧深蓝侧栏、折叠徽标、统计与弹窗，亦重定义部分布局，未由 index.html 直接加载。
+frontend/ui/app.css	all	1–165 基础色板、减动，166–370 分组和角标，371–580 加载、罗盘和未读，581–785 选择、菜单与锁，786–990 侧栏重置及双行导航，991–1222 拖动、健康检查和设置。后置玻璃主题另核。
+frontend/ui/glass.css	all	1–194 主题、动效例外、停播、导航，195–358 提示和开屏依赖动画末帧，359–554 窄屏、性能模式、实际 2px 边、桌宠和入口。
+frontend/ui/personalize.css	all	1–95 壁纸共用、内容边距、忙碌底色，96–164 配色、场景、桌宠，165–272 罗盘和视频、调整期间暂停、表单焦点、高对比度回退。
