@@ -291,7 +291,7 @@
    throw Error('未检测到 WhatsApp 的附件预览。请核对当前草稿后再试。');
  }
  // 所有接入的网站（WhatsApp 另有专门流程）：把文件交给网页自己的附件入口，像手动选了文件一样出现在输入框上方的附件预览里。
- // 依次试：输入框附近的文件选择框 → 粘贴进输入框 → 拖放到聊天区；每一步都确认附件预览真的出现了才算成功。
+ // 预览可能是画布或来自服务器。文件已经交给页面，或页面接管了粘贴时，不能因没看到 blob 又添加一遍。
  const blobMedia=()=>new Set(document.querySelectorAll('img[src^="blob:"],video[src^="blob:"],video source[src^="blob:"],[style*="blob:"]'));
  const ownUi=n=>!!n.closest?.('#ct-ui,[data-tr-owned],.bt-file-chip');
  async function previewAppeared(before,cancelled,ms=3500){
@@ -334,10 +334,11 @@
        try{input.files=transfer().files;input.dispatchEvent(new Event('input',{bubbles:true}));}catch{continue;}
        check();
        if(!input.isConnected || uploadOwner(input)!==uploadOwner(editor))throw Error('附件入口已变化，请核对原聊天。');
-       try{input.dispatchEvent(new Event('change',{bubbles:true}));}catch{continue;}
+       try{input.dispatchEvent(new Event('change',{bubbles:true}));}
+       catch{throw Error('网页可能已经接收附件，请先核对原聊天的附件草稿。');}
        if(await previewAppeared(before,cancelled))return '已加入聊天附件，请核对预览后发送';
-       // 网页读完文件会把选择框清空：预览没认出来也算交上去了，别再粘贴一份造成重复
-       if(!input.files?.length)return '已交给网页，请核对附件预览后发送';
+       check();
+       return '文件已交给网页，未确认预览，请先核对附件草稿。';
      }
      // 2. 粘贴进输入框
      {
@@ -345,8 +346,13 @@
        check();
        editor.focus();
        check();
-       try{const data=transfer();editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}catch{}
+       let handled=false;
+       try{const data=transfer();handled=!editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}catch{}
        if(await previewAppeared(before,cancelled))return '已加入聊天附件，请核对预览后发送';
+       if(handled){
+         check();
+         return '网页已处理粘贴，未确认预览，请先核对附件草稿。';
+       }
      }
      // 3. 拖放到聊天区
      {
