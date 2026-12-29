@@ -85,12 +85,18 @@ if(require.main===module){
   const git=dir=>require('node:child_process').execFileSync('git',['-C',dir,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
   require('./performance-evidence.cjs').verifyBuilds(process.env.BASE_SHA,process.env.GITHUB_SHA,git);
   assert.notEqual(fs.realpathSync('comparison/'+path),fs.realpathSync(path));
+  const os=require('node:os');
+  const resources=()=>({load:os.loadavg(),available:os.freemem(),total:os.totalmem(),
+    cpus:os.cpus().length,node:process.version,playwright:require('playwright/package.json').version,
+    image:process.env.ImageVersion,at:Date.now()});
   const pairs=[];
   const evidence=fs.mkdtempSync('stability-results-')+'/pairs.json';
   for(const sequence of order){
     const entry={order:sequence};
     for(const role of sequence){
+      entry[role+'Start']=resources();
       const log=run('load',day,role==='A'?'comparison/'+path:null);
+      entry[role+'End']=resources();
       const inject=role==='A'?'comparison/'+path:path;
       entry[role]=measurements(fs.readFileSync(log,'utf8'),inject);
       entry[role+'Log']=log;

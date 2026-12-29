@@ -1,4 +1,5 @@
 'use strict';
+if(process.env.GITHUB_ACTIONS!=='true')throw Error('This diagnostic is restricted to GitHub Actions.');
 const {chromium}=require('playwright');
 const {attach,store,hooks}=require('./inject-host.cjs');
 const {chatRoutes,editorKind,fixture,mountEditor}=require('./sites-send-safety.cjs');
@@ -63,6 +64,7 @@ async function open(browser,i){
  return {i,page,session,ui,trace};
 }
 async function sample(browser,tabs,phase,cycle){
+ assert.equal(browser.contexts().length,tabs.length,'orphaned contexts in diagnostic');
  const cdp=await browser.newBrowserCDPSession();
  try{
  const {processInfo}=await cdp.send('SystemInfo.getProcessInfo');
