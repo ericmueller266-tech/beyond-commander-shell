@@ -726,6 +726,14 @@ jobs:
           node tests/e2e/badoo.cjs payload/resources/app/patch/inject > badoo.txt 2>&1 || rc=1
           head -6 badoo.txt | cut -c1-160 | sed 's/^/::notice::/'
           exit "$rc"
+      - name: Check home storage and private shortcut domains
+        if: always()
+        run: |
+          set -uo pipefail
+          rc=0
+          node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web > home.txt 2>&1 || rc=1
+          grep -E 'Home privacy|PASS home|Error|signal-entry.cjs:|通过' home.txt | head -8 | cut -c1-160 | sed 's/^/::notice::/'
+          exit "$rc"
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')
     runs-on: ubuntu-latest

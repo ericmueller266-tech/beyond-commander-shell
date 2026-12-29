@@ -55,9 +55,11 @@ async function checkHomeLinks(browser) {
   page.setDefaultTimeout(4000);
   const base='https://beyond-commander.invalid/';
   const errors=[];
+  let customRequests=0;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
     const url=new URL(route.request().url());
+    if(url.origin+'/'!==base && url.href.includes('.test'))customRequests++;
     if(url.origin+'/'!==base || !['/home.html','/home.css','/home.js'].includes(url.pathname))return route.abort();
     return route.fulfill({path:path.resolve(process.argv[2],'..',url.pathname.slice(1))});
   });
@@ -124,6 +126,31 @@ async function checkHomeLinks(browser) {
     }
     await page.keyboard.press('Escape');
     assert.equal(await listeners(),start);
+    assert.equal(await page.locator('#mine .mark .t').last().textContent(),'EX');
+    const stale=async()=>{
+      const first={name:'First',url:'https://first.test'},newer={name:'Newer',url:'https://newer.test'};
+      await seed([first]);
+      // Another page finishes a write while the first still displays the old list.
+      const second=await page.context().newPage();
+      try {
+        await second.route('**/*',r=>r.request().url()===base?r.fulfill({body:'fixture',contentType:'text/html'}):r.abort());
+        await second.goto(base);
+        await second.evaluate(([key,data])=>localStorage.setItem(key,JSON.stringify(data)),[key,[first,newer]]);
+      } finally {await second.close();}
+      await page.locator('#mine a').first().hover();
+      await page.locator('#mine button').first().click();
+      await page.waitForFunction(()=>document.querySelector('#mine a')===null || document.querySelectorAll('#mine a').length===2);
+      const safe=JSON.stringify(await saved())===JSON.stringify([first,newer]);
+      if(safe) {
+        await page.getByRole('alert').filter({hasText:'更新'}).waitFor();
+        await page.locator('#mine a').first().hover();
+        await page.locator('#mine button').first().click();
+        await page.waitForFunction(()=>document.querySelectorAll('#mine a').length===1);
+        assert.deepEqual(await saved(),[newer]);
+      }
+      return safe;
+    };
+    const safeLocal=await stale();
     await page.addInitScript(()=>{
       (window.chrome ||= {}).storage={local:{
         get:async key=>({[key]:JSON.parse(localStorage.getItem(key))}),
@@ -138,6 +165,9 @@ async function checkHomeLinks(browser) {
     await page.locator('#mine a').filter({hasText:'Saved'}).waitFor();
     assert.equal(await page.evaluate(()=>window.extensionWrite),true);
     assert.deepEqual(await saved(),[{name:'Saved',url:'https://saved.test'}]);
+    const safeExtension=await stale();
+    console.log('Home privacy and stale writes',customRequests,safeLocal,safeExtension);
+    assert.deepEqual([customRequests,safeLocal,safeExtension],[0,true,true]);
     assert.deepEqual(errors,[]);
     console.log('PASS home launchers survive malformed shortcuts, capacity and failed saves');
   } finally {await page.close();}

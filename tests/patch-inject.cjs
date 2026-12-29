@@ -106,7 +106,9 @@ test('Badoo guard watchdog follows the current document and restricts late injec
     await new Promise(resolve=>setImmediate(resolve));
     await pending.get(1500)?.();
     const watch=[alerts,pings];
-    await pending.get(500)?.();
+    pending.get(500)?.();
+    // The retry timer starts ensureScripts without returning its promise.
+    await new Promise(resolve=>setImmediate(resolve));
     return [...watch,files];
   }
   const regional='https://usc1.badoo.com/pt/messages/fixture';
