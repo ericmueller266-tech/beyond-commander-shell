@@ -145,6 +145,11 @@ try {
             [byte[]]$bytes = $utf.GetPreamble() + $good
             [IO.File]::WriteAllBytes($copy,$bytes)
             Check (@(Get-Accounts)[0].note -eq '备注') "prepared panel encoding valid retry BOM=$bom"
+            [byte[]]$trailing = $bytes + @(0xe5)
+            [IO.File]::WriteAllBytes($ConfigPath,$trailing)
+            $blocked = $false
+            try { Get-Accounts | Out-Null } catch { $blocked=$true }
+            Check ($blocked -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ConfigPath)) -ceq [Convert]::ToBase64String($trailing)) "prepared panel encoding rejects incomplete suffix BOM=$bom"
             $text = $utf.GetString($bytes)
             $at = $text.IndexOf('备注')
             if ($at -lt 1) { throw 'missing split character fixture' }
@@ -158,7 +163,9 @@ try {
             Check ($blocked -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ConfigPath)) -ceq [Convert]::ToBase64String($other)) "prepared panel encoding rejects different prefix BOM=$bom"
             [IO.File]::WriteAllBytes($ConfigPath,$piece)
             $restored = @(Get-Accounts)
+            $kept = @(Broken $ConfigPath | Where-Object { [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -ceq [Convert]::ToBase64String($piece) })
             Check ($restored.Count -eq 2 -and $restored[0].note -eq '备注' -and
+                $kept.Count -gt 0 -and @(Get-Accounts)[1].name -eq 'Account3' -and
                 [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -ceq [Convert]::ToBase64String($bytes)) "prepared panel encoding restores matching split prefix BOM=$bom"
         }
         Save-Accounts @()
