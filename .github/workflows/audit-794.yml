@@ -8,8 +8,9 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  prepare:
+  latency:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,34 +18,41 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Confirm ledger and report against existing artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Prepare comparisons
         run: |
-          set -euo pipefail
+          mkdir numeric
           git fetch --depth=1 --no-tags origin "$BASE"
-          git diff --check "$BASE" HEAD
-          node --test tests/stability-registry.cjs tests/performance-budget.cjs
-          python -m py_compile tools/audit-794-report.py
-          python - <<'PY'
-          from pathlib import Path
-          import csv,subprocess
-          src=Path('tools/audit-794-report.py').read_text()
-          # This preflight has no dispatch runs and will not issue a candidate verdict.
-          src=src.replace('range(80):','range(1):').replace('    time.sleep(90)','    break')
-          exec(compile(src,'report-script','exec'))
-          print('::notice::summary',len(ledger),len(mapping),len(defects))
-          print('::notice::diff',subprocess.check_output(['git','diff','--stat',base,'HEAD'],text=True).splitlines()[-1])
-          PY
-      - name: Verify test and package call sites
+          git worktree add --detach comparison "$BASE"
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          { echo "$ImageOS $ImageVersion $(node -v) $(nproc)"; free -m; uptime; } > numeric/runner.txt
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Simulate POF refresh after selecting an attachment
         run: |
-          python - <<'PY'
-          import csv,collections,subprocess,os,pathlib
-          base=os.environ['BASE']
-          def read(name):return list(csv.reader(open('report/'+name,encoding='utf-8-sig')))[1:]
-          print('::notice::ledger',len(read('coverage.csv')),collections.Counter(r[6] for r in read('coverage.csv')),len(read('p0.csv')),len(read('since779.csv')),len(read('historical.csv')))
-          print('::notice::status',subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
-          print('::notice::issues',read('exceptions.csv')[:3])
-          print('::notice::root',[r[1] for r in read('coverage.csv') if '/' not in r[1]])
-          print('::notice::small',[(r[1],r[4]) for r in read('coverage.csv') if r[1].startswith(('frontend/adapters','signer/','eval/')) and r[6]=='待核' and 'results' not in r[1] and 'testset' not in r[1]])
-          PY
+          node --test tests/stability-registry.cjs
+          echo 'module.exports.checkBackgroundRefresh=checkBackgroundRefresh;' >> tests/e2e/sites-send-safety.cjs
+          node - payload/resources/app/patch/inject <<'JS'
+          const {fixture,checkBackgroundRefresh}=require('./tests/e2e/sites-send-safety.cjs');
+          const {attach,store}=require('./tests/e2e/inject-host.cjs');
+          const panel=require('./tests/fixtures/safe-panel.cjs');
+          const {chromium}=require('playwright');
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              for(const host of ['www.pof.com','pof.com']){
+                const page=await browser.newPage({serviceWorkers:'block'});
+                const session=await page.context().newCDPSession(page);
+                const path=host+'/inbox';
+                await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:fixture(path,true)}):r.abort());
+                store['gm:translate:chat-tr-all-v3:https://'+host]={draft:'edge',reverse:'off',bubble:'off',lang:'en',sendMode:'quick',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+                await attach(session,[]);
+                await page.goto('https://'+path);
+                await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+                await checkBackgroundRefresh(page,session,await panel(page,session));
+                await page.close();
+                console.log('::notice::PASS isolated POF '+host);
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.log('::notice::',e.name,e.code,e.actual,e.expected,e.stack.match(/sites-send-safety.cjs:\d+/)?.[0]);process.exitCode=1;});
+          JS

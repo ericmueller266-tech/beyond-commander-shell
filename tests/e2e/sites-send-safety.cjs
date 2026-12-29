@@ -1201,6 +1201,19 @@ async function checkBackgroundRefresh(page, session, ui) {
   await page.locator('#entry').evaluate(n=>n.value='Native draft');
   assert.equal(await expire(),1,'keep the native draft');
   await page.locator('#entry').evaluate(n=>n.value='');
+  const upload=page.locator('#pending-upload');
+  await page.locator('#entry').evaluate(el=>{
+    el.closest('form').insertAdjacentHTML('afterbegin','<input hidden type="file" id="pending-upload">');
+  });
+  await upload.setInputFiles({name:'sample.png',mimeType:'image/png',buffer:Buffer.from([1,2,3])});
+  assert.equal(await expire(),1,'keep selected files while a caption is empty');
+  assert.equal(await upload.evaluate(n=>n.files.length),1);
+  await upload.setInputFiles([]);
+  await upload.evaluate(n=>n.insertAdjacentHTML('afterend','<div data-testid="attachment-preview"><canvas></canvas></div>'));
+  assert.equal(await expire(),1,'keep a staged preview after the file input is cleared');
+  await page.locator('[data-testid="attachment-preview"]').evaluate(n=>n.remove());
+  await page.locator('#conversation-message-list').evaluate(n=>n.insertAdjacentHTML('beforeend','<li><div data-testid="attachment-preview"></div></li>'));
+  assert.deepEqual(await page.evaluate(()=>sent),[],'refresh must never submit a file');
   const [navigation]=await Promise.all([page.waitForEvent('framenavigated'),expire()]);
   assert.equal(navigation,page.mainFrame());
   await page.waitForLoadState();
