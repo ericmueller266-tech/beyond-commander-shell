@@ -38,7 +38,7 @@ test('historical regression references still resolve; P0 entries name an actual 
     ...'G1 G2 G3 A1 D1 F1 D2 M1 L1 S1 S2 Q1 Q2 W1 R1 H1 I1 Z1 T1 P1 N1 K1 D3 L2 Q3 H2 G4 S3 S4 D4 U1 M2 S5 U2 H3 T2 S6 Q4 U3 T3 D5 P2 U4 U5 S7 U6 U7 U8 U9 U10 U11'.split(' ').map(k=>'769-'+k)
   ]) assert(cases.has(id),id+' missing');
   for(const id of [
-    ...ids('779-D',13),'779-S3','779-V1',
+    ...ids('779-D',14),'779-S3','779-V1',
     '746-23','746-24','746-25','746-33','746-35','749-R1','749-R2',...ids('749-C',3),
     ...ids('755-D',3),...ids('761-S',4),'761-S7','761-S8',...ids('761-D',7,2),'761-D12',
     '761-B1','761-B2','R01','R02','R08','R09','R10','769-G1','769-G2','769-G3','769-A1','769-D1','769-S1','769-S2','769-D4','769-D5'

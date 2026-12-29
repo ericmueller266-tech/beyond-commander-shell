@@ -44,9 +44,12 @@ internal static class AiKeys
                     if (JsonNode.Parse(SecureFile.Decode(bytes, out _)) is not JsonArray rows)
                         throw new InvalidDataException();
                     var list = new List<JsonObject>();
+                    // 编辑、删除和覆盖配置都按编号定位。编号不唯一时不能决定哪条属于当前选择。
+                    var ids = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var row in rows)
                     {
-                        if (row is not JsonObject record || !Valid(record)) throw new InvalidDataException();
+                        if (row is not JsonObject record || !Valid(record) || !ids.Add(J.S(record, "id")))
+                            throw new InvalidDataException();
                         list.Add(record);
                     }
                     cache = list;
@@ -116,9 +119,14 @@ internal static class AiKeys
         if (provider == "deepl" && name == "") name = "DeepL";
         string model = provider == "deepl" ? "" : J.S(input, "model").Trim();
         if (model.Length > 200 || Regex.IsMatch(model, @"[\s\u0000-\u001f]") || model.Contains("://")) throw new Exception("模型名称无效");
+        if (old == null)
+        {
+            do { id = IdPrefix + Guid.NewGuid().ToString("N")[..12]; }
+            while (list.Any(r => J.S(r, "id") == id));
+        }
         var record = new JsonObject
         {
-            ["id"] = old != null ? id : IdPrefix + Guid.NewGuid().ToString("N")[..12],
+            ["id"] = id,
             ["provider"] = provider, ["name"] = name == "" ? "常用密钥" : name, ["key"] = key, ["model"] = model,
             ["apiFormat"] = "chat", ["baseUrl"] = "", ["addressMode"] = "auto", ["authMode"] = "auto",
         };
