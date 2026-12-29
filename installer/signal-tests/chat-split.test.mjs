@@ -15,6 +15,25 @@ test('split by day, week, month keeps every message once', () => {
   }
   assert.ok(m.splitChat(msgs, id, 'Bob', { complete: true, mode: 'day' }).length >= 29);
 });
+test('one day formatter per export and one occurrence per message', () => {
+  const Native = Intl.DateTimeFormat;
+  let created = 0;
+  Intl.DateTimeFormat = new Proxy(Native, { construct(target, args) {
+    if (args[0] === 'en-CA' && args[1]?.day === '2-digit') created++;
+    return Reflect.construct(target, args);
+  } });
+  try {
+    for (const mode of ['day', 'week', 'month', 'chars:5000']) {
+      created = 0;
+      const parts = m.splitChat(msgs, id, 'Bob', { complete: true, mode });
+      const indices = parts.flatMap(p => [...p.text.matchAll(/hello x+ (\d+)/g)].map(m => Number(m[1])));
+      assert.deepEqual(indices, msgs.map((_, i) => i));
+      assert.equal(created, 1, 'split exporter must reuse the day formatter for ' + mode);
+    }
+  } finally {
+    Intl.DateTimeFormat = Native;
+  }
+});
 test('split by size never cuts a message', () => {
   const parts = m.splitChat(msgs, id, 'Bob', { complete: true, mode: 'chars:5000' });
   assert.ok(parts.length > 3); assert.equal(count(parts), 90);

@@ -43,9 +43,18 @@ for name, row in inventory.items():
         kind = 'asset'
     else:
         continue
-    assert row[1] == candidate[name][1], name
+    if row[1] != candidate[name][1]:
+        assert name == 'src/SignalBridge/BridgeIdioms.json'
+        previous = subprocess.check_output(['git','cat-file','blob',row[1]])
+        assert len(previous) == int(row[2])
+        json.loads(previous)
+        items.append((name,'generated-base',row[1],hashlib.sha256(previous).hexdigest(),len(previous),0,generators[file.name],''))
+        row = candidate[name]
+        print('::notice title=Dictionary::',name,'regenerated for 779-T2',row[1])
     raw = file.read_bytes()
     assert len(raw) == int(row[2])
+    if file.name == 'BridgeIdioms.json':
+        json.loads(raw)
     sha = hashlib.sha256(raw).hexdigest()
     num = 0
     note = ''
