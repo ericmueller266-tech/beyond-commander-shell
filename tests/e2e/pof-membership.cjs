@@ -21,9 +21,11 @@ function adapter(dir){
       const list=document.createElement('ul');
       list.id='conversation-message-list';
       document.body.append(list);
-      let reads=0;
+      let reads=0,counts=0;
       const children=Object.getOwnPropertyDescriptor(Element.prototype,'children').get;
-      Object.defineProperty(list,'children',{get(){reads++;return children.call(list);}});
+      const count=Object.getOwnPropertyDescriptor(Element.prototype,'childElementCount').get;
+      Object.defineProperty(list,'children',{configurable:true,get(){reads++;return children.call(list);}});
+      Object.defineProperty(list,'childElementCount',{configurable:true,get(){counts++;return count.call(list);}});
       const make=i=>{
         const li=document.createElement('li');
         li.dataset.num=i;
@@ -42,9 +44,11 @@ function adapter(dir){
       near.add(rows[1]);near.add(rows[3]);
       const expect=value=>{for(const scan of scans)if(scan()!==value)throw Error('stale list or changed order');};
       expect('1,3');
-      const warm=reads;
+      const warm=reads,before=counts;
       for(let i=0;i<20;i++)scans[0]();
-      const extra=reads-warm;
+      const extra=reads-warm,countReads=counts-before;
+      delete list.children;
+      delete list.childElementCount;
       near.delete(rows[1]);near.add(rows[2]);expect('2,3');
       rows[2].textContent='';expect('3');
       rows[2].textContent='Changed';expect('2,3');
@@ -71,10 +75,11 @@ function adapter(dir){
           groups.push([size,elapsed]);
         }
       }
-      return {extra,groups};
+      return {extra,countReads,groups};
     },process.argv.slice(2).map(adapter));
     console.log('::notice::POF repeated reads and times '+JSON.stringify(results));
     assert.equal(results.extra,0,'stable long POF lists must not enumerate live children again');
+    assert(results.countReads<=20,'read the long-list cutoff at most once per scan');
     console.log('PASS POF dynamic visibility, text and direct-child changes');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

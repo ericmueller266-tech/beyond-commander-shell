@@ -334,3 +334,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-D3	P1	受管下载不自动弹出失效的暂存条目，工具栏仍可定位同名下载	tests/launch/DownloadBubble.cs	native download bubble exposes the staging name
 794-W2	P0	按住翻译期间回执到达，松手不得自动确认后来出现的译文	tests/e2e/safe-composer.cjs	pressing Translate must not confirm a later translation
 794-W3	P2	首次显示确认发送时绿盾同步显示目标语言	tests/e2e/signal-picker-focus.cjs	first confirmation must already identify the reviewed language
+794-P2	P2	POF 长列表避免反复枚举实时子集合，换序后保留可见正文	tests/e2e/pof-membership.cjs	stable long POF lists must not enumerate live children again

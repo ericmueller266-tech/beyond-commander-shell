@@ -34,7 +34,7 @@ for i in range(80):
     if len(runs)>=4 and all(r['status']=='completed' for r in runs):break
     if not runs and i>=2:break
     time.sleep(90)
-fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547,52458038183,52458041731,52458045371,52458048768,52458015410,52537300427,52537861516,52538158723,52538515152,52539182104,52539444370,52539767907,52539963686,52540157899,52540445913,52540481141,52540486262,52540492286,52540496719,52541141409,52541404596,52541594884,52541946673,52542130735,52542690246,52543184862,52544139989,52544594136,52544755573,52545073440,52545429385,52545464839,52545470981,52545476666,52545483320,52547197107,52547512818,52548082049,52548515573,52548985240,52549059887,52549280642,52549536258,52550111825,52550150930,52550157237,52550163325,52550169721,52550767620,52551122116]
+fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547,52458038183,52458041731,52458045371,52458048768,52458015410,52537300427,52537861516,52538158723,52538515152,52539182104,52539444370,52539767907,52539963686,52540157899,52540445913,52540481141,52540486262,52540492286,52540496719,52541141409,52541404596,52541594884,52541946673,52542130735,52542690246,52543184862,52544139989,52544594136,52544755573,52545073440,52545429385,52545464839,52545470981,52545476666,52545483320,52547197107,52547512818,52548082049,52548515573,52548985240,52549059887,52549280642,52549536258,52550111825,52550150930,52550157237,52550163325,52550169721,52550767620,52551122116,52552362324,52552399356,52552406225,52552412753,52552418348,52555504978,52556144368,52556363609,52556624374]
 runs+=[api('actions/runs/'+str(n)) for n in fixed+[job]]
 notes=['# Build 794 云端审查记录','',f'基准 {base}  ',f'候选 {head}  ',
 '本报告统计合成页面的本地提交。未触达真实账号、业务服务或用户数据。完整走读和真实现场验证仍有缺口，不能据此批准合并。','',
@@ -119,7 +119,7 @@ for run in runs:
         name=a['name']
         links.append([n,name,a['expires_at'],a['expired'],url+str(n)+'/artifacts/'+str(a['id'])])
         if n in fixed and n>52455117054:
-            if n in [52455557386,52455563228,52458038183,52458045371,52540481141,52540492286,52545464839,52545476666,52550150930,52550163325] and name.startswith('replay-'):
+            if n in [52455557386,52455563228,52458038183,52458045371,52540481141,52540492286,52545464839,52545476666,52550150930,52550163325,52552399356,52552412753] and name.startswith('replay-'):
                 try:
                     prior=zipfile.ZipFile(io.BytesIO(api('actions/artifacts/'+str(a['id'])+'/zip',True)))
                     for entry in prior.namelist():
@@ -129,7 +129,7 @@ for run in runs:
                             if data:save('earlier-'+str(n)+'-'+Path(entry).parent.name+'.json',json.dumps(data))
                 except Exception as e:errors.append([n,'首轮明细',type(e).__name__])
             continue
-        if name not in ['native-regions','JS-execution','windows-794','source-794','load-794','history-794','replay-proof','recovery-794'] and not name.startswith(('replay-','profile-')):continue
+        if name not in ['pof-cost','native-regions','JS-execution','windows-794','source-794','load-794','history-794','replay-proof','recovery-794'] and not name.startswith(('replay-','profile-')):continue
         try:
             z=zipfile.ZipFile(io.BytesIO(api('actions/artifacts/'+str(a['id'])+'/zip',True)))
             for file in z.namelist():
@@ -182,7 +182,7 @@ for run in runs:
                                 r['round'],r['scroll'],len(reads),round(sum(p[1] for p in reads),2),round(sum(p[3]-p[2] for p in reads),2),
                                 round(max((p[3]-p[2] for p in reads),default=0),2),
                                 sum(1 for p in r['events'] if p[0]=='long' and p[3]<r['stop'] and p[3]+p[1]>r['start'])])
-                elif leaf in ['native-version.txt','windows-js.csv','native-regions.csv','regions.csv','numstat.tsv','candidate-tree.txt','status.tsv','candidate.patch','commits.txt','changes.txt','tree.tsv','regression.tsv','history.json','history50.json','runner.txt'] or re.fullmatch(r'[0-9a-f]{40}\.tsv|[1-3]\.txt',leaf):
+                elif leaf in ['pof-duration.json','native-version.txt','windows-js.csv','native-regions.csv','regions.csv','numstat.tsv','candidate-tree.txt','status.tsv','candidate.patch','commits.txt','changes.txt','tree.tsv','regression.tsv','history.json','history50.json','runner.txt'] or re.fullmatch(r'[0-9a-f]{40}\.tsv|[1-3]\.txt',leaf):
                     (out/(str(n)+'-'+leaf)).write_bytes(z.read(file))
         except Exception as ex:
             errors.append([n,name,type(ex).__name__])
@@ -269,6 +269,7 @@ notes.extend(['','长测完整性见 seeds.csv、soak.csv 和 soak 图。每次�
 
 basefiles=next(out.glob('*-tree.tsv'))
 walked={
+'frontend/core/safe-composer-ui.js':'字库请求、兼容解码、键盘与鼠标事件、警告区和按钮焦点归属',
 'tests/e2e/signal-picker-focus.cjs':'Quill、已打包桌面守卫、Radix 回焦、语言确认时序、跨窗口草稿、输入与表情检查',
 'frontend/core/term-match.js':'相邻 UTF-16 字符、拉丁词边界、重复草稿匹配成本',
 'frontend/core/reply-import.js':'文件异步读取后核对选择和储存忙状态，再按最新共享数据合并',
@@ -399,6 +400,7 @@ def candidates(p):
             if source.as_posix() in workflow and source.as_posix()!=p and Path(p).stem in source.read_text():links.append(source.as_posix())
     return ' '.join(sorted(set(links)))
 defects=[
+['794-P2','P2','POF 长列表','反复扫描 700 或 5000 个直接子项','原先逐行访问实时集合并重复读取长度。20 次稳定扫描会重新取得 20 次集合','只读一次阈值，用相邻元素按文档顺序遍历。每次重查可见性与正文。避免另建逐条缓存和观察器，列表删改后立即读取新的顺序','52555504978 / 52556144368 / 52556363609',head,'tests/e2e/pof-membership.cjs'],
 ['794-W3','P2','Signal 桌面端安全框','收到译文后首次读取确认按钮与核对语言','本轮中间版本先刷新按钮，核对语言晚一帧，正式 794 并未引入此缺陷','在同一段同步代码里更新绿盾和按钮。用 MutationObserver 读取首次切换时的目标语言，再保留页面轮询、输入法和实际提交等独立断言','52550150930 / 52550767620 / 52551122116','e415d818','tests/e2e/signal-picker-focus.cjs'],
 ['794-W2','P0','网页安全框（WhatsApp 合成复现）','按回车开始翻译，按住翻译按钮，结果到达后在相同位置松手','同一个按钮的语义改变，旧版把松手认作确认。纯净 794 记录一条译文提交，非中文原稿','收件会话、设置代次、输入或译文变化使按压失效。按住期间不会升级为确认。译文和确认动作同一轮更新，重新点击正常提交。仅覆盖鼠标路径','52549059887 / 52549280642 / 52549536258','0ae9418d + a79d8b34','tests/e2e/safe-composer.cjs'],
 ['794-D3','P1','受管浏览器下载','完成后浏览器自动展示暂存条目，点击打开目录','唯一改名后原生记录仍指向临时文件，可能显示已移除。点击卡住未能在云端还原','新分身和已有分身下次受管启动仅关下载自动浮窗。连接中的内核复用既有设置页，依赖支持、策略和后台调度。主窗口保留手动列表、同名文件定位和失效项提示。普通方式启动不写此项，已写的分身偏好可延续','52548082049 / 52548515573 / 52549059887 / 52549536258','e03e9717','tests/launch/DownloadBubble.cs + Program.cs'],
@@ -460,6 +462,11 @@ notes.extend(['## 复核范围与风险','',
 '6. 794-G4。按每档逐页复算长任务、节点、堆和监听等计数。计时及堆诊断结束后，再核验所有页面、上下文和 CDP 页面目标确实退出。这不保证浏览器进程立即交还全部缓存。','',
 '7. 794-M5。宿主接收分段响应后，编码前不再复制完整内容。Windows 独立测量在 1,048,576 与 2,097,179 字节两档均消除了一份完整分配。只统计同步末读到释放之间的分配，未包含编码后的字符串与扩容。零长度首调用两版均 1,328 字节，七字节用例由 32 降为 0。','',
 '缺陷与证据汇总在 issues.csv。首轮独立负载 52455563228 的发送 P95 从 256.8 到 317.9 毫秒，长任务中位从 11.5 到 25.5，超出原始门槛。多行确认等待提交出现三次超时。定向诊断捕获一次旧坐标未命中按钮，详见 794-R1。早期另有输入均值解析错误、诊断任务缺少构建依赖及单测沿用旧定位文本的问题，均保留原失败运行。','',
+'### 分离输入、滚动与字库成本','',
+'POF 的一次扫描原来会反复重读直接子项数量。52556363609 在同一浏览器内交替比较原路径、列表缓存和相邻元素遍历，5,000 行各 100 扫描的后两种方案约为 10 毫秒。相邻元素方案无跨扫描列表和新增观察器。该次对照为集合读取装过计数器，不能直接代替普通页面成绩。最后一轮先核对集合访问次数，再移除计数器计时。该对照通过真实浏览器执行打包得到的行收集逻辑，固定两行可见，正文和可见性由夹具提供。测试应与整站加载、手势、消息核对及回收指标分开解释。','',
+'中间版本 29cc596 的独立 50 页输入 P95 中位从 96.99 上升到 124.62 毫秒，四轮共 200 次输入里超过 100 毫秒的由 10 增至 21 次，其中 11 次最长分段为全选。在 a4c6bd2 的构建对照中，30 页输入 P95 从 82.28 到 112.02 毫秒，长任务从 12.5 到 23.5。四轮 120 次输入中超过 100 毫秒的由 1 增至 13 次，其中 8 次最长分段是全选。全选包含 Playwright 发送快捷键的成本。另一台 30 页独立负载由 0 增至 1 次超过 100 毫秒。没有证据把这两组慢速归为同一根因。性能门禁两次均正确阻断，各次失败有独立记录。','',
+'52555504978 和 52556144368 在各自新运行器抽样第 1、8、15、22、29、36、43、50 页，间隔 1500 微秒。POF 行扫描在首次诊断输入阶段占 26 个自身样点，翻译至提交阶段 58 个。实验版相同位置的扫描未进入自身样点前 22 项。不同机器不能按差值宣称提速。12 个全新离线页面另测 116976 字节的表情字体，解码 0.2 至 0.4 毫秒，旧内核转换 2.1 至 3.3 毫秒，构造字体 5.1 至 6.8 毫秒。原生解码能力与回退均保留。','',
+'52556144368 首份列表夹具缺少外围依赖，已重新限定为实际构建中的 POF 行收集函数。真实 DOM 配合可控可见集合用于检验顺序与同步失效，通用解析和视口回调由其他 E2E 独立验证。52556624374 以独立 Windows 临时目录验证同名文件、移动文件、打开目录参数与主窗可操作，不实际启动资源管理器。','',
 '### 下载和发送确认','',
 '新测试观察辅助功能属性的首次变化，按下翻译与松手确认分开验证。中间版本的按钮已显示确认发送，绿盾仍显示安全输入。修正后 Signal 桌面选择器组、布局渲染组和安全框组分别有 6、21、49 条成功输出。早期失败会导致打包按依赖关系跳过，完整入口仍按最终提交重新执行。','',
 '汇总中含一项测试驱动修正和一项本轮中间版本的显示回归。794-R1 的多行发送和拒绝后重试专项在 52549280642 的 repeat 入口验证 280 次。52549536258 的完整安全框输出 49 条成功记录。794-W3 为同一修复引入的按钮和提示不同步，52550767620 分拆十个入口定位在 Signal 的目标语言断言。复查采用 52551122116 同一套用例，先检验修改前的失败位置，再验证修改后的打包结果。','',
@@ -536,6 +543,7 @@ def supplement():
     table('routes.csv',['合成路由','多页序号（从零开始）','中文保护','启动锁、搜索和无输入确认','安全框、IME、表情和确认','单图、残稿','编辑、媒体隔离','行内图片','引用','收件人切换','地址草稿','回车语言与重放'],
         [[site,routes.index(site) if site in routes else '']+['通过' if 'PASS '+name+' '+site in lines else '本入口无逐条记录' for name in markers] for site in routeset])
     checks=[
+        ('POF','长列表动态可见性、正文变化和换序',int('PASS POF dynamic visibility, text and direct-child changes' in lines)),
         ('Signal 桌面','选择器焦点、首次确认语言和多行框',int('PASS Signal modal picker focus, translation, reviewed send and narrow multiline editor' in lines)),
         ('WhatsApp','翻译按下和确认松开必须独立',int('PASS releasing Translate after a response requires separate confirmation' in lines)),
         ('Windows 下载','自动浮窗偏好',int('PASS managed downloads suppress only the automatic bubble' in lines)),
@@ -622,9 +630,9 @@ def supplement():
         '登记表的 779 系列见 since779.csv。P0 的独立 V8 区间、原生定位行和附近行分别列在 p0.csv。命中附近代码不能替代条件验证。缺失或不唯一的定位列入 locator-review.csv。兼容桥部分用 VM 运行实际构建片段，未覆盖真实服务。routes.csv 只在对应路由完整输出成功标志时标为通过。','',
         f'基准文件 {len(ledger)} 项，完整读过 {sum(r[6]=="已读" for r in ledger)} 项，部分 {sum(r[6]=="部分" for r in ledger)} 项。未读文本区间见 unread.csv，二进制文件仍列在 coverage.csv。自动分析、逐条命中或文件哈希均不计入已读数。','',
         '未覆盖的风险点包括全部自维护代码逐段审查、逐个历史断言和补丁的人工复读、真实账号与网络、完整 Windows 宿主多开、用户现场卡死、所有无障碍和兼容回退场景。没有依据给出可合并结论。',''])
-    if len(ledger)!=832 or len(mapping)!=335:errors.append([job,'登记数量异常',len(mapping)])
+    if len(ledger)!=832 or len(mapping)!=336:errors.append([job,'登记数量异常',len(mapping)])
     notes[4:4]=['','### 结论摘要','',
-        '本轮有 21 项处理记录，其中 P0 两项、P1 十二项、P2 六项、P3 一项。包含测试驱动、性能门禁、维护项和一项中间版本引入的回归。另有三项需继续追查的性能风险。其一为在翻译回执跨越按压期间缺少独立发送确认，复现的是译文误提交。其二涉及备份。主文件被占用或只读时保存失败，备份可能被覆盖。影响的是原有独立备份，主文件在这两种复现中未改变。不得把模拟结果外推为真实零误发、零误拦或零卡顿。另有 WhatsApp 查看器、常用回复填入和工具箱回收三项问题。一项 POF 后台刷新问题、四项生命周期或过期请求问题、一项响应复制、两项重复操作、四项门禁问题与一项历史定位修正见 issues.csv。首轮多行等待超时和独立负载退化仍保留。','',
+        '本轮有 22 项处理记录，其中 P0 两项、P1 十二项、P2 七项、P3 一项。包含测试驱动、性能门禁、维护项和一项中间版本引入的回归。另有三项需继续追查的性能风险。其一为在翻译回执跨越按压期间缺少独立发送确认，复现的是译文误提交。其二涉及备份。主文件被占用或只读时保存失败，备份可能被覆盖。影响的是原有独立备份，主文件在这两种复现中未改变。不得把模拟结果外推为真实零误发、零误拦或零卡顿。另有 WhatsApp 查看器、常用回复填入和工具箱回收三项问题。一项 POF 后台刷新问题、四项生命周期或过期请求问题、一项响应复制、两项重复操作、四项门禁问题与一项历史定位修正见 issues.csv。首轮多行等待超时和独立负载退化仍保留。','',
         '最慢提交要分开看历史样本、正式配对和附加诊断。前两者没有同步读稿分段。结论以本次两台运行器各自 A/B 为准。详表及降幅在下方，不能从局部回收改善推算整机内存下降。','',
         *[f'运行 {n}，{p} 页，{key} 的四组中位数为 {fmt(a)} → {fmt(b)}，变化 {fmt(b-a)}（{fmt(100*(b-a)/a)}%）。'
           for n in sorted(set(r[0] for r in pairrows)) for p in (30,50) for key in ('sendP95Ms','fillP95Ms','privateMiB')
@@ -632,6 +640,17 @@ def supplement():
           if all(len(t)==4 and all(isinstance(x,(int,float)) for x in t) for t in v)
           for a,b in [tuple(map(median,v))] if a], '']
 supplement()
+
+for measured in out.glob(str(job)+'-pof-duration.json'):
+        payload=json.loads(measured.read_text())
+        rows=[]
+        for size,(new,old) in payload['groups']:
+            assert len(new)==len(old)==10 and size in (700,5000)
+            assert all(isinstance(t,(float,int)) and t>=0 for t in new+old)
+            rows.extend([size,i+1,old[i],new[i]] for i in range(10))
+            print('::notice::POF100',size,median(old),median(new))
+            notes.append(f"POF，{size} 行，100 次扫描的十轮中位数为 {fmt(median(old))} → {fmt(median(new))} 毫秒。稳定列表 20 次扫描，候选读取实时集合 {payload['extra']} 次，读取子项数量 {payload['countReads']} 次。")
+        if rows:table('pof.csv',['行数','轮次','794 百次毫秒','候选百次毫秒'],rows)
 
 if errors:
     notes.extend(['','### 未通过或缺失的证据','',md(errors)])

@@ -41,29 +41,12 @@ function pof() {
         return null;
       }
       // 只看屏幕上（上下各多看 200 像素）的条目：POF 整页滚动，长对话的几百条消息都在页面里，每次全扫太浪费。
-      // The live HTMLCollection crosses the DOM boundary for every item on
-      // every scan. Cache membership only, never visibility, style or text.
-      const listsByElement = new WeakMap();
-      function childrenOf(list) {
-        if (typeof MutationObserver !== 'function') return list.children;
-        const previous = listsByElement.get(list);
-        if (previous) {
-          if (!previous.observer.takeRecords().length) return previous.rows;
-          previous.observer.disconnect();
-        }
-        const rows = Array.from(list.children);
-        const observer = new MutationObserver(() => {
-          observer.disconnect();
-          listsByElement.delete(list);
-        });
-        observer.observe(list, {childList:true});
-        listsByElement.set(list, {rows,observer});
-        return rows;
-      }
       function pofTexts(list) {
         const out = new Set();
+        // The cutoff is constant during this synchronous scan. Walk direct
+        // siblings in document order without retaining the list between scans.
         const large = list.childElementCount >= 100;
-        for (const li of large ? childrenOf(list) : list.children) {
+        for (let li = list.firstElementChild; li; li = li.nextElementSibling) {
           // The shared observer schedules another scan when a row comes into view.
           if (large && !nearScreen(li)) continue;
           const r = li.getBoundingClientRect();
