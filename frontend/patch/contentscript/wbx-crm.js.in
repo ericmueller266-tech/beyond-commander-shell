@@ -446,7 +446,7 @@ const GM = { xmlHttpRequest: o => {
             const reader = new FileReader();
             reader.onload = async ev => {
                 try {
-                    const imported = globalThis.BTPack.parseRecords(ev.target.result);
+                    const imported = globalThis.BTPack.parseRecords(globalThis.BTPack.decodeRecords(ev.target.result,true));
                     if (!isObj(imported)) throw Error('文件格式错误：应为客户记录对象');
                     const keys = Object.keys(imported);
                     if (!keys.length) throw Error('文件中没有有效的客户记录');
@@ -474,7 +474,8 @@ const GM = { xmlHttpRequest: o => {
                     alert('导入失败：' + err.message);
                 }
             };
-            reader.readAsText(file);
+            reader.onerror = () => alert('导入失败：无法读取文件，请重新选择');
+            reader.readAsArrayBuffer(file);
         };
         input.click();
     }
@@ -1266,7 +1267,7 @@ const btRedact = btPrivacy.summary;
                 const file = input.files[0];
                 if (!file) return;
                 if (file.size > 8 * 1024 * 1024) throw Error('导入文件超过 8 MiB');
-                const data = globalThis.BTPack.parseRecords(await file.text());
+                const data = globalThis.BTPack.parseRecords(globalThis.BTPack.decodeRecords(await file.arrayBuffer()));
                 if (!isObj(data)) throw Error('格式无效');
                 if (!data.fields && !Array.isArray(data.records)) {
                     // 整体备份文件：让你自己选导入哪一位

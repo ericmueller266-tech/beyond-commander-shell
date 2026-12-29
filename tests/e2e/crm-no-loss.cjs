@@ -176,6 +176,13 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   }
   store[CRM]=structuredClone(intact);
   const good={'msgr:11':{name:'new',records:[{time:1,content:'old version'}]}};
+  const legacyTable=JSON.stringify({'msgr:1234':{name:'示例'}});
+  for(const swap of [false,true]){
+    const utf16=Buffer.from('\uFEFF'+legacyTable,'utf16le');
+    const result=await importAll('1',swap?utf16.swap16():utf16);
+    check(result.includes('成功') && store[CRM]['msgr:1234']?.name==='示例','CRM legacy UTF-16 with BOM '+swap);
+  }
+  store[CRM]=structuredClone(intact);
   hooks.legacyStorage=true;
   check((await importAll('1',good)).includes('成功') && store[CRM]['msgr:11'].records.length===1 &&
     !!store[CRM]['msgr:777'],'旧宿主仍可合并无编号的旧版跟进');

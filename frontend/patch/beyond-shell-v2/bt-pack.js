@@ -87,6 +87,17 @@
     return { customers: Object.keys(crm).length, records, sites, terms, replies, keys: hasSecrets(pack.settings || {}) };
   }
 
+  // 记录标识也在 JSON 字符串中。替换坏字节会让不同标识变成同一项。
+  function decodeRecords(buffer, legacyBom = false) {
+    const bytes = new Uint8Array(buffer);
+    let encoding = 'utf-8';
+    // 旧整表导入使用 FileReader，带字节序标记的 UTF-16 备份仍可读取。
+    if (legacyBom && bytes[0] === 255 && bytes[1] === 254) encoding = 'utf-16le';
+    if (legacyBom && bytes[0] === 254 && bytes[1] === 255) encoding = 'utf-16be';
+    try { return new TextDecoder(encoding, {fatal:true}).decode(bytes); }
+    catch { throw new Error('文件编码无效，请检查备份后重新选择文件'); }
+  }
+
   // JSON.parse 会静默覆盖同名属性。先验证语法，再按对象比较解码后的键名，
   // 不能把不同客户或不同跟进中的同名字段当成冲突。
   function parseRecords(text) {
@@ -133,7 +144,7 @@
     let plain;
     try { plain = await subtle().decrypt({ name: 'AES-GCM', iv: unb64(envelope.cipher.iv) }, key, unb64(envelope.data)); }
     catch { throw new Error('密码不对，或文件已损坏'); }
-    return validate(parseRecords(new TextDecoder().decode(plain)));
+    return validate(parseRecords(decodeRecords(plain)));
   }
   // Text of a .btpack file -> { encrypted, envelope?, pack? }
   function parse(text) {
@@ -147,5 +158,5 @@
     return { encrypted: false, pack: validate(v) };
   }
 
-  root.BTPack = Object.freeze({ FORMAT, VERSION, SETTINGS_PREFIX, CRM_KEY, stripSecrets, hasSecrets, restoreSecrets, build, validate, summarize, encrypt, decrypt, parse, parseRecords });
+  root.BTPack = Object.freeze({ FORMAT, VERSION, SETTINGS_PREFIX, CRM_KEY, stripSecrets, hasSecrets, restoreSecrets, build, validate, summarize, encrypt, decrypt, parse, parseRecords, decodeRecords });
 })(typeof globalThis !== 'undefined' ? globalThis : self);

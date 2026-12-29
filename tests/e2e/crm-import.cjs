@@ -46,9 +46,9 @@ const { chromium } = require('playwright');
         await page.locator('#imUnlock').click();
       }else{
         await page.evaluate(()=>{
-          const read=File.prototype.text;
-          File.prototype.text=function(){
-            File.prototype.text=read;
+          const read=File.prototype.arrayBuffer;
+          File.prototype.arrayBuffer=function(){
+            File.prototype.arrayBuffer=read;
             return new Promise(resolve=>{window.release=async()=>resolve(await read.call(this));});
           };
         });

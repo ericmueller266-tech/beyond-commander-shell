@@ -151,9 +151,9 @@
     if (!f) return;
     try {
       if (f.size > 60 * 1024 * 1024) throw new Error('文件过大');
-      const text = await f.text();
+      const bytes = await f.arrayBuffer();
       if (ticket !== selection) return;
-      const parsed = P.parse(text);
+      const parsed = P.parse(P.decodeRecords(bytes));
       if (parsed.encrypted) { envelope = parsed.envelope; $('#imPwRow').classList.remove('hidden'); $('#imPw').focus(); note('#imNote', '这个资料包已加密，请输入导出时设置的密码。', 'info'); }
       else showPreview(parsed.pack);
     } catch (e) { if (ticket === selection) note('#imNote', e.message, 'bad'); }
