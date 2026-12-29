@@ -511,7 +511,7 @@ jobs:
           }
       - name: Exercise the workbench and its legacy entry with synthetic data
         run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 esbuild@0.25.12 lexical@0.28.0
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
           node --test tests/translation-cache.cjs tests/translation-dialogue.cjs tests/translation-review.cjs tests/stability.cjs
@@ -521,6 +521,22 @@ jobs:
           git grep -nE 'listen(Op|Status|Start|Apply|Translate|Run)' -- src frontend tests | cut -d: -f1-2 | paste -sd ' ' | sed 's/^/::notice title=Refs::recorders /'
           node --test tests/listen-install.cjs
           node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject
+      - name: Compare history collection and confirm foreground sends during translation bursts
+        run: |
+          set -euo pipefail
+          root=payload/resources/app/patch
+          node tests/e2e/history-scan-benchmark.cjs "original/$root" "$root" 2>&1 | tee scan.log || { grep -E 'Error|benchmark.cjs:' scan.log | cut -c1-140 | head -5 | sed 's/^/::error::/'; exit 1; }
+          tail -1 scan.log | sed 's/^/::notice title=Scan::/'
+          node tests/e2e/translation-burst.cjs "$root/inject" 2>&1 | tee burst.log || { grep -E 'Error|burst.cjs:' burst.log | cut -c1-140 | head -5 | sed 's/^/::error::/'; exit 1; }
+          grep '^PASS burst' burst.log | sed 's/^/::notice title=Burst::/'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: history-collection
+          path: |
+            scan.log
+            burst.log
+          retention-days: 14
+          if-no-files-found: error
   startup:
     if: contains(github.event.head_commit.message, '[forms-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
