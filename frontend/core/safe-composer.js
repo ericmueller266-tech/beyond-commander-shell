@@ -349,6 +349,13 @@ function createSafeComposer(parent) {
     function reflect(node,key,value){
         if(node[key]!==value)node[key]=value;
     }
+    function refreshShield(){
+        const reviewMode=original!==null;
+        const lang=LANGS.find(([id])=>id===cfg.lang)?.[1] || cfg.lang;
+        const label=reviewMode?'核对 · '+lang:'';
+        reflect(ui.shield,'ariaLabel',label || '安全输入');
+        reflect(ui.shield,'title',reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入');
+    }
     function sendAction(){
         return original!==null?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
     }
@@ -461,10 +468,7 @@ function createSafeComposer(parent) {
             if(document.activeElement===el || document.activeElement===document.body)field.focus({preventScroll:true});
         }
         const reviewMode=original!==null;
-        const lang=LANGS.find(([id])=>id===cfg.lang)?.[1] || cfg.lang;
-        const label=reviewMode?'核对 · '+lang:'';
-        reflect(ui.shield,'ariaLabel',label || '安全输入');
-        reflect(ui.shield,'title',reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入');
+        refreshShield();
         const ownToolbar=parts.caption || parts.editing;
         nativeActions=!!ownToolbar;
         refreshSend();
@@ -561,8 +565,9 @@ function createSafeComposer(parent) {
         original??=field.value;
         field.value=output;preview='';
         initialTranslation=field.value;edited=false;recoveredEdit=null;
-        // Publish the new action in the same turn as its text. A fresh click
-        // may arrive before the next layout, unlike an already held press.
+        // The reviewed text, language and confirmation must agree even if a
+        // fresh click arrives before the next layout.
+        refreshShield();
         if(!busy && !host.hidden && !nativeActions)refreshSend();
         scheduleReverse();
         say(warning?'通道或上下文有变化，请仔细核对译文':'',warning);

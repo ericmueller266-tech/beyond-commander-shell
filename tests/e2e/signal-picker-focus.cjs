@@ -128,10 +128,12 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
     await page.waitForTimeout(750);
     assert.equal(drafts.includes('这是什么 😎'),false);
     assert.equal((await panel.snapshot()).field.visible,true);
+    const readReview=await panel.watchReview();
     await closeAndPressEnter(false,1);
-    // 译文先写进文本框，下一帧才绘制确认按钮和绿盾。用同一帧核对三者。
+    // 按钮一旦可以确认，绿盾就要同时标明目标语言，不能依赖下一帧补齐。
     const reviewed=await panel.until(s=>s.field.focused && s.field.value==='What is this? 😎' &&
       !s.field.busy && s.send.label==='确认发送');
+    assert.equal(await readReview(),'核对 · 英语','first confirmation must already identify the reviewed language');
     assert.equal(reviewed.shield.value,'');
     assert.match(reviewed.shield.label,/核对.*英语/);
     assert.doesNotMatch(reviewed.status.value,/输入区或引用已变化/);

@@ -120,7 +120,35 @@ async function panel(page, session, measureEntry=false) {
     }
     assert.deepEqual(await page.evaluate(()=>sent),[],'native emoji residue must not be submitted by Enter');
   }
-  return {snapshot, until, click, fill, checkActionMenu, checkNativeResidue};
+  // Take the first accessibility state at the mutation checkpoint, even on
+  // machines where protocol polling would only see the following paint.
+  async function watchReview(){
+    const id=object.objectId;
+    const {result,exceptionDetails}=await session.send('Runtime.callFunctionOn',{
+      objectId:id,functionDeclaration:`function(){
+        const send=this.querySelector('[data-safe=send]');
+        const shield=this.querySelector('[data-safe=shield]');
+        const state={label:null};
+        const observer=new MutationObserver(()=>{
+          if(send.ariaLabel!=='确认发送')return;
+          observer.disconnect();
+          state.label=shield.ariaLabel;
+        });
+        observer.observe(send,{attributes:true,attributeFilter:['aria-label']});
+        return state;
+      }`
+    });
+    assert(!exceptionDetails && result.objectId);
+    return async()=>{
+      try {
+        const state=await session.send('Runtime.callFunctionOn',{objectId:result.objectId,
+          functionDeclaration:'function(){return this.label}',returnByValue:true});
+        assert(!state.exceptionDetails);
+        return state.result.value;
+      } finally { await session.send('Runtime.releaseObject',{objectId:result.objectId}); }
+    };
+  }
+  return {snapshot, until, click, fill, checkActionMenu, checkNativeResidue, watchReview};
 }
 
 

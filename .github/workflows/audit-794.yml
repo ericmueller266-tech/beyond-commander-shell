@@ -8,46 +8,6 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  reason:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - name: Classify failures using stack locations and counts only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python - <<'PY'
-          import os,subprocess,json,re,zipfile,io
-          def take(path):
-              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path])
-          import time
-          for run in [52550150930,52550163325]:
-              for attempt in range(36):
-                  status=json.loads(take(f'actions/runs/{run}'))['status']
-                  if status=='completed':break
-                  time.sleep(20)
-              if status!='completed':
-                  print('::warning::still running',run)
-                  continue
-              jobs=json.loads(take(f'actions/runs/{run}/jobs?per_page=50'))['jobs']
-              for j in jobs:
-                  if j['conclusion'] not in ['cancelled','failure']:continue
-                  code=j['id']
-                  data=subprocess.run(['gh','run','view',str(run),'-R',os.environ['GITHUB_REPOSITORY'],'--log'],capture_output=True)
-                  if data.returncode:
-                      print('::warning::logs pending',run,data.returncode)
-                      continue
-                  lines=data.stdout.decode('utf-8','replace').splitlines()
-                  logs='\n'.join(l for l in lines if l.startswith(j['name']+'\t'))
-                  if not logs:logs='\n'.join(lines)
-                  print('::notice::metrics',run,re.findall(r'(?:HTTP \d+|[35]0 \w+ [\d.]+ -> [\d.]+|[A-Za-z0-9_]+Error: [A-Za-z0-9_ ]{1,70})',logs)[-12:])
-                  print('::notice::fail',run,j['name'],re.findall(r'[a-z0-9-]+\.cjs:\d+|AssertionError|TypeError|ReferenceError|TimeoutError|not ok [0-9]+|Performance regression|(?:30|50) pages[: ,a-zA-Z0-9]+',logs)[-16:])
-                  print('::notice::task',run,j['name'],re.findall(r'(?:node |at )[^\s]*tests/([\w./-]+\.[cm]js)',logs)[-6:],re.findall(r'(?:# pass|# fail|# cancelled|# skipped) \d+',logs)[-6:])
-                  if j['name'].startswith('e2e'):
-                      hits=[re.sub(r'[^ A-Za-z0-9,-]','',l.partition('PASS ')[-1])[:95] for l in logs.splitlines() if 'PASS ' in l]
-                      print('::notice::last',hits[-4:])
-                      print('::notice::types',re.findall(r'(?:waiting for function|waiting for locator|expected|actual|waitForFunction|waitForSelector|Panel condition|exceeded|is not a function|timed out|deep-equal|not strictly equal|[A-Za-z.]+ is not defined|Timeout [0-9]+ms)',logs)[-12:])
-          PY
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -61,22 +21,23 @@ jobs:
       - name: Localize a regression failure using the packed injection files
         run: |
           set -eu
-          git fetch --depth=1 --no-tags origin 13767995f1a9b1014e68a8ae7278143052b73b11
-          mkdir payload
-          git archive 13767995f1a9b1014e68a8ae7278143052b73b11 -- resources/app | tar -x -C payload
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4 acorn@8.14.1 eslint-scope@8.2.0 globals@15.14.0 react@19.2.4 react-dom@19.2.4 @radix-ui/react-popover@1.1.15
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+          git fetch --depth=1 --no-tags origin 29cc5967f35c78d9115e85d5536a0ea32a50e786
+          mkdir before
+          git archive 29cc5967f35c78d9115e85d5536a0ea32a50e786 -- frontend tools | tar -x -C before
+          (cd before && node tools/build-patch-bundle.cjs payload/resources/app/patch)
           python - <<'PY'
-          from pathlib import Path
-          import subprocess,re,shlex
-          rc=0
-          for l in Path('.github/workflows/build.yml').read_text().split('            regression)\n',1)[1].split(';;',1)[0].strip().splitlines():
-              a=shlex.split(l.strip())
-              assert a[0] in ['python3','node']
-              g=subprocess.run(a,capture_output=True)
-              res=g.stdout.decode('utf8','replace')+g.stderr.decode('utf8','replace')
-              print('::notice::',a[1],g.returncode,res.count('PASS '),re.findall(r'\w+Error: [a-zA-Z0-9_ ]{1,75}|[a-z0-9-]+\.[cm]js:\d+|[a-z0-9-]+\.js:\d+:\d+ unresolved reference \w+|not ok [0-9]+|(?:actual|expected): \d+',res)[-8:])
-              rc=rc or g.returncode
-          raise SystemExit(rc)
+          import subprocess,re
+          def test(entry,old=False):
+              p=subprocess.run(['node','tests/e2e/'+entry+'.cjs',('before/' if old else '')+'payload/resources/app/patch/inject'],capture_output=True)
+              s=(p.stdout+p.stderr).decode('utf8','replace')
+              print('::notice::',entry,'previous' if old else 'candidate',p.returncode,s.count('PASS '),re.findall(r'\w+Error|[a-z0-9-]+\.cjs:\d+|first confirmation must already identify|安全输入|核对 · 英语',s)[-6:],flush=True)
+              if old:assert p.returncode and 'first confirmation must already identify' in s
+              else:assert not p.returncode
+          test('signal-picker-focus',True)
+          test('signal-picker-focus')
+          test('composer-render')
+          test('safe-composer')
           PY
