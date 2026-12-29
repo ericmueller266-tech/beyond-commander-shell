@@ -561,6 +561,9 @@ function createSafeComposer(parent) {
         original??=field.value;
         field.value=output;preview='';
         initialTranslation=field.value;edited=false;recoveredEdit=null;
+        // Publish the new action in the same turn as its text. A fresh click
+        // may arrive before the next layout, unlike an already held press.
+        if(!busy && !host.hidden && !nativeActions)refreshSend();
         scheduleReverse();
         say(warning?'通道或上下文有变化，请仔细核对译文':'',warning);
         if(autoSend && !warning && !entityDifference(original,output) && !translationChecks(original,output,cfg.lang).length)
