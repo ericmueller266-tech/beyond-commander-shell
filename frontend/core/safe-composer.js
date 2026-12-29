@@ -336,10 +336,16 @@ function createSafeComposer(parent) {
     // A menu or a second keystroke can arrive before the scheduled paint.
     // Sync the action in the input event without reading native layout twice.
     let nativeActions=true;
+    // Setting the same ARIA label or placeholder still mutates the shadow
+    // tree. Keep the accessible values current without rewriting stable ones.
+    function reflect(node,key,value){
+        if(node[key]!==value)node[key]=value;
+    }
     function refreshSend(){
         const reviewMode=original!==null;
         const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
-        send.title=send.ariaLabel=action;
+        reflect(send,'title',action);
+        reflect(send,'ariaLabel',action);
         send.hidden=nativeActions || (busy ? !flight || flight.dispatching : !field.value.trim());
     }
     function draw(){
@@ -435,8 +441,8 @@ function createSafeComposer(parent) {
         theme('--warning',dark?'#ffb4a8':'#ae2920');
         host.hidden=false;
         const following=flight?.caption && flight.canType;
-        field.placeholder=following?'输入下一条消息':parts.editing?'编辑消息':parts.caption?'添加配文':'输入消息';
-        field.ariaLabel=following?'下一条聊天消息':parts.editing?'安全编辑消息':parts.caption?'安全配文':'安全输入';
+        reflect(field,'placeholder',following?'输入下一条消息':parts.editing?'编辑消息':parts.caption?'添加配文':'输入消息');
+        reflect(field,'ariaLabel',following?'下一条聊天消息':parts.editing?'安全编辑消息':parts.caption?'安全配文':'安全输入');
         if(picker && performance.now()>picker.until)picker=null;
         if(!busy && picker)adoptEmoji(el,read(el));
         recoverFocus(document.activeElement);
@@ -447,8 +453,8 @@ function createSafeComposer(parent) {
         const reviewMode=original!==null;
         const lang=LANGS.find(([id])=>id===cfg.lang)?.[1] || cfg.lang;
         const label=reviewMode?'核对 · '+lang:'';
-        ui.shield.ariaLabel=label || '安全输入';
-        ui.shield.title=reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
+        reflect(ui.shield,'ariaLabel',label || '安全输入');
+        reflect(ui.shield,'title',reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入');
         const ownToolbar=parts.caption || parts.editing;
         nativeActions=!!ownToolbar;
         refreshSend();
@@ -458,7 +464,7 @@ function createSafeComposer(parent) {
         const mention=/(?:^|\s)@/u.test(field.value);
         const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
         if(status.textContent!==message)status.textContent=message;
-        status.hidden=!message;status.dataset.error=String(error);
+        status.hidden=!message;reflect(status.dataset,'error',String(error));
         tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);

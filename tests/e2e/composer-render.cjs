@@ -6,6 +6,35 @@ const panel=require('../fixtures/safe-panel.cjs');
 const {attach,store,hooks}=require('./inject-host.cjs');
 const path=require('node:path');
 
+// Only count changes to the stable attributes inside the closed composer.
+async function stableAttributes(session){
+  const {root}=await session.send('DOM.getDocument');
+  const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#bt-safe-composer'});
+  const {node}=await session.send('DOM.describeNode',{nodeId,pierce:true});
+  const {object}=await session.send('DOM.resolveNode',{backendNodeId:node.shadowRoots[0].backendNodeId});
+  try{
+    const {result,exceptionDetails}=await session.send('Runtime.callFunctionOn',{
+      objectId:object.objectId,awaitPromise:true,returnByValue:true,
+      functionDeclaration:`async function(){
+        const paint=async()=>{
+          window.dispatchEvent(new Event('resize'));
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        };
+        await paint();
+        let changes=0;
+        const observer=new MutationObserver(list=>changes+=list.length);
+        try{
+          observer.observe(this,{subtree:true,attributes:true,attributeFilter:['title','aria-label','placeholder','data-error']});
+          await paint();
+          return changes;
+        }finally{observer.disconnect();}
+      }`
+    });
+    assert(!exceptionDetails);
+    return result.value;
+  }finally{await session.send('Runtime.releaseObject',{objectId:object.objectId});}
+}
+
 // Observe the actual isolated runtime and font decoder without changing their deadlines.
 async function fontFallback(browser,mode,errors){
   const page=await browser.newPage({serviceWorkers:'block'});
@@ -102,6 +131,9 @@ async function fontFallback(browser,mode,errors){
         assert.ok(state.old);
         assert.equal(state.restored,state.old);
         assert.equal(state.changes,0,'a stable repaint must leave the overlay style alone');
+        const writes=await stableAttributes(cdp);
+        console.log('::notice::repeated composer attributes='+writes);
+        assert.equal(writes,0,'stable layout must not rewrite composer accessibility attributes');
       }
       if(scale===1 && colorScheme==='dark'){
         // Exercise the pre-fromBase64 engine in the actual isolated world.

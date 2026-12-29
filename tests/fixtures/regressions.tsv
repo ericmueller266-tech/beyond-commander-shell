@@ -321,3 +321,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-G1	P1	原始样本与资源和输入分段核对	tests/performance-budget.cjs	rejects forged peaks
 794-G2	P1	重复单条极慢和单路持续变慢	tests/performance-budget.cjs	detects recurring isolated slow sends
 794-G3	P1	长测样本完整性和后段持续增长	tests/stability-registry.cjs	distinguishes warm-up
+794-P1	P2	稳定重绘不重复写入输入框提示和辅助功能属性	tests/e2e/composer-render.cjs	stable layout must not rewrite composer accessibility attributes

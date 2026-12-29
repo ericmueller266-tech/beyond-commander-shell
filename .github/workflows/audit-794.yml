@@ -1,4 +1,4 @@
-name: Build 794 audit
+name: Build 794 isolated review
 on:
   push:
     branches: [codex/full-audit-794]
@@ -8,8 +8,32 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  reproduce:
-    if: contains(github.event.head_commit.message, '[verify]')
+  dispatch:
+    if: github.ref == 'refs/heads/codex/full-audit-794' && contains(github.event.head_commit.message, '[candidate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch only the reviewed branch from a clean runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$GITHUB_REPOSITORY" = ericmueller266-tech/beyond-commander-shell
+          test "$GITHUB_REF_NAME" = codex/full-audit-794
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/build-794" --jq .object.sha)" = "$BASE"
+          for task in build nightly load weekly; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+            if [[ "$task" == build ]]; then
+              gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+            else
+              gh workflow run stability.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f level="$task"
+            fi
+          done
+  controls:
+    if: contains(github.event.head_commit.message, '[candidate]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -19,37 +43,100 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: |
-          git fetch --depth=1 --no-tags origin "$BASE"
+      - name: Reconstruct candidate and check source boundaries
+        run: |
+          set -euo pipefail
+          mkdir proof
+          git fetch --no-tags --depth=50 origin "$GITHUB_SHA"
+          git fetch --no-tags --depth=1 origin "$BASE"
+          git merge-base --is-ancestor "$BASE" HEAD
           git diff --check "$BASE" HEAD
+          git diff --binary "$BASE" HEAD > proof/candidate.patch
+          git log --format='%H %s' "$BASE"..HEAD > proof/commits.txt
+          git diff --stat "$BASE" HEAD > proof/changes.txt
+          git diff --exit-code "$BASE" HEAD -- tools/assets/update-notes.txt
+          git worktree add --detach comparison "$BASE"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/replay.index"
+          git read-tree "$BASE"
+          git apply --cached proof/candidate.patch
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          echo "::notice::patch replays to $(git rev-parse HEAD^{tree})"
+          unset GIT_INDEX_FILE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replay-proof
+          path: proof
+          retention-days: 30
+      - name: Compare stable composer mutations and verify editor cleanup
+        run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Test evidence and run one real load
+          node --test tests/send-gate.cjs tests/write-checks.cjs tests/stability-registry.cjs tests/performance-budget.cjs
+          node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
+          before="$RUNNER_TEMP/before"
+          if node tests/e2e/composer-render.cjs comparison/payload/resources/app/patch/inject > "$before" 2>&1; then
+            echo "::warning::Original renderer did not show repeated attribute writes"
+          else
+            grep -q 'stable layout must not rewrite composer accessibility attributes' "$before"
+            grep -E '^::notice::repeated composer attributes=[0-9]+$' "$before"
+          fi
+          node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
+  profile:
+    if: contains(github.event.head_commit.message, '[candidate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare comparisons
         run: |
-          set +e
-          node --test tests/stability-registry.cjs tests/performance-budget.cjs tests/send-gate.cjs tests/write-checks.cjs > "$RUNNER_TEMP/unit" 2>&1
-          a=$?
-          grep -E '^(not ok|# pass|# fail)|^ +error: ' "$RUNNER_TEMP/unit" | head -16 | sed 's/^/::notice::/'
-          node tests/e2e/stability-run.cjs smoke > "$RUNNER_TEMP/smoke" 2>&1
-          b=$?
-          node tests/e2e/stability-run.cjs load > "$RUNNER_TEMP/load" 2>&1
-          c=$?
-          for file in "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/load"; do
-            grep -oE '(performance-evidence|stability-run|multi-page)\.cjs:[0-9]+|TimeoutError|AssertionError' "$file" | head -6 | sed 's/^/::notice::/'
+          mkdir numeric
+          git fetch --depth=1 --no-tags origin "$BASE"
+          git worktree add --detach comparison "$BASE"
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          { echo "$ImageOS $ImageVersion $(node -v) $(nproc)"; free -m; uptime; } > numeric/runner.txt
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Record same-runner staged timings and recovery
+        run: |
+          for role in A B; do
+            path=payload/resources/app/patch/inject
+            if [[ "$role" == A ]]; then path=comparison/$path; fi
+            for mode in trace active; do
+              node tests/e2e/audit-794.cjs "$path" "$mode"
+              mv numeric/"$mode".jsonl numeric/"$role-$mode".jsonl
+            done
           done
-          echo "::notice::Unit $a smoke $b load $c"
-          exit $((a+b+c))
-      - name: Inspect sanitized first repair results
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: recovery-794
+          path: numeric
+          retention-days: 30
+  report:
+    needs: [controls, profile, dispatch]
+    if: always() && contains(github.event.head_commit.message, '[candidate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble scrubbed comparisons and replay evidence
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api repos/$GITHUB_REPOSITORY/actions/runs/52454575890/jobs --jq '.jobs[]|[.conclusion,(.steps[]|select(.conclusion=="failure").name)]' | jq -c . | sed 's/^/::notice::/'
-          gh api repos/$GITHUB_REPOSITORY/check-runs/162268540537/annotations --jq '.[].message' | grep -E 'unit=|^composer-lifetime|^Assertion|^Timeout' | head -5 | sed 's/^/::notice::/' || true
+        run: python3 tools/audit-794-report.py
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: always()
         with:
-          name: verified-load
-          path: stability-results-*/run.log
+          name: Build-794-audit
+          path: report
+          if-no-files-found: error
           retention-days: 30

@@ -907,9 +907,10 @@ internal static partial class Core
                 case "checkDraft":
                     if (!DraftSessionReady(page,ctx,key))
                         throw new Exception("当前窗口发送保护未就绪");
-                    var decision = DraftDecision(J.S(d,"text"), J.S(d,"language"));
+                    var decision = op == "verifyDraft"
+                        ? FinalDraftDecision(J.S(d,"text"), J.S(d,"language"), J.S(d,"stage"))
+                        : DraftDecision(J.S(d,"text"), J.S(d,"language"));
                     if (op == "verifyDraft") {
-                        decision = FinalDraftDecision(J.S(d,"text"), J.S(d,"language"), J.S(d,"stage"));
                         string tag = J.S(d,"tag");
                         if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
                         var lifetime = page.Lifetime;
