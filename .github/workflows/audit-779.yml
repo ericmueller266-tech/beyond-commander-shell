@@ -737,12 +737,11 @@ jobs:
           for path in data.namelist():
               if not path.endswith(('.js','.mjs')) or '/node_modules/' in path: continue
               name=path.split('/',1)[1]
-              if name not in ('test/adult-gif-sources-r6.test.mjs','test/adult-gif-service.test.mjs'): continue
+              if name != 'test/adult-gif-sources-r6.test.mjs': continue
               out=[]
               lines=data.read(path).decode('utf8').splitlines()
               for n,line in enumerate(lines,1):
-                  if len(line)>550: continue
-                  if len(line)<550:
+                  if len(line)<1400:
                       out.append(str(n)+' '+line.replace('%','%25'))
               for i in range(0,len(out),24):
                   print('::notice title=Source::'+name+'%0A'+'%0A'.join(out[i:i+24]))
