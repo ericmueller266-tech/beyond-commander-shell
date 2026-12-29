@@ -8,7 +8,11 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  paragraphs:
+  full:
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [A, B]
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -29,68 +33,69 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           src=Path('tests/e2e/safe-composer.cjs').read_text()
-          case=src[src.index('    const lines="One,'):src.index('    await load();await page.evaluate(()=>useParagraphs());')]
-          case=case.replace("await ui.click('send');","await ui.click('send');")
-          pre=src[:src.index('    await load();')]
-          Path('tests/e2e/isolated.cjs').write_text(pre+"""
-              let failures=0;
-              const stages=[];
+          src=src.replace("    await page.waitForFunction(()=>window.sent.length>0);","""
+              try {await page.waitForFunction(()=>window.sent.length>0)}catch(e){
+                const {field,send,status}=await ui.snapshot();
+                console.log('::notice::timeout',JSON.stringify({
+                  sent:(await sent()).length,fieldLength:field.value.length,native:(await native()).length,
+                  busy:field.busy,focus:field.focused,button:send.visible,clickable:send.clickable,
+                  notice:status.visible,blocked:status.value.includes('未发送'),pending:status.value.includes('正在'),
+                  stale:status.value.includes('旧草稿'),error:errors.length,hookNames:Object.keys(host.hooks),
+                  summary:['未发送','核对','草稿','不一致','请','发送','重试','遮挡','连接','未就绪','写入','变化','失败','回填','清空'].filter(k=>status.value.includes(k)),
+                  stages:observed.slice(-15)}));
+                throw e;
+              }""")
+          src=src.replace("    await host.attach(session,log);","""
               const raw=session.send.bind(session);
               session.send=async (method,d)=>{
                 const response=await raw(method,d);
                 if(method==='Runtime.evaluate'&&d.expression.startsWith('typeof __btPump')&&Array.isArray(response.result?.value))
-                  for(const m of response.result.value)if(m.op==='verifyDraft')stages.push(m.data.stage);
+                  for(const m of response.result.value)if(m.op==='verifyDraft')observed.push(m.data.stage);
                 return response;
               };
-              for(let trial=0;trial<6;trial++){
-          """+case.replace('await load();','await load();stages.length=0;').replace('await expectSent(rootText);',"""
-                try {await expectSent(rootText)}catch(e){
-                  const {field,send,status}=await ui.snapshot();
-                  console.log('::notice::multiline',process.argv[3],trial,retry,e.name,stages.join(','),JSON.stringify({
-                    sent:(await sent()).length,original:field.value===lines,native:(await native()).length,
-                    busy:field.busy, focus:field.focused,button:send.visible,clickable:send.clickable,
-                    notice:status.visible,blocked:status.value.includes('未发送'),pending:status.value.includes('正在'),
-                    stale:status.value.includes('旧草稿'),error:errors.length}));
-                  failures++;
-                }
-          """)+"""
-              }
-              console.log('::notice::multiline failures',process.argv[3],failures);
-              assert.equal(failures,0);
-            }finally{await browser.close();}
-          })().catch(e=>{console.log('::notice::Multiline case',e.name,e.stack.match(/isolated.cjs:(\\d+)/)?.[1]);process.exitCode=1;});
-          """)
+              await host.attach(session,log);""").replace("  let ui;","  let ui;const observed=[];")
+          src=src.replace("      await expectSent(rootText);","      console.log('::notice::retry',retry,observed.slice(-6).join(','));await expectSent(rootText);")
+          Path('tests/e2e/full-794.cjs').write_text(src)
           PY
-          result=0
-          for role in A B; do
-            path=payload/resources/app/patch/inject
-            if [[ "$role" == A ]]; then path=comparison/$path; fi
-            node tests/e2e/isolated.cjs "$path" "$role" || result=1
-          done
-          exit "$result"
-  collect:
+          path=payload/resources/app/patch/inject
+          if [[ "${{ matrix.role }}" == A ]]; then path=comparison/$path; fi
+          if ! node tests/e2e/full-794.cjs "$path" > "$RUNNER_TEMP/result" 2>&1; then
+            grep -E '^::notice::|full-794.cjs:[0-9]+' "$RUNNER_TEMP/result" | sed 's:.*full-794.cjs\::line :g'
+            exit 1
+          fi
+          grep '^::notice::' "$RUNNER_TEMP/result"
+  schema:
     runs-on: ubuntu-latest
     steps:
-      - name: Identify performance and integration failures
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the report parser on previous paired runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m py_compile tools/audit-794-report.py
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('tools/audit-794-report.py').read_text().replace("job=int(","head='6ba037282fb61bbc09de49aecce480f2cc03cbfa'\njob=int(").replace("range(80)","range(1)").replace("time.sleep(90)","break")
+          s=s.replace("fixed+[job]","[n for n in fixed if n not in [52455557386,52455560498,52455563228,52455566185]]+[job]").replace("if n in fixed and n>52455117054","if n in fixed and n>52455117054").replace("runs+=","fixed=[n for n in fixed if n not in [52455557386,52455560498,52455563228,52455566185]]\nruns+=")
+          exec(compile(s,'report-preview','exec'))
+          print('::notice::schema validation',len(pairrows),len(ledger),len(mapping),len(matrix))
+          for n in set(row[0] for row in detail):
+            print('::notice::peak',max((row for row in detail if row[0]==n),key=lambda row:row[9]))
+          PY
+  prior:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read test locations and outcomes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import os,re,json,subprocess,io,zipfile
+          import os,subprocess,re
           repo=os.environ['GITHUB_REPOSITORY']
-          def get(path):return subprocess.check_output(['gh','api',f'repos/{repo}/actions/'+path])
-          for n in [52455557386,52455563228,52456446052,52456836112]:
-            jobs=json.loads(get(f'runs/{n}/jobs?per_page=50'))['jobs']
-            print('::notice::',n,[(j['name'],j['conclusion']) for j in jobs])
-            for a in json.loads(get(f'runs/{n}/artifacts?per_page=30'))['artifacts']:
-              if a['name'] in ['media-samples','ffmpeg']:continue
-              z=zipfile.ZipFile(io.BytesIO(get('artifacts/'+str(a['id'])+'/zip')))
-              print('::notice::',a['name'],z.namelist()[:4])
-              for k in z.namelist():
-                if not k.endswith('pairs.json'):continue
-                js=json.loads(z.read(k))
-                print('::notice::',n,js['base'],js['head'],[(p['order'],[(role,[(r['pages'],r['sendP95Ms'],r['fillP95Ms'],r['longTasks'],r['over500']) for r in p[role][-2:]]) for role in p['order']]) for p in js['pairs']])
-            if not all(j['status']=='completed' for j in jobs):continue
-            s=subprocess.run(['gh','run','view',str(n),'-R',repo,'--log'],capture_output=True).stdout.decode(errors='replace')
-            print('::notice::',n,re.findall(r'(?:30|50) [a-zA-Z0-9]+ [0-9.]+ -> [0-9.]+',s[s.find('AssertionError'):])[-6:],re.findall(r'not ok \d+ - [\w .-]{1,100}|[a-z0-9-]+\.cjs:[0-9]+|AssertionError|TimeoutError|retained footers=\d+|[0-9]+ pages: [a-z ]+[0-9]+',s)[-8:])
+          n=52456836112
+          log=subprocess.run(['gh','run','view',str(n),'-R',repo,'--log'],capture_output=True).stdout.decode(errors='replace')
+          for l in log.splitlines():
+            if 'workspace' in l and '##[notice]' in l:print('::notice::',l.split('##[notice]')[-1][:210])
           PY

@@ -34,7 +34,7 @@ for i in range(80):
     if len(runs)>=4 and all(r['status']=='completed' for r in runs):break
     if not runs and i>=2:break
     time.sleep(90)
-fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054]
+fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445]
 runs+=[api('actions/runs/'+str(n)) for n in fixed+[job]]
 notes=['# Build 794 云端审查记录','',f'基准 {base}  ',f'候选 {head}  ',
 '本报告统计合成页面的本地提交。未触达真实账号、业务服务或用户数据。完整走读和真实现场验证仍有缺口，不能据此批准合并。','',
@@ -85,28 +85,33 @@ def evaluate(n,z,filename):
                 summary.append([fmt(a),fmt(b)])
         if count>=30: print('::notice::pair',n,count,summary)
     notes.append('')
+winrows=[]
 for run in runs:
     n=run['id']
     results.append([n,run['head_sha'],run['name'],run['conclusion'] or '报告生成中',url+str(n)])
     jobs=api(f'actions/runs/{n}/jobs?per_page=100')['jobs']
+    if n not in fixed and n!=job:
+        try:
+            log=subprocess.check_output(['gh','run','view',str(n),'-R',repo,'--log'],stderr=subprocess.DEVNULL).decode('utf8','replace')
+            observed.extend(l for l in log.splitlines() if 'PASS ' in l or 'ok ' in l)
+            counts=re.findall(r'# (pass|fail|skipped|cancelled) (\d+)',log)
+            print('::notice::run',n,run['conclusion'],Counter(j['conclusion'] for j in jobs),counts[-12:])
+            envs=re.findall(r'(?:Runner: |Image: |Comparing )([a-zA-Z0-9. =_-]{5,132})',log)
+            save('runner-'+str(n)+'.txt','\n'.join(envs[:25]))
+            if run['conclusion']!='success':
+                print('::notice::failure positions',n,re.findall(r'(?:[a-z0-9-]+\.cjs:\d+|AssertionError|TimeoutError|HTTP [0-9]{3})',log)[-10:])
+        except Exception:errors.append([n,'日志','不可读'])
     for j in jobs:
         for s in j.get('steps',[]):
             title=s['name'] if not s['name'].startswith('Run ') else '命令步骤 '+str(s['number'])
             tasks.append([n,j['name'],j['conclusion'],s['number'],title,s['conclusion'],j['html_url']])
         if n in fixed or j['status']!='completed':continue
         if j['conclusion']!='success':errors.append([n,j['name'],j['conclusion']])
-        if j['conclusion']=='skipped':continue
-        try:
-            log=api('actions/jobs/'+str(j['id'])+'/logs',True).decode('utf8','replace')
-            for line in log.splitlines():
-                if 'PASS ' in line or 'ok ' in line:observed.append(line)
-            envs=re.findall(r'(?:Runner: |Image: |Version: |Comparing |Browser version )([a-zA-Z0-9. =_-]{5,132})',log)
-            save('runner-'+str(j['id'])+'.txt','\n'.join(envs[:15]))
-        except Exception:errors.append([n,j['name'],'日志不可读'])
     for a in api(f'actions/runs/{n}/artifacts?per_page=100')['artifacts']:
         name=a['name']
         links.append([n,name,a['expires_at'],a['expired'],url+str(n)+'/artifacts/'+str(a['id'])])
-        if name not in ['source-794','load-794','history-794','replay-proof','recovery-794'] and not name.startswith(('replay-','profile-')):continue
+        if n in fixed and n>52455117054:continue
+        if name not in ['windows-794','source-794','load-794','history-794','replay-proof','recovery-794'] and not name.startswith(('replay-','profile-')):continue
         try:
             z=zipfile.ZipFile(io.BytesIO(api('actions/artifacts/'+str(a['id'])+'/zip',True)))
             for file in z.namelist():
@@ -135,6 +140,8 @@ for run in runs:
                     for r in records:
                         if r['kind']=='sample':
                             lifecycle.append([n,leaf,r['cycle'],r['phase'],r['n'],len(r['rows']),*r['sum'],r['avail'],r['driver']['rss']/1048576])
+                        elif r['kind']=='win':
+                            winrows.append([n,leaf,r['cycle'],r['phase'],r['n'],len(r['rows']),*r['sum'],r['commit'],r['avail']])
                         elif r['kind']=='timing':
                             phases=[[p[0],p[2] if p[0]=='verifyDraft' else '',round(p[3]-r['start'],2)] for p in r['phases']]
                             timings.append([n,leaf,r['count'],r['i']+1,r['route'],r['click'],round(r['send'],2),json.dumps(phases)])
@@ -143,6 +150,7 @@ for run in runs:
         except Exception as ex:
             errors.append([n,name,type(ex).__name__])
             print('::warning::Incomplete evidence',n,name,type(ex).__name__)
+
 ids=['运行','轮次','次序','角色','页数']
 table('pairs.csv',ids+metrics,pairrows)
 table('latency.csv',ids+['动作','样本数','均值','中位','P95','P99','最大','超300','比例300','超500','比例500','超1000','比例1000'],latency)
