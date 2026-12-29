@@ -231,10 +231,9 @@ const outMain = [
   'var priv = {};',
   'try { ('+fs.readFileSync(path.join(frontend,'inject/chat-credentials.js'),'utf8')+')('+JSON.stringify(chatPatterns)+'); } catch {}',
   fs.readFileSync(path.join(frontend,'inject/wa-typing.js'),'utf8'),
-  'function rx(p) { return new RegExp("^" + p.replace(/[.+?^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\*/g, ".*") + "$"); }',
-  'function match(ps, h) { return ps.some(function (p) { try { return rx(p).test(h); } catch (e) { return false; } }); }',
+  moduleSource('adapters/manifest-match.js'),
   'var groups = [' + main.map(({ def, files }) => '{ def: ' + JSON.stringify(def) + ', done: false, files: [' + files.map(f => '[' + mainFileFn(f) + ']').join(',\n') + '] }').join(',\n') + '];',
-  'function run() { var h = location.href; groups.forEach(function (g) { if (g.done || (!TOP && !g.def.allFrames) || !match(g.def.matches, h)) return; g.done = true;',
+  'function run() { var h = location; groups.forEach(function (g) { if (g.done || (!TOP && !g.def.allFrames) || !matchesManifest(g.def.matches, h)) return; g.done = true;',
   '  g.files.forEach(function (f) { try { f[1].call(window, priv); } catch (e) { void e; } }); }); }',
   'run(); if (TOP) { var last = location.href; setInterval(function () { if (location.href !== last) { last = location.href; run(); } }, 1000); }',
   '})();'

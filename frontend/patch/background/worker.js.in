@@ -199,9 +199,13 @@ chrome.runtime.onConnect.addListener(port => {
 'use strict';
 const guardedPatterns = chrome.runtime.getManifest().content_scripts
     .filter(group=>group.world==='MAIN' && group.js.includes('contentscript/wbx-main-send-guard.js'))
-    .flatMap(group=>group.matches).map(pattern=>pattern.endsWith('*') ? pattern.slice(0,-1) : pattern);
-const allowed = value => typeof value==='string' && guardedPatterns.some(prefix=>value.startsWith(prefix));
-function probePage() {
+    .flatMap(group=>group.matches);
+// #include adapters/manifest-match.js
+const allowed = value => typeof value==='string' && matchesManifest(guardedPatterns,value);
+function probePage(patterns) {
+  // Chrome serializes this function. The top frame can change between scheduling and execution.
+// #include adapters/manifest-match.js
+  if (!matchesManifest(patterns,location)) return;
   const root=document.documentElement;if(!root)return;
   const ok=!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}));   // R48：守卫在就会取消这个事件
   let box=document.getElementById('bt-guard-missing');
@@ -215,7 +219,7 @@ function probePage() {
   }
 }
 const timers=new Map();
-async function probe(tabId,url){try{if(!allowed(url||(await chrome.tabs.get(tabId)).url))return;await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},world:'ISOLATED',func:probePage});}catch{}}
+async function probe(tabId,url){try{if(!allowed(url||(await chrome.tabs.get(tabId)).url))return;await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},world:'ISOLATED',func:probePage,args:[guardedPatterns]});}catch{}}
 function schedule(id,url){for(const t of timers.get(id)||[])clearTimeout(t);timers.set(id,[1500,6000].map(ms=>setTimeout(()=>probe(id,url),ms)));}
 chrome.tabs.onUpdated.addListener((id,info,tab)=>{if(info.status==='complete'&&allowed(tab?.url))schedule(id,tab.url);});
 chrome.tabs.onActivated.addListener(({tabId})=>probe(tabId));
@@ -254,8 +258,8 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 ;(() => {
 'use strict';
 const groups = () => (chrome.runtime.getManifest().content_scripts || []).filter(g => Array.isArray(g.js) && g.js.length && Array.isArray(g.matches) && g.matches.length);
-const toRegex = p => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
-const matches = (g, url) => g.matches.some(p => { try { return toRegex(p).test(url); } catch { return false; } });
+// #include adapters/manifest-match.js
+const matches = (g, url) => matchesManifest(g.matches,url);
 // 每组脚本靠哪个标记判断“已经在跑”
 const loadedKey = g => g.world === 'MAIN' ? (g.js.some(f => /send-guard/.test(f)) ? 'guard' : '') :
   g.js.some(f => /wbx-translate\.js$/.test(f)) ? 'translate' : g.js.some(f => /wbx-crm\.js$/.test(f)) ? 'crm' : '';
