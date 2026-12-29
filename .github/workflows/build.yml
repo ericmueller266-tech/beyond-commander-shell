@@ -390,6 +390,10 @@ jobs:
         shell: pwsh
         run: ./tests/commander-reopen.ps1
 
+      - name: Test verified bridge probes, staged engine downloads and import paths
+        shell: pwsh
+        run: ./tests/audit-hardening.ps1
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.408'

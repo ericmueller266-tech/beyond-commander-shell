@@ -1,26 +1,45 @@
 $ErrorActionPreference = 'Stop'
-# Exercise the actual resume block with a reassigned port, without starting Signal.
+# No request may reach a replacement account, even when its port changes after launch.
 $source = Get-Content "$PSScriptRoot/../installer/Update-RunningBridge.ps1" -Raw -Encoding UTF8
-$start = $source.IndexOf('    foreach ($name in $saved.accounts)')
+$helper = $source.IndexOf('function Get-ResumeAccount(')
+$resume = $source.IndexOf('function Resume {',$helper)
+. ([scriptblock]::Create($source.Substring($helper,$resume-$helper)))
+$start = $source.IndexOf('    $verified = @(foreach ($name in $saved.accounts)', $resume)
 $end = $source.IndexOf('    [IO.File]::Delete($journal)', $start)
-$saved = @{accounts=@('Account1')}
-$state = @{accounts=@(@{name='Account1';webPort=8001});bridgeVersion='old'}
-function Send-Panel($route,$body) { $script:started = $route }
-$script:reads = 0
+$launch = [scriptblock]::Create($source.Substring($start,$end-$start))
+$profileRow = @{name='Account1';dataDir='D:\Fixture';cdpPort=9001;webPort=8001}
+$saved = @{accounts=@('Account1');profiles=@($profileRow)}
+$state = @{accounts=@($profileRow.Clone());bridgeVersion='old'}
+function Send-Panel($route,$body) {
+    if ($body.expectedProfile.webPort -ne 8001) { throw 'missing launch profile' }
+    $script:started = $route
+}
 function Get-State {
-    if (++$script:reads -eq 1) { return @{accounts=@(@{name='Account1';webPort=0});bridgeVersion='new'} }
     if ($script:started -ne '/api/start') { throw 'state fetched before start' }
-    @{accounts=@(@{name='Account1';webPort=8002});bridgeVersion='new'}
+    $script:reads++
+    $next = $profileRow.Clone()
+    $next.webPort = $port
+    @{accounts=@($next);bridgeVersion='new'}
 }
 function Invoke-RestMethod([switch]$UseBasicParsing,$Uri,$MaximumRedirection,$TimeoutSec) {
     if ($Uri -match ':0/') { $script:zeroProbe=$true; throw 'invalid port' }
     $script:probe=$Uri
     @{build='new'}
 }
-function Start-Sleep { if ($script:reads -ne 1 -or $script:probe) { throw 'unexpected retry' } }
-& ([scriptblock]::Create($source.Substring($start,$end-$start)))
-if ($script:zeroProbe -or $reads -ne 2 -or $probe -ne 'http://127.0.0.1:8002/api/build') { throw "wrong probe $probe" }
-'PASS updated bridge port'
+function Start-Sleep { throw 'unexpected retry' }
+foreach ($port in 0,8002,8001) {
+    $script:reads = 0
+    $script:probe = $script:started = $null
+    $blocked = $false
+    try { & $launch } catch {
+        if ($_.Exception.Message -notlike '无法确认升级前的 Signal 账号资料*') { throw }
+        $blocked = $true
+    }
+    if ($zeroProbe -or $reads -ne 1 -or $blocked -ne ($port -ne 8001)) { throw "unexpected decision for $port" }
+    if ($blocked -and $probe) { throw "probed replacement $probe" }
+    if (!$blocked -and $probe -ne 'http://127.0.0.1:8001/api/build') { throw "wrong probe $probe" }
+}
+'PASS verified bridge port, zero and reassigned port rejected'
 
 # Run the production hash/promotion block on small fixtures.
 $core = Get-Content "$PSScriptRoot/../src/Core/Core.C_Engines.cs" -Raw -Encoding UTF8
