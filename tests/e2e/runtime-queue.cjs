@@ -54,6 +54,35 @@ async function probe(browser,desktop){
     console.log('::notice::runtime stale='+value.stale+' aborted='+value.aborted+' desktop='+desktop);
     assert.deepEqual(value,{expired:48,stopped:true,values:[1,2],resumed:77,stale:0,aborted:0},
       'reconnect must not replay expired writes or aborted fetches');
+    if(desktop){
+      const evaluate=async expression=>{
+        const r=await session.send('Runtime.evaluate',{contextId,returnByValue:true,awaitPromise:true,expression});
+        assert(!r.exceptionDetails,'desktop observer lifecycle');
+        return r.result.value;
+      };
+      // Keep one target alive while previous conversations lose their last
+      // owner. Its observer must still work until the desktop guard stops.
+      await evaluate(`(()=>{
+        globalThis.__probeCalls=0;
+        new MutationObserver(()=>__probeCalls++).observe(document.body,{attributes:true,attributeFilter:['data-lifetime']});
+        globalThis.__oldEditors=Array.from({length:40},()=>{
+          const el=document.createElement('footer');
+          document.body.append(el);
+          const observer=new MutationObserver(()=>el.isConnected);
+          observer.observe(el,{subtree:true,childList:true});
+          el.remove();
+          return new WeakRef(el);
+        });
+      })()`);
+      await session.send('HeapProfiler.collectGarbage');
+      const retained=await evaluate('__oldEditors.filter(ref=>ref.deref()).length');
+      console.log('::notice::desktop retained footers='+retained);
+      await evaluate('document.body.dataset.lifetime="active"');
+      assert.equal(await evaluate('__probeCalls'),1);
+      await evaluate('__sdGate.stop();document.body.dataset.lifetime="closed"');
+      assert.equal(await evaluate('__probeCalls'),1,'live observation must stop with the desktop guard');
+      assert.equal(retained,0,'observer registry must not pin discarded desktop editors');
+    }
   }finally{
     await page.close();
     fs.unlinkSync(html);

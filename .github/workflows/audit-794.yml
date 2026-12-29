@@ -8,87 +8,49 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  workspace:
+  signal:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          path: payload
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/resources/app/patch/
-            !/resources/app/ui/
-            !/resources/app/send-guard/
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Prepare identical isolated workspace
+      - name: Validate lifetime of Signal observers
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Run workspace cases and preserve all assertion positions
+          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject --desktop
+      - name: Check complete guarded desktop path
         run: |
-          python - <<'PY'
-          import subprocess,shlex,re
-          from pathlib import Path
-          steps=Path('.github/workflows/build.yml').read_text().split('            workspace)')[1].split(';;')[0]
-          fail=0
-          for entry in steps.splitlines():
-            if not entry.strip():continue
-            args=shlex.split(entry)
-            assert args[0]=='node'
-            p=subprocess.run(args,capture_output=True,text=True)
-            if p.returncode:
-              fail+=1
-              log=p.stdout+'\n'+p.stderr
-              print('::notice::',args[1],re.findall(r'[a-z0-9-]+\.cjs:\d+|AssertionError|ReferenceError|SyntaxError|TimeoutError|Cannot find module .[a-z-]+.',log)[-15:],re.findall(r'^not ok \d+ - [\w .-]{1,80}',log,re.M)[:5],flush=True)
-          print('::notice::workspace failures',fail)
-          exit(bool(fail))
-          PY
-  prior:
+          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject
+          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl
+  evidence:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - name: Locate previous failures by assertion or timeout
+      - name: Validate artifact access, counts and error categories
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import os,re,subprocess,json
-          for run in [52455557386,52455814453,52455528214,52456010022]:
-            def get(path):return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path])
-            for j in json.loads(get('runs/'+str(run)+'/jobs?per_page=50'))['jobs']:
-              if j['conclusion']!='failure':continue
-              try: s=get('jobs/'+str(j['id'])+'/logs').decode(errors='replace')
-              except Exception as e:
-                print('::warning::No job log',j['id'],type(e).__name__)
-                continue
-              print('::notice::',j['name'],run,re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z0-9-]+\.cjs:[0-9]+|AssertionError|SyntaxError|ReferenceError|HTTP [0-9]{3}",s)[-10:],re.findall(r'not ok \d+ - [\w .-]{1,80}',s)[:5])
+          import os,subprocess,json,io,zipfile,re
+          repo=os.environ['GITHUB_REPOSITORY']
+          def get(path):return subprocess.check_output(['gh','api','repos/'+repo+'/actions/'+path])
+          for n in [52453966986,52455557386,52455528214]:
+            try:
+              for a in json.loads(get(f'runs/{n}/artifacts'))['artifacts']:
+                if a['name'] not in ['source-794','replay-proof']:continue
+                z=zipfile.ZipFile(io.BytesIO(get('artifacts/'+str(a['id'])+'/zip')))
+                print('::notice::',a['name'],len(z.namelist()))
+            except Exception as e:print('::warning::artifact',type(e).__name__)
+          for n,id in [(52455557386,162271823398),(52455528214,162271708737),(52456010022,None)]:
+            p=subprocess.run(['gh','run','view',str(n),'-R',repo,'--log']+(['--job',str(id)] if id else []),capture_output=True)
+            s=p.stdout.decode(errors='replace')
+            print('::notice::',n,p.returncode,len(s),re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z0-9-]+\.cjs:[0-9]+|AssertionError|SyntaxError|ReferenceError|HTTP [0-9]{3}",s+p.stderr.decode(errors='replace'))[-10:],re.findall(r'not ok \d+ - [\w .-]{1,80}',s)[:5])
           PY
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Verify Windows counter availability on hosted runner
-        shell: pwsh
-        run: |
-          New-Item -Type Directory numeric | Out-Null
-          npm install --no-save --no-audit --no-fund playwright@1.49.1
-          npx playwright install chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node tests/e2e/audit-794.cjs payload/resources/app/patch/inject counters
-          if ($LASTEXITCODE) {throw 'Counter collection failed'}
-          Get-Content numeric/counters.jsonl | ForEach-Object { $record=$_ | ConvertFrom-Json; Write-Host "::notice::Win $($record.phase) $($record.sum)" }
