@@ -28,29 +28,21 @@ jobs:
         run: |
           node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject
           node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl
-  evidence:
+  status:
     runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
     steps:
-      - name: Validate artifact access, counts and error categories
+      - name: Check prior completed runs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import os,subprocess,json,io,zipfile,re
+          import os,re,subprocess,json
           repo=os.environ['GITHUB_REPOSITORY']
-          def get(path):return subprocess.check_output(['gh','api','repos/'+repo+'/actions/'+path])
-          for n in [52453966986,52455557386,52455528214]:
-            try:
-              for a in json.loads(get(f'runs/{n}/artifacts'))['artifacts']:
-                if a['name'] not in ['source-794','replay-proof']:continue
-                z=zipfile.ZipFile(io.BytesIO(get('artifacts/'+str(a['id'])+'/zip')))
-                print('::notice::',a['name'],len(z.namelist()))
-            except Exception as e:print('::warning::artifact',type(e).__name__)
-          for n,id in [(52455557386,162271823398),(52455528214,162271708737),(52456010022,None)]:
-            p=subprocess.run(['gh','run','view',str(n),'-R',repo,'--log']+(['--job',str(id)] if id else []),capture_output=True)
+          for n in [52455557386,52456128572,52455560498,52455563228,52455566185]:
+            jobs=json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/actions/runs/{n}/jobs?per_page=40']))['jobs']
+            print('::notice::',n,[(j['name'],j['conclusion']) for j in jobs])
+            if not all(j['status']=='completed' for j in jobs):continue
+            p=subprocess.run(['gh','run','view',str(n),'-R',repo,'--log-failed'],capture_output=True)
             s=p.stdout.decode(errors='replace')
-            print('::notice::',n,p.returncode,len(s),re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z0-9-]+\.cjs:[0-9]+|AssertionError|SyntaxError|ReferenceError|HTTP [0-9]{3}",s+p.stderr.decode(errors='replace'))[-10:],re.findall(r'not ok \d+ - [\w .-]{1,80}',s)[:5])
+            print('::notice::',n,p.returncode,re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z0-9-]+\.cjs:[0-9]+|AssertionError|SyntaxError|ReferenceError|HTTP [0-9]{3}",s)[-10:],re.findall(r'not ok \d+ - [\w .-]{1,80}',s)[:5])
           PY
