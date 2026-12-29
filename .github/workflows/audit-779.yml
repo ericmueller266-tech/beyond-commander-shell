@@ -417,6 +417,11 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./tests/upgrade-account-identity.ps1 | ForEach-Object { Write-Host "::notice title=Setup::$_" }
+      - name: Check the production bridge probe, download promotion and import validation
+        shell: pwsh
+        run: |
+          try { ./tests/audit-hardening.ps1 | ForEach-Object { Write-Host "::notice title=Installer::$_" } }
+          catch { Write-Host "::error::Line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"; throw }
       - name: Check prepared frontend and the complete Node suite
         if: contains(github.event.head_commit.message, '[rollback-779]')
         shell: pwsh
