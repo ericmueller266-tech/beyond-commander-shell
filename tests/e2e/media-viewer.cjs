@@ -41,7 +41,13 @@ async function check(browser,kind){
         layer.remove();
         document.querySelector('#main').removeAttribute('aria-hidden');
       };
-      next.focus();
+      if(kind==='static'){
+        layer.querySelector('[data-icon="zoom-in"]').outerHTML='<button><span data-icon="zoom-in" aria-hidden="true">+</span></button>';
+      }else if(kind==='video'){
+        layer.querySelector('[data-icon="zoom-in"]').remove();
+        layer.querySelector('canvas').replaceWith(document.createElement('video'));
+        next.focus();
+      }else next.focus();
     },kind);
     const visible=()=>page.evaluate(()=>new Promise(resolve=>{
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -50,7 +56,8 @@ async function check(browser,kind){
       }));
     }));
     const before=await visible();
-    await page.keyboard.press('Enter');
+    if(kind==='static')await page.locator('#next').click();
+    else await page.keyboard.press('Enter');
     const after=await visible();
     const viewCount=await page.evaluate(()=>views);
     await page.locator('#closeView').click();
@@ -74,7 +81,7 @@ async function check(browser,kind){
   const browser=await chromium.launch();
   try{
     const failures=[];
-    for(const kind of ['dialog','hidden','named','plain']){
+    for(const kind of ['dialog','hidden','named','plain','static','video']){
       try{await check(browser,kind);}
       catch(e){failures.push(kind);console.log('::notice::viewer failure '+kind+' '+e.name+' '+(e.stack.match(/media-viewer.cjs:[0-9]+/)||[''])[0]);}
     }
