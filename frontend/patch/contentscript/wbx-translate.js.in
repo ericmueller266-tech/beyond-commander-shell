@@ -3575,6 +3575,7 @@ function webPulse(key,on){
         let pickerFrame;
         const observer = new MutationObserver(mutations => {
             scheduleHistoryCleanup(mutations);
+            if(!document.hidden && messageRules.coverChanged?.(mutations))safeComposer?.layout();
             if(messageRules.picking && strip && (!previewLine?.hidden || !reverseBox?.hidden) && !pickerFrame && mutations.some(m=>!own(m.target)&&m.type==='childList')){
                 pickerFrame=requestAnimationFrame(()=>{pickerFrame=0;anchorStrip();});
             }

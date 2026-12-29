@@ -42,6 +42,7 @@ async function check(browser,kind){
         document.querySelector('#main').removeAttribute('aria-hidden');
       };
       if(kind==='static'){
+        next.setAttribute('aria-label','Flip');
         layer.querySelector('[data-icon="zoom-in"]').outerHTML='<button><span data-icon="zoom-in" aria-hidden="true">+</span></button>';
       }else if(kind==='video'){
         layer.querySelector('[data-icon="zoom-in"]').remove();

@@ -198,7 +198,7 @@ function createSafeComposer(parent) {
     function insert(el,text,andSend=false){
         // A tool may have closed in this click, before the next paint.
         // Recompute ownership and visibility now, without bypassing ready().
-        if(host.hidden && accepts(el)){
+        if(accepts(el)){
             const before=generation;
             cancelAnimationFrame(frame);
             draw();
@@ -803,7 +803,7 @@ function createSafeComposer(parent) {
         if(pickerReturn && !pickerReturn.popup.isConnected)pickerReturn=null;
         if(!e.repeat && !e.isComposing && (e.key==='Enter' || e.key===' ') && !own(e.target))trackPicker(e);
     });
-    listen(document,'click',()=>{if(picker || btSite.coverSelector)layout();});
+    listen(document,'click',()=>{if(picker)layout();});
     // Only adopt a contiguous insertion from an actual picker interaction.
     // Ignore caret padding, but never strip emoji joiners or variation selectors.
     function adoptEmoji(el,d){
