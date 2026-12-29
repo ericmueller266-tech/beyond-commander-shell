@@ -1,6 +1,8 @@
 param([string]$PanelPath)
 # 导入其他方式多开的 Signal（BT_IMPORT_ACCOUNT_V1）：找得到、导入不复制、从列表移除时不删资料
 $ErrorActionPreference='Stop'
+& node (Join-Path $PSScriptRoot 'win/panel-records.mjs') $PanelPath
+if ($LASTEXITCODE) { throw 'Prepared storage tool regression' }
 & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'signal-panel-store.ps1') -PreparedPanel $PanelPath
 if ($LASTEXITCODE) { throw 'Prepared account store regression' }
 $errors=$null
