@@ -1419,12 +1419,15 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,time,re,io,zipfile,subprocess,json
-          run='52429444013'
+          run='52432492861'
           path='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
           def api(route): return subprocess.check_output(['gh','api',path+route])
           seen=set()
           def report(job,log):
               text=re.sub(r'\x1b\[[0-9;]+m','',log.decode('utf8','replace')).replace('\\','/')
+              for row in text.splitlines():
+                  label=re.search(r'(?:(?:tests/)?signal-panel-store\.ps1:\d+|(?:FullyQualifiedErrorId|CategoryInfo)\s*:[ a-zA-Z0-9_.,:+-]{2,80}|(?:PASS|FAIL) prepared panel encoding[ A-Za-z=-]{1,88}|(?:ArgumentException|MethodInvocationException|ParserError|InvalidOperation|InvalidData|DecoderFallbackException|IndexOutOfRangeException|Cannot convert|account encoding|missing split character fixture|编码无效|找不到|数据目录|未能|无法对|不能对|无法将))',row)
+                  if label: print('::notice title=PS fixture::',label[0])
               for line in text.splitlines():
                   if re.search(r'(?:resources\.py", line|::error::resource |^.{0,32}(?:AssertionError|IndentationError|SyntaxError|UnicodeDecodeError|ValueError|FileNotFoundError))',line):
                       print('::notice title=Resources::',line[:180])
@@ -1443,7 +1446,7 @@ jobs:
               assert traces or failures
           for _ in range(34):
               info=json.loads(api('runs/'+run))
-              assert info['head_sha']=='1a66ea53b9f6106c9ef2aa828e00b5e4a00e8921' and info['head_branch']=='codex/full-audit-779'
+              assert info['head_sha']=='6a69bb7807aa60669eacca2d05bd9dddf8b19ad0' and info['head_branch']=='codex/full-audit-779'
               jobs=json.loads(api('runs/'+run+'/jobs?per_page=100'))['jobs']
               for j in jobs:
                   if j['conclusion']!='failure' or j['id'] in seen:continue
