@@ -1366,12 +1366,15 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,time,re,io,zipfile,subprocess,json
-          run='52424898509'
+          run='52426104302'
           path='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
           def api(route): return subprocess.check_output(['gh','api',path+route])
           seen=set()
           def report(job,log):
               text=re.sub(r'\x1b\[[0-9;]+m','',log.decode('utf8','replace')).replace('\\','/')
+              for line in text.splitlines():
+                  if re.search(r'(?:resources\.py", line|::error::resource |^.{0,32}(?:AssertionError|IndentationError|SyntaxError|UnicodeDecodeError|ValueError|FileNotFoundError))',line):
+                      print('::notice title=Resources::',line[:180])
               traces=re.findall(r'(?:tests|tools|installer|src)/[a-zA-Z0-9_./-]+\.(?:c?js|mjs|cs|ps1)(?::(?:line )?\d+){0,2}',text)
               failures=re.findall(r'(?:\w*Error|Exception|[a-zA-Z]+\.[a-zA-Z]+): [a-zA-Z0-9_ ./():#=-]{1,120}|not ok \d+ [a-zA-Z0-9_ .,/-]{0,98}|error CS\d+|ERR_[A-Z_]+|Timeout \d+ms exceeded|[+-] (?:true|false|undefined|[0-9]+)',text)
               passes=re.findall(r'PASS [a-zA-Z0-9_ .,/-]{4,80}',text)
@@ -1385,7 +1388,7 @@ jobs:
               assert traces or failures
           for _ in range(34):
               info=json.loads(api('runs/'+run))
-              assert info['head_sha']=='f60d5ba019ac64f87788f6680e7367bdfb1f58a2' and info['head_branch']=='codex/full-audit-779'
+              assert info['head_sha']=='d9458d939ce7e77480a95c9ebd3ead09d013b2e0' and info['head_branch']=='codex/full-audit-779'
               jobs=json.loads(api('runs/'+run+'/jobs?per_page=100'))['jobs']
               for j in jobs:
                   if j['conclusion']!='failure' or j['id'] in seen:continue
