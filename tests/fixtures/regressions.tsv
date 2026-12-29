@@ -327,3 +327,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-G4	P1	高负载关闭后全部页面和隔离上下文已释放，资源汇总可逐页复算	tests/performance-budget.cjs	detects retained contexts
 794-M5	P2	宿主响应编码只读取有效字节，不重复分配整段响应	tests/launch/PatchBuffers.cs	redundant full response copy after final read
 794-D1	P0	主文件被占用或只读时保存失败必须保住上一份独立备份，解锁后可以重试	tests/securefile/Interrupted.cs	preserves prior backup
+794-D2	P1	POF 后台刷新保护未写配文的附件和已选文件	tests/e2e/sites-send-safety.cjs	keep a staged preview after the file input is cleared

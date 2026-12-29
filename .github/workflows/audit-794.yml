@@ -56,3 +56,43 @@ jobs:
             }finally{await browser.close()}
           })().catch(e=>{console.log('::notice::',e.name,e.code,e.actual,e.expected,e.stack.match(/sites-send-safety.cjs:\d+/)?.[0]);process.exitCode=1;});
           JS
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Confirm ledger and report against existing artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 --no-tags origin "$BASE"
+          git diff --check "$BASE" HEAD
+          node --test tests/stability-registry.cjs tests/performance-budget.cjs
+          python -m py_compile tools/audit-794-report.py
+          python - <<'PY'
+          from pathlib import Path
+          import csv,subprocess
+          src=Path('tools/audit-794-report.py').read_text()
+          # This preflight has no dispatch runs and will not issue a candidate verdict.
+          src=src.replace('range(80):','range(1):').replace('    time.sleep(90)','    break')
+          exec(compile(src,'report-script','exec'))
+          print('::notice::summary',len(ledger),len(mapping),len(defects))
+          print('::notice::diff',subprocess.check_output(['git','diff','--stat',base,'HEAD'],text=True).splitlines()[-1])
+          PY
+      - name: Verify test and package call sites
+        run: |
+          python - <<'PY'
+          import csv,collections,subprocess,os,pathlib
+          base=os.environ['BASE']
+          def read(name):return list(csv.reader(open('report/'+name,encoding='utf-8-sig')))[1:]
+          print('::notice::ledger',len(read('coverage.csv')),collections.Counter(r[6] for r in read('coverage.csv')),len(read('p0.csv')),len(read('since779.csv')),len(read('historical.csv')))
+          print('::notice::status',subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
+          print('::notice::issues',read('exceptions.csv')[:3])
+          print('::notice::root',[r[1] for r in read('coverage.csv') if '/' not in r[1]])
+          print('::notice::small',[(r[1],r[4]) for r in read('coverage.csv') if r[1].startswith(('frontend/adapters','signer/','eval/')) and r[6]=='待核' and 'results' not in r[1] and 'testset' not in r[1]])
+          PY

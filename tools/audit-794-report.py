@@ -34,7 +34,7 @@ for i in range(80):
     if len(runs)>=4 and all(r['status']=='completed' for r in runs):break
     if not runs and i>=2:break
     time.sleep(90)
-fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547,52458038183,52458041731,52458045371,52458048768,52458015410,52537300427,52537861516,52538158723,52538515152,52539182104,52539444370]
+fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547,52458038183,52458041731,52458045371,52458048768,52458015410,52537300427,52537861516,52538158723,52538515152,52539182104,52539444370,52539767907,52539963686]
 runs+=[api('actions/runs/'+str(n)) for n in fixed+[job]]
 notes=['# Build 794 云端审查记录','',f'基准 {base}  ',f'候选 {head}  ',
 '本报告统计合成页面的本地提交。未触达真实账号、业务服务或用户数据。完整走读和真实现场验证仍有缺口，不能据此批准合并。','',
@@ -175,7 +175,7 @@ for run in runs:
                             lifecycle.append([n,leaf,r['cycle'],r['phase'],r['n'],len(r['rows']),*r['sum'],r['avail'],r['driver']['rss']/1048576])
                         elif r['kind']=='win':
                             winrows.append([n,leaf,r['cycle'],r['phase'],r['n'],len(r['rows']),*r['sum'],r['commit'],r['avail']])
-                        elif r['kind']=='timing':
+                        elif r['kind']=='timing' and n==job:
                             phases=[[p[0],p[2] if p[0]=='verifyDraft' else '',round(p[3]-r['start'],2)] for p in r['phases']]
                             reads=[p for p in r['phases'] if p[0]=='read']
                             timings.append([n,leaf,r['count'],r['i']+1,r['route'],r['click'],round(r['send'],2),json.dumps(phases),
@@ -269,6 +269,25 @@ notes.extend(['','长测完整性见 seeds.csv、soak.csv 和 soak 图。每次�
 
 basefiles=next(out.glob('*-tree.tsv'))
 walked={
+'.gitattributes':'补丁换行规则、前端 LF 约束',
+'.gitignore':'排除本地密钥、发布物和测试结果',
+'Program.cs':'主进程、后台守护、Signal 面板与桥进程、退出处理',
+'BeyondShell.csproj':'打包资源映射、兼容输入锁、原生依赖与 UI 检查',
+'Directory.Build.targets':'WinForms 的 WebView2 依赖选择',
+'app.manifest':'权限、系统兼容与长路径',
+'global.json':'SDK 版本与修订选择',
+'signer/Program.cs':'独立窗体入口，只做静态检查',
+'signer/Signer.csproj':'独立编译、共享类型来源',
+'signer/SignerForm.cs':'资源释放、输入与异常处理，只看源码，未加载凭据、签发或访问剪贴板',
+'frontend/adapters/registry.js':'按世界与路径匹配，安全输入区尺寸变化不得退回原生发送',
+'frontend/adapters/manifest-match.js':'路径前缀、端口与域名后缀边界',
+'frontend/adapters/composer.js':'表单所有者、附件切换、同一事件绑定和按钮歧义',
+'frontend/adapters/controls.js':'搜索、登录、联系人、验证码和不明控件边界',
+'frontend/adapters/editor.js':'DOM 与模型冲突，Emoji、隐藏正文、最终同步核验和 React 分支上限',
+'frontend/adapters/messages.js':'联系人、草稿、实际收件人隔离，历史扫描和范围',
+'frontend/adapters/recipient.js':'确认框展示标签与地址，限制控制字符和长度',
+'frontend/adapters/secondary.js':'编辑与配文控件，预览切换与对话框作用域',
+'frontend/adapters/pof-page.js':'后台五分钟回调，核查安全区和原生草稿，补附件回归',
 'frontend/core/translation-cache.js':'按条数和字符成本限制，替换时先移除，不缓存超限结果',
 'frontend/core/translation-scheduler.js':'前台预留、版本更替、通知全部等待者、缓存与取消边界',
 'src/Modules/SharedReplies.cs':'资料库合并、磁盘写入后更新缓存、管道并发及版本冲突',
