@@ -233,6 +233,7 @@ jobs:
               node tests/e2e/translator-single-instance.cjs payload/resources/app/patch
               ;;
             whatsapp)
+              node tests/e2e/media-viewer.cjs payload/resources/app/patch/inject
               node tests/e2e/wa-language.cjs payload/resources/app/patch/inject
               node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
               node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject

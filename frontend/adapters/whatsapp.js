@@ -224,8 +224,28 @@ function whatsapp() {
     }
     return false;
   }
+  // The received-media viewer can share both Reply and reaction icons
+  // with an ordinary action menu. Some versions mount it without a dialog role.
+  const viewer='[data-testid="media-viewer"],[data-testid="media-viewer-modal"]';
+  const zoom='[data-icon*="zoom-in"],[data-icon*="zoom-out"],[aria-label="Zoom in" i],[aria-label="Zoom out" i],[aria-label="放大"],[aria-label="缩小"]';
+  function coversComposer(n,input){
+    if(!input?.closest('#main footer') || n.closest('[hidden],[inert],[aria-hidden=true],[data-tr-owned],.message-in,.message-out,[data-message-id]') ||
+        !n.getClientRects().length || getComputedStyle(n).visibility==='hidden')return false;
+    if(n.matches(viewer))return !n.contains(input);
+    for(let box=n.parentElement;box && !box.contains(input) && !box.matches('body,#app');box=box.parentElement){
+      if(!box.querySelector('[data-icon*="download"],[aria-label="Download" i],[aria-label="下载"]') ||
+          !box.querySelector('canvas,video,img:not([data-emoji])'))continue;
+      const r=box.getBoundingClientRect(),field=input.getBoundingClientRect();
+      if(r.height>=innerHeight/2 && r.bottom>field.top && r.top<field.bottom &&
+         r.left<field.right && r.right>field.left)return true;
+    }
+    return false;
+  }
   return {
     enterOnly: false,
+    coverSelector:viewer+','+zoom,
+    coverAttributes:['data-testid','data-icon','aria-label'],
+    coversComposer,
     // WhatsApp can wrap the action list and reactions in one dialog.
     messageMenu(layer,el){
       if(!el?.matches('#main footer [role=textbox][contenteditable=true]'))return false;

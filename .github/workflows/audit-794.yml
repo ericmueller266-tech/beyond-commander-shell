@@ -24,8 +24,41 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          set -o pipefail
-          if ! node tests/e2e/media-viewer.cjs payload/resources/app/patch/inject 2>&1 | tee "$RUNNER_TEMP/controls"; then
-            grep -Eo '(media-viewer.cjs:[0-9]+|AssertionError|TimeoutError)' "$RUNNER_TEMP/controls" | head -6 | sed 's/^/::notice::failure /'
-            exit 1
-          fi
+          node --test tests/stability-registry.cjs tests/adapters.cjs tests/send-gate.cjs tests/write-checks.cjs
+          rc=0
+          for case in media-viewer composer-lifetime composer-render; do
+            if ! node "tests/e2e/$case.cjs" payload/resources/app/patch/inject > "$RUNNER_TEMP/res" 2>&1; then
+              grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError)' "$RUNNER_TEMP/res" | head -3 | sed "s/^/::notice::$case failure /"
+              rc=1
+            fi
+            grep -E '^::notice::(viewer|closed toolbox)' "$RUNNER_TEMP/res" || true
+          done
+          exit $rc
+  evalprior:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Attribute earlier stalls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import re,subprocess,os,csv,io,zipfile,json
+          def take(path):
+              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path])
+          for n in [52540492286,52542130735,52540445913]:
+              meta=json.loads(take(f'actions/runs/{n}/jobs'))['jobs']
+              for j in meta:
+                  if j['conclusion'] in ['cancelled','failure']:print('::notice::job',n,j['name'],[(s['number'],s['conclusion'],s['started_at'],s['completed_at']) for s in j['steps']])
+          log=subprocess.run(['gh','run','view','52540492286','-R',os.environ['GITHUB_REPOSITORY'],'--log'],capture_output=True).stdout.decode('utf8','replace')
+          print('::notice::failure',re.findall(r'AssertionError|TimeoutError|Performance regression|[a-z0-9-]+\.cjs:\d+|30 pages[: ,a-zA-Z0-9]+|50 pages[: ,a-zA-Z0-9]+|(?:30|50) \w+ [\d.]+ -> [\d.]+',log)[-32:])
+          for n in [52540481141,52540492286]:
+              for a in json.loads(take(f'actions/runs/{n}/artifacts'))['artifacts']:
+                  if not a['name'].startswith('replay-'):continue
+                  z=zipfile.ZipFile(io.BytesIO(take('actions/artifacts/'+str(a['id'])+'/zip')))
+                  for file in z.namelist():
+                      if file.endswith('pairs.json'):
+                          pairs=json.loads(z.read(file))['pairs']
+                          for index in [5,6]:
+                              print('::notice::pairs',n,index,[[(role,*[p[role][index].get(k) for k in ['sendP95Ms','fillP95Ms','rssMiB','longTasks','over500']],round(p[role+'Start']['load'][0],2)) for role in p['order']] for p in pairs])
+          PY

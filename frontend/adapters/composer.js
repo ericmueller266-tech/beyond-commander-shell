@@ -20,6 +20,8 @@ function createBTComposerAdapter(messages) {
   const fields = candidates(editSelector, ['contenteditable','type']);
   const dialogs = candidates('dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay',
     ['open','aria-modal','role','class']);
+  const covers = btSite.coverSelector && candidates(btSite.coverSelector, btSite.coverAttributes);
+  const obstructed = input => !!covers && covers().some(n => btSite.coversComposer(n, input));
   const buttonSelector = 'button,[role="button"],input[type="submit"]';
   const scopeSelector = '[role="dialog"],#main,[role="main"],main';
   const node = (x) => (x?.nodeType === 1 ? x : x?.parentElement);
@@ -427,6 +429,7 @@ function createBTComposerAdapter(messages) {
     getContactKey: messages?.getContactKey,
     readMessages: messages?.readMessages,
     dialogs,
+    obstructed,
     matchHost: btSite.matchHost,
     active,
     editors,

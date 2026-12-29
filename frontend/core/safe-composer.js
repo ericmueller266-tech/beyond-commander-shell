@@ -173,7 +173,7 @@ function createSafeComposer(parent) {
         if(!recovery)recovery=setTimeout(()=>{recovery=0;if(!events.signal.aborted)layout();},500);
     }
     function ready(el){
-        if(!accepts(el) || el!==watching || !host.isConnected || host.hidden || document.hidden ||
+        if(!accepts(el) || el!==watching || !host.isConnected || host.hidden || document.hidden || composerAdapter.obstructed(el) ||
             !visible(el) || field.disabled || field.closest('[inert]') || host.closest('[inert],[aria-hidden=true]') ||
             !connected())return false;
         const shown=n=>n.getClientRects().length && (n.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true}) ?? true);
@@ -196,6 +196,14 @@ function createSafeComposer(parent) {
         pauseTyping();host.hidden=true;restoreHeight();
     }
     function insert(el,text,andSend=false){
+        // A tool may have closed in this click, before the next paint.
+        // Recompute ownership and visibility now, without bypassing ready().
+        if(host.hidden && accepts(el)){
+            const before=generation;
+            cancelAnimationFrame(frame);
+            draw();
+            if(before!==generation || !accepts(el))throw Error('聊天已变化，请重新打开工具');
+        }
         if(btSite.requiresInline(el) && !requireReady(el))throw Error('安全框未接管，文字发送已暂停');
         if(!accepts(el))return false;
         if(busy || ime || original!==null)throw Error('请先处理安全框里的译文或输入');
@@ -389,7 +397,7 @@ function createSafeComposer(parent) {
             measure.disconnect();sizing=el;
             if(el)measure.observe(el);
         }
-        if(document.hidden || !composerAdapter.active() || btSite.recording?.(el))return pause(null);
+        if(document.hidden || !composerAdapter.active() || btSite.recording?.(el) || composerAdapter.obstructed(el))return pause(null);
         // Preserve the mounted textarea and selection under a native picker or message menu.
         // ready() still rejects sends while the dialog hides its owner.
         if(el && el===watching && !host.hidden && connected() &&
@@ -795,7 +803,7 @@ function createSafeComposer(parent) {
         if(pickerReturn && !pickerReturn.popup.isConnected)pickerReturn=null;
         if(!e.repeat && !e.isComposing && (e.key==='Enter' || e.key===' ') && !own(e.target))trackPicker(e);
     });
-    listen(document,'click',()=>{if(picker)layout();});
+    listen(document,'click',()=>{if(picker || btSite.coverSelector)layout();});
     // Only adopt a contiguous insertion from an actual picker interaction.
     // Ignore caret padding, but never strip emoji joiners or variation selectors.
     function adoptEmoji(el,d){
