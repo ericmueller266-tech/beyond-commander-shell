@@ -8,92 +8,41 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 10
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-node@v4
         with:
-          dotnet-version: '8.0.408'
-      - name: Check managed downloads on Windows
-        shell: pwsh
+          node-version: 22
+      - name: Locate missing send in packed multi-line handling
         run: |
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          git fetch --depth=1 --no-tags origin "$BASE"
+          git archive "$BASE" -- frontend tools | tar -x
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if ($LASTEXITCODE) {throw 'inject build'}
-          $p='tests/launch/DownloadBubble.cs'
-          (Get-Content $p -Raw).Replace('Console.WriteLine("PASS managed','File.Copy(prefs,"pref.temp"); Console.WriteLine("PASS managed') | Set-Content $p
-          Set-Content tests/launch/BufferEntry.cs 'namespace BeyondShell; internal class BufferEntry { [STAThread] static void Main() => Core.CheckDownloadBubble(); }'
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o verify -p:StartupObject=BeyondShell.BufferEntry *> build.txt
-          if ($LASTEXITCODE) {
-            Get-Content build.txt | Select-String -Pattern '([a-zA-Z.]+\.cs\([0-9,]+\): error [A-Z0-9]+)' | ForEach-Object { Write-Host "::notice::$($_.Matches[0].Groups[1].Value)" }
-            throw 'compiler'
-          }
-          & ./verify/LaunchSmoke.exe *> measured.txt
-          $result=$LASTEXITCODE
-          Get-Content measured.txt | Select-String 'PASS managed|Exception: (native download|managed|fresh|unchanged)|DownloadBubble.cs:line' | ForEach-Object {Write-Host "::notice::$($_.Line -replace '^.*DownloadBubble.cs:line','line')"}
-          if($result){throw 'download fixture'}
-      - name: Check a fresh Chrome profile with a synthetic file
-        shell: pwsh
-        run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1
-          if($LASTEXITCODE){throw 'unavailable'}
-          @'
-          'use strict';
-          const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict');
-          const {chromium}=require('playwright');
-          const code=fs.readFileSync('src/Core/Core.R_Theme.cs','utf8').split('const string QuietDownloadBubble = """')[1].split('"""')[0];
-          const openWindows=()=>Number(cp.execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
-            "Add-Type -AssemblyName UIAutomationClient; $a=[Windows.Automation.AutomationElement]; $d=$a::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition); @($d|Where-Object {$_.Current.ClassName -like 'Chrome_WidgetWin*' -and !$_.Current.IsOffscreen}).Count"
-          ],{encoding:'utf8'}).trim());
-          (async()=>{
-            for(const mode of ['control','managed','settings']){
-              const root=fs.mkdtempSync(path.join(os.tmpdir(),'isolated-browser-'));
-              fs.mkdirSync(path.join(root,'Default'));
-              const settings=mode==='managed'?JSON.parse(fs.readFileSync('pref.temp','utf8')):{download_bubble:{partial_view_enabled:true}};
-              fs.writeFileSync(path.join(root,'Default','Preferences'),JSON.stringify(settings));
-              const ctx=await chromium.launchPersistentContext(root,{headless:false,channel:'chrome',args:['--force-renderer-accessibility','--no-first-run','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
-              try {
-                const page=ctx.pages()[0];
-                page.setDefaultTimeout(10000);
-                await page.goto('chrome://settings/downloads');
-                const flag=()=>page.evaluate(()=>new Promise(resolve=>chrome.settingsPrivate.getPref('download_bubble.partial_view_enabled',p=>resolve(p?.value))));
-                if(mode==='settings'){
-                  assert.equal(await flag(),true);
-                  assert.equal(await page.evaluate('('+code+')()'),true);
-                }
-                assert.equal(await flag(),mode==='control');
-                const cdp=await ctx.newCDPSession(page);
-                const folder=fs.mkdtempSync(path.join(os.tmpdir(),'staged-'));
-                await cdp.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:folder,eventsEnabled:true});
-                await page.goto('about:blank');
-                await page.setContent('<a download="file.txt" href="data:text/plain,fixture">save</a><button onclick="this.disabled=true">after</button>');
-                const n=openWindows();
-                await page.click('a');
-                let name;
-                for(let i=0;i<100;i++){
-                  name=fs.readdirSync(folder).find(v=>/^[0-9a-f-]{36}$/.test(v));
-                  if(name)break;
-                  await page.waitForTimeout(50);
-                }
-                assert(name);
-                fs.renameSync(path.join(folder,name),path.join(folder,'file.txt'));
-                assert.equal(fs.readFileSync(path.join(folder,'file.txt'),'utf8'),'fixture');
-                await page.waitForTimeout(350);
-                const stats=(await cdp.send('Browser.getHistograms',{query:'Download.Bubble'})).histograms.filter(h=>/^[.a-z0-9_]+$/i.test(h.name)).map(h=>[h.name,h.count,h.sum]);
-                console.log('::notice::download histogram '+mode+' '+JSON.stringify(stats).slice(0,900));
-                const after=openWindows();
-                await page.click('button');
-                assert.equal(await page.locator('button').isDisabled(),true);
-                console.log('::notice::download mode='+mode+' before='+n+' after='+after+' content=true responsive=true');
-                if(mode!=='control')assert(after<=n);
-              } finally {await ctx.close();}
-            }
-          })().catch(err=>{console.error('::notice::download failure '+err.name+' '+(err.stack.match(/download-ui\.cjs:\d+/g)||[]).join(','));process.exit(1)});
-          '@ | Set-Content download-ui.cjs
-          node download-ui.cjs
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('tests/e2e/safe-composer.cjs')
+          s=f.read_text()
+          t=s[s.index('    // A pointer held'):s.index("    await load();await page.evaluate(()=>useParagraphs());",s.index('    // A pointer held'))]
+          t=t[:t.index('      const after=await ui.snapshot();')]+"""      await page.waitForFunction(()=>window.sent.length>0);
+                assert.deepEqual(await sent(),['Ready']);
+                console.log('::notice::794 confirmed unwanted translated submission count=1');
+              } finally { releaseTranslation();hold=null; }
+          """
+          f.write_text(s[:s.index('    await load();')]+t+"\n    console.log('::notice::confirmed');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});")
+          PY
+          rc=0
+          node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject > temp.txt 2>&1 || rc=$?
+          grep -E '^::notice::' temp.txt || true
+          grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError|SyntaxError|TypeError|pressing Translate must not confirm a later translation|PASS releasing Translate)' temp.txt | head -6 | sed 's/^/::notice::/' || true
+          exit $rc
   multiline:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -117,8 +66,83 @@ jobs:
           t=s[s.index('    // A pointer held'):s.index("    await load();await page.evaluate(()=>useParagraphs());",s.index('    // A pointer held'))]
           f.write_text(s[:s.index('    await load();')]+t+"\n    console.log('::notice::confirmed');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});")
           PY
+          node --test tests/stability-registry.cjs
           rc=0
           node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject > temp.txt 2>&1 || rc=$?
           grep -E '^::notice::' temp.txt || true
           grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError|SyntaxError|TypeError|pressing Translate must not confirm a later translation|PASS releasing Translate)' temp.txt | head -6 | sed 's/^/::notice::/' || true
+          exit $rc
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Locate missing send in packed multi-line handling
+        run: |
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/write-checks.cjs tests/send-gate.cjs
+          rc=0
+          node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject > temp.txt 2>&1 || rc=$?
+          grep -E '^::notice::' temp.txt || true
+          grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError|SyntaxError|TypeError|pressing Translate must not confirm a later translation|PASS releasing Translate)' temp.txt | head -6 | sed 's/^/::notice::/' || true
+          grep -c '^PASS' temp.txt | sed 's/^/::notice::composer passes /' || true
+          exit $rc
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Locate missing send in packed multi-line handling
+        run: |
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('tests/e2e/safe-composer.cjs')
+          code=f.read_text()
+          start=code.index("    const lines=\"One, let's")
+          t=code[start:code.index("    await load();await page.evaluate(()=>useParagraphs());",start)]
+          t=t.replace("await page.evaluate(()=>useParagraphs());","""await page.evaluate(()=>useParagraphs());
+                await ui.watch();""").replace("await ui.click('send');","""let m={};await ui.click('send',false,m);""")
+          t=t.replace('await expectSent(rootText);',"""try { await expectSent(rootText); }
+                catch(e){
+                  const s=await ui.snapshot();
+                  console.log('::notice::failed',JSON.stringify({retry,i,m,ev:await ui.events(),busy:s.field.busy,focus:s.field.focused,empty:!s.field.value,translated:s.field.value===lines,visible:s.status.visible,canClick:s.send.clickable,native:(await native()).length,attempts,actual:(await sent()).length,x:s.send.x,y:s.send.y}));
+                  throw e;
+                }""")
+          f.write_text(code[:code.index('    await load();')]+"    for(let i=0;i<140;i++){\n"+t+"\n    }console.log('::notice::280 sends OK');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});")
+          f=Path('tests/fixtures/safe-panel.cjs')
+          code=f.read_text().replace('if (marks) marks.ready = performance.now();','if(marks)Object.assign(marks,{x,y,b:state.field.busy});')
+          code=code.replace('async function click(key',"""async function watch(){
+                await session.send('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration:`function(){
+                  this.ev=[];for(let type of ['pointerdown','pointerup','click','keydown'])this.addEventListener(type,e=>{
+                    let target=e.target.closest('[data-safe]');const b=this.querySelector('[data-safe=send]').getBoundingClientRect();
+                    this.ev.push([type,target?.dataset.safe,e.clientX,e.clientY,b.x,b.y,this.querySelector('[data-safe=field]').ariaBusy]);},true);
+                }`});
+              }
+              async function events(){return (await session.send('Runtime.callFunctionOn',{objectId:object.objectId,returnByValue:true,functionDeclaration:'function(){return this.ev}'})).result.value;}
+              async function click(key""")
+          loc=code.rindex('return {')
+          print('::notice::panel',code[loc:loc+90].splitlines()[0])
+          f.write_text(code[:loc]+'return {watch,events,'+code[loc+8:])
+          PY
+          rc=0
+          node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject > temp.txt 2>&1 || rc=$?
+          grep -E '^::notice::' temp.txt || true
+          grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError|SyntaxError|TypeError)' temp.txt | head -4 | sed 's/^/::notice::/' || true
           exit $rc

@@ -349,9 +349,11 @@ function createSafeComposer(parent) {
     function reflect(node,key,value){
         if(node[key]!==value)node[key]=value;
     }
+    function sendAction(){
+        return original!==null?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
+    }
     function refreshSend(){
-        const reviewMode=original!==null;
-        const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
+        const action=sendAction();
         reflect(send,'title',action);
         reflect(send,'ariaLabel',action);
         send.hidden=nativeActions || (busy ? !flight || flight.dispatching : !field.value.trim());
@@ -553,6 +555,7 @@ function createSafeComposer(parent) {
     }
     ui.back.onclick=e=>{if(e.isTrusted)back();};
     function reviewOutput(output,warning,autoSend){
+        press=null;
         reviewAttachment=btSite.watchCaption?.(editor);
         // Keep the first source for Ctrl+Z across repeated edits and translations.
         original??=field.value;
@@ -679,9 +682,20 @@ function createSafeComposer(parent) {
         if(cfg.sendMode==='shortcut' && !shortcut)return say('请先按 '+(cfg.translateShortcut||'F8')+' 翻译');
         void translate(false,cfg.sendMode==='direct');
     }
+    // A reply can arrive while the pointer is held on Translate. A click
+    // belongs to the action visible at press time, never its replacement.
+    let press;
+    send.onpointerdown=e=>{
+        if(e.isTrusted && e.button===0)press={generation,configRev,label:send.ariaLabel};
+    };
+    send.onpointercancel=()=>{press=null;};
     send.onmousedown=e=>e.preventDefault();
     send.onclick=e=>{
         if(!e.isTrusted || e.detail>1)return;
+        const start=press;
+        press=null;
+        if(e.detail && (!start || start.generation!==generation || start.configRev!==configRev ||
+            start.label!==sendAction()))return;
         // Keep the next Enter or Ctrl+Z on the reviewed text after a button click.
         field.focus({preventScroll:true});
         action();
@@ -707,6 +721,7 @@ function createSafeComposer(parent) {
     listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
     listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
     field.oninput=e=>{
+        press=null;
         picker=null;
         if(cleanup)cleanup.send=null;
         if(flight){flight.typed=true;flight.next=null;}
