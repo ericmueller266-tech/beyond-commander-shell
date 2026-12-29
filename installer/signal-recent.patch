@@ -92,7 +92,7 @@ diff --git a/src/adult-gif-service.js b/src/adult-gif-service.js
 +    return updateRecent(id,it);
 +  }
 +  function recent() { return {ok:true, results: loadRecent().filter(x => !blockedAdultText(x.title)).map(x => keep({...x})), more:false, poweredBy:'常用'}; }
-+  function forget(id) { return updateRecent(id,null); }
++  function forget(id) { return !id || updateRecent(id,null); }
    async function mediaAny(id) {
 diff --git a/public/adult-media-picker.js b/public/adult-media-picker.js
 --- a/public/adult-media-picker.js

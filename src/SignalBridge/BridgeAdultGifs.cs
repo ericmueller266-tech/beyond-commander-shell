@@ -1104,6 +1104,8 @@ internal sealed class BridgeAdultGifs
 
     internal bool Forget(string id)
     {
+        // 空选择没有可删除的记录，首次使用时工作目录也可能尚未建立。
+        if (string.IsNullOrEmpty(id)) return true;
         lock (cacheSync) return UpdateRecentLocked(id, null);
     }
 
