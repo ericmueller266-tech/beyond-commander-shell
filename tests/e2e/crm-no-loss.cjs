@@ -142,6 +142,14 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   await page.getByText('first page',{exact:true}).waitFor();
   check(otherRows()===1 && versions().filter(x=>x==='first page').length===1,'读新表后重试，两个客户各保留一条新记录');
 
+  const fixtureBytes=data=>Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));
+  const invalidBytes=data=>{
+    const bytes=fixtureBytes(data);
+    const index=bytes.indexOf('sample');
+    if(index<0)throw Error('fixture label missing');
+    bytes[index]=255;
+    return bytes;
+  };
   const importAll=async (mode, table)=>{
     importMode=mode;
     const backup=page.locator('#wa-crm-body .crm-backup');
@@ -149,10 +157,17 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
     const chooser=page.waitForEvent('filechooser');
     await backup.getByText('导入全部备份',{exact:true}).click();
     const result=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
-    await (await chooser).setFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(table))});
+    await (await chooser).setFiles({name:'fixture.json',mimeType:'application/json',buffer:fixtureBytes(table)});
     return (await result).message();
   };
   const intact=structuredClone(store[CRM]);
+  for (const mode of ['1','2']) {
+    const previous=JSON.stringify(store['bt:crm:before-replace']);
+    const message=await importAll(mode,invalidBytes({'msgr:1234':{name:'sample'}}));
+    check(message.includes('编码') && JSON.stringify(store[CRM])===JSON.stringify(intact) &&
+      previous===JSON.stringify(store['bt:crm:before-replace']),'CRM invalid bytes preserve table and rollback '+mode);
+    store[CRM]=structuredClone(intact);
+  }
   for(const [mode,bad] of [['1',{records:[null]}],['2',null],['2',{records:[{id:'one',content:'a'},{id:'one',content:'b'}]}]]){
     store[CRM]=structuredClone(intact);
     const message=await importAll(mode,{'msgr:11':{name:'new'},'msgr:12':bad});
@@ -229,8 +244,14 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   const singleFile=async data=>{
     const chooser=page.waitForEvent('filechooser');
     await page.getByRole('button',{name:'导入到当前联系人',exact:true}).click();
-    await (await chooser).setFiles({name:'contact.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+    await (await chooser).setFiles({name:'contact.json',mimeType:'application/json',buffer:fixtureBytes(data)});
   };
+  const originalContact=JSON.stringify(store[CRM]);
+  const firstDialog=page.waitForEvent('dialog');
+  await singleFile(invalidBytes({fields:{job:'sample'}}));
+  const alert=await firstDialog;
+  check(alert.type()==='alert' && alert.message().includes('编码') && JSON.stringify(store[CRM])===originalContact,
+    'CRM invalid bytes refused before contact merge');
   await singleFile({fields:{name:'',city:'Paris'},note:'fixture',records:[{id:'imported',time:1,content:'from file'}]});
   await page.getByText('from file',{exact:true}).waitFor();
   const merged=store[CRM]['msgr:777'];
