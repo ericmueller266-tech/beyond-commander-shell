@@ -39,6 +39,7 @@ hooks.fetch = async d => {
   const sent = () => page.evaluate(() => window.sent.slice());
 
   await page.goto('https://web.whatsapp.com/'); await page.waitForTimeout(2000);
+  await require('../fixtures/translation-pane.cjs')(page);
   const lang = await page.evaluate(() => [...document.querySelectorAll('select')].map(x => [...x.options].map(o => o.value + ':' + o.text)).flat().filter(t => t.startsWith('ja')));
   check(lang.includes('ja:日语'), '语言列表里有“日语”');
 

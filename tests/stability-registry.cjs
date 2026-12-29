@@ -28,6 +28,7 @@ test('historical regression references still resolve; P0 entries name an actual 
   const ids = (prefix,count,pad=1)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(pad,'0'));
   for(const id of [
     '775-GV','775-UI','775-EM','779-F1','779-P1','779-U1',
+    ...ids('779-L',5),
     ...ids('779-W',8),'779-Z1','779-P2','779-P3','779-I1','779-I2','779-T2','779-M2','779-C1',
     ...ids('779-H',4),...ids('779-K',4),...ids('779-D',16),...ids('779-S',4),'779-M1','779-T1','779-V1',
     ...ids('746-',87),...ids('749-R',7),...ids('749-H',10),...ids('749-S',5),...ids('749-C',6),

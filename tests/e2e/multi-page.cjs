@@ -19,10 +19,13 @@ async function run(browser,seed,count,rounds){
        const rows=processInfo.map(({id})=>{
          try{
            const status=require('node:fs').readFileSync('/proc/'+Number(id)+'/status','utf8');
-           return Number(/^VmRSS:\s+(\d+) kB$/m.exec(status)?.[1]);
-         }catch{return NaN;}
+           return ['VmRSS','RssAnon'].map(key=>Number(new RegExp('^'+key+':\\s+(\\d+) kB$','m').exec(status)?.[1]));
+         }catch{return [NaN,NaN];}
        });
-       if(rows.every(Number.isFinite))result.rssMiB=Math.round(rows.reduce((a,b)=>a+b,0)/1024);
+       // Anonymous RSS excludes file-backed mappings but can still include shared pages.
+       for(const [i,name] of ['rssMiB','anonymousMiB'].entries()){
+         if(rows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(rows.reduce((s,row)=>s+row[i],0)/1024);
+       }
      }
      if(process.platform==='win32'){
        const ids=processInfo.map(p=>Number(p.id));
@@ -187,7 +190,7 @@ async function run(browser,seed,count,rounds){
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
        window.loadFinished=true;
-       return {longTasks,sendMs,scrollFrames};
+       return {longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
      })};
    }));
    const resources=await resourceSample();
@@ -224,7 +227,8 @@ async function run(browser,seed,count,rounds){
      switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
      fillMs:Math.round(timings.reduce((a,b)=>a+b,0)/timings.length),maxFillMs:Math.round(Math.max(...timings)),
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
-     heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners')}));
+     heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners'),
+     hiddenControls:sum('hiddenControls')}));
  }
 }
 

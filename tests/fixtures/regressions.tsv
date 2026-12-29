@@ -311,3 +311,8 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-K4	P1	桌宠形象或动作保存密钥期间连续双击只保存一次，成功后只生成一次	tests/e2e/pet-actions.cjs	one key save and one portrait per selection
 779-H3	P2	工作台卡片和账号菜单跟随减少动态效果偏好，关闭偏好后恢复原动效	tests/e2e/signal-entry.cjs	PASS home reduced motion and restored normal effects
 779-H4	P2	关闭动态效果后启动页标题、状态和进度仍须可见，加载完正常退出	tests/e2e/host-loading.cjs	reduced motion preserves title, status and progress
+779-L1	P1	同一顺序中出现的多次发送卡顿必须触发退化检查	tests/performance-budget.cjs	rejects the one-order send stalls
+779-L2	P1	并行核对期间正文变化时不可继续发送	tests/write-checks.cjs	fresh writes overlap the host read
+779-L3	P2	收起时避免在每个页面提前创建整套设置	tests/e2e/listen-pane.cjs	未打开翻译设置时不创建隐藏控件
+779-L4	P2	历史列表节点增删、属性和文本变化后刷新收集结果	tests/e2e/history-scan-benchmark.cjs	缓存的历史消息列表已失效
+779-L5	P1	监测多页面输入、发送耗时和内存	tests/performance-budget.cjs	rejects sustained load and memory regressions

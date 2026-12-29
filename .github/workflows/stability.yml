@@ -3,12 +3,7 @@ name: Stability replay
 on:
   pull_request:
     branches: [main]
-    paths:
-      - '.github/workflows/stability.yml'
-      - 'tests/stability-*.cjs'
-      - 'tests/e2e/stability-run.cjs'
-      - 'tests/e2e/multi-page.cjs'
-      - 'tests/fixtures/random-input.cjs'
+    paths-ignore: ['**.md']
   schedule:
     - cron: '17 3 * * 1-6'
     - cron: '17 3 * * 0'
@@ -24,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: stability-${{ github.event_name }}-${{ github.ref }}
+  group: stability-${{ github.event_name }}-${{ github.ref }}-${{ inputs.level || github.event.schedule || 'pr' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -41,9 +36,9 @@ jobs:
         with:
           node-version: 22
       - uses: actions/checkout@v4
-        if: env.LEVEL == 'load'
+        if: env.LEVEL == 'load' || github.event_name == 'pull_request'
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           path: comparison
           persist-credentials: false
       - name: Prepare disposable browser and injection bundle
@@ -51,23 +46,24 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Measure default branch on this runner with the same fixtures
-        if: env.LEVEL == 'load'
-        env:
-          BEYOND_REPLAY_INJECT: comparison/payload/resources/app/patch/inject
-        run: |
-          git -C comparison rev-parse HEAD
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          node tests/e2e/history-scan-benchmark.cjs comparison/payload/resources/app/patch payload/resources/app/patch
-          node tests/e2e/stability-run.cjs load
       - name: Verify test plan and replay
         run: |
-          node --test tests/stability-registry.cjs tests/write-checks.cjs
-          node tests/e2e/stability-run.cjs "$LEVEL"
+          node --test tests/stability-registry.cjs tests/write-checks.cjs tests/performance-budget.cjs
+          if [[ "$LEVEL" != load ]]; then node tests/e2e/stability-run.cjs "$LEVEL"; fi
+      - name: Enforce paired load and memory budgets on one runner
+        if: env.LEVEL == 'load' || github.event_name == 'pull_request'
+        run: |
+          export BASE_SHA="$(git -C comparison rev-parse HEAD)"
+          echo "Comparing $BASE_SHA with $GITHUB_SHA"
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tests/e2e/history-scan-benchmark.cjs comparison/payload/resources/app/patch payload/resources/app/patch
+          node tests/e2e/performance-pairs.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: replay-${{ github.run_id }}-${{ github.run_attempt }}
-          path: stability-results-*/run.log
+          path: |
+            stability-results-*/run.log
+            stability-results-*/pairs.json
           if-no-files-found: error
           retention-days: 14

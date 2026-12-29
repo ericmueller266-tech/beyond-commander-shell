@@ -53,7 +53,7 @@ async function compare() {
       rows[1].firstChild.data=''; compareRows();
       rows[2].setAttribute('aria-hidden','true'); compareRows();
       rows[3].remove(); compareRows();
-      rows[4].append(document.createElement('div')).textContent='Nested'; compareRows();
+      rows[4].appendChild(document.createElement('div')).textContent='Nested'; compareRows();
       container.replaceChildren();
       for(let i=0;i<60;i++) {
         const anchor = add(container);

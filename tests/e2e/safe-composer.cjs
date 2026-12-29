@@ -518,6 +518,7 @@ const panel=require('../fixtures/safe-panel.cjs');
     await enter();await expectSent(output);assert.equal(attempts,1);
     output='Hello';
     await load('direct');
+    await require('../fixtures/translation-pane.cjs')(page);
     await fill('切换前的中文');
     let releaseEnglish;
     hold=new Promise(resolve=>{releaseEnglish=resolve;});

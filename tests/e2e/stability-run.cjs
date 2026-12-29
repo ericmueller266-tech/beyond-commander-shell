@@ -44,14 +44,14 @@ function checkResult(option, output) {
   }
 }
 
-function run(level, day=new Date().toISOString().slice(0,10)) {
+function run(level, day=new Date().toISOString().slice(0,10), comparison=process.env.BEYOND_REPLAY_INJECT) {
   const options = plan(level,day);
   const dir = fs.mkdtempSync('stability-results-');
   const log = line => {
     fs.appendFileSync(dir+'/run.log',line+'\n');
     console.log(line);
   };
-  const inject = level==='load' && process.env.BEYOND_REPLAY_INJECT || 'payload/resources/app/patch/inject';
+  const inject = level==='load' && comparison || 'payload/resources/app/patch/inject';
   log(JSON.stringify({day,level,options,inject}));
   for (const option of options) {
     const args = ['tests/e2e/multi-page.cjs',inject,option];
@@ -65,10 +65,11 @@ function run(level, day=new Date().toISOString().slice(0,10)) {
     checkResult(option,result.stdout);
   }
   log('PASS '+level+' '+day);
+  return dir+'/run.log';
 }
 
 if (require.main === module) {
   assert(process.argv.length===3 || process.argv.length===4);
   run(...process.argv.slice(2));
 }
-module.exports = {plan,checkResult};
+module.exports = {plan,checkResult,run};
