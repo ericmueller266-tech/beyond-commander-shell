@@ -371,6 +371,20 @@ if (!s.includes('function Assert-AccountPorts(')) {
                 if ($number -gt 0 -and !$used.Add($number)) { throw '账号资料编号或网页端口重复，已暂停使用。请核对账号配置。' }
             }
         }
+        # 清理会递归处理目录，必须在停账号之前核对全部资料的归属。
+        $dirs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in $entries) {
+            if (!$entry.dataDir) { throw '账号资料目录无效，已暂停使用。' }
+            $dir = [IO.Path]::GetFullPath([string]$entry.dataDir).TrimEnd([IO.Path]::DirectorySeparatorChar)
+            if (!$dirs.Add($dir)) { throw '账号资料目录重复，已暂停使用。' }
+        }
+        foreach ($dir in $dirs) {
+            $parent = [IO.Path]::GetDirectoryName($dir)
+            while ($parent) {
+                if ($dirs.Contains($parent.TrimEnd([IO.Path]::DirectorySeparatorChar))) { throw '账号资料目录互相包含，已暂停使用。' }
+                $parent = [IO.Path]::GetDirectoryName($parent)
+            }
+        }
     }
 ` + save + '\n        Assert-AccountPorts $items');
   const fail = "        if ($why) {\n            $leaf = Split-Path -Leaf $path";
@@ -396,6 +410,27 @@ prepareStore('account-delete.mjs','function decodePanelRecord(',[
   ...['config','ledger'].map(k=>[String.raw`JSON.parse((await fs.readFile(${k},'utf8')).replace(/^\uFEFF/,''))`,
     `decodePanelRecord(await fs.readFile(${k}))`])
 ]);
+// 两个独立入口均可直接运行。按完整路径分量检查，Account2 与 Account20 是兄弟目录。
+function checkProfileFolders(accounts) {
+  const dirs = new Set();
+  for (const a of accounts) {
+    if (!a || typeof a.dataDir !== 'string' || !path.isAbsolute(a.dataDir)) throw Error('账号资料目录无效，已停止操作');
+    const dir = path.resolve(a.dataDir).toLowerCase();
+    if (dirs.has(dir)) throw Error('账号资料目录重复，已停止操作');
+    dirs.add(dir);
+  }
+  for (const dir of dirs) {
+    for (let p = dir; p !== path.dirname(p); p = path.dirname(p)) {
+      if (dirs.has(path.dirname(p))) throw Error('账号资料目录互相包含，已停止操作');
+    }
+  }
+}
+for (const [file,anchor] of [['account-delete.mjs','  const rows=accounts.filter('],['storage-migrate.mjs','  for (const a of accounts) {']]) {
+  prepareStore(file,'function checkProfileFolders(',[
+    [anchor,'  checkProfileFolders(accounts);\n'+anchor],
+    ['function decodePanelRecord(',checkProfileFolders.toString()+'\nfunction decodePanelRecord(']
+  ]);
+}
 if (!s.includes('BT_PANEL_ENCODING_V1')) {
   const strict = variable => `[IO.File]::ReadAllText(${variable},[Text.UTF8Encoding]::new($true,$true))`;
   once('Get-Content -Raw -Encoding UTF8 -LiteralPath $StoragePointer | ConvertFrom-Json',

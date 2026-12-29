@@ -105,6 +105,18 @@ try {
             try { Get-Accounts | Out-Null } catch { $rejected = $true }
             Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath) -and [IO.File]::ReadAllText($copy) -ceq $badCopy) "prepared panel rejects duplicate $field recovery"
         }
+        $nested=$two[1].PSObject.Copy()
+        $nested.dataDir=Join-Path $two[0].dataDir 'nested'
+        foreach ($rows in @(@($two[0],$nested),@($nested,$two[0]))) {
+            Save-Accounts $two
+            $rejected=$false
+            try { Save-Accounts $rows } catch { $rejected=$true }
+            Check ($rejected -and @(Get-Accounts)[1].name -eq 'Account3') 'prepared panel refuses nested directory edit'
+            Write-JsonList $ConfigPath $rows
+            $rejected=$false
+            try { Get-Accounts | Out-Null } catch { $rejected=$true }
+            Check $rejected 'prepared panel refuses nested directory read'
+        }
         foreach ($bom in $false,$true) {
             Save-Accounts $two
             $copy = $ConfigPath + '.last-good'

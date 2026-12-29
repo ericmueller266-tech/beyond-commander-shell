@@ -298,3 +298,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-H1	P1	自定义快捷入口用本地标记，不能把用户填写的域名交给图标服务	tests/e2e/signal-entry.cjs	Home privacy and stale writes
 779-H2	P1	旧工作台删入口前核对最新列表，其他页面刚添加的入口必须保留，可核对后重试	tests/e2e/signal-entry.cjs	const safeExtension=await stale()
 779-D11	P0	账号表或恢复副本含损坏的 UTF-8 时禁止继续编辑、恢复及迁移，修正后可重试	tests/signal-panel-store/StabilityTests.cs	PASS account encoding preserves primary and backup on invalid input
+779-D12	P0	旧面板和独立删除、迁移工具拒绝互相包含的资料目录，正常同级目录可单独清理	tests/win/panel-records.mjs	'nested profile','nested migration','sibling'
