@@ -34,13 +34,14 @@ for i in range(80):
     if len(runs)>=4 and all(r['status']=='completed' for r in runs):break
     if not runs and i>=2:break
     time.sleep(90)
-fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547]
+fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547,52458038183,52458041731,52458045371,52458048768,52458015410,52537300427,52537861516,52538158723,52538515152,52539182104,52539444370]
 runs+=[api('actions/runs/'+str(n)) for n in fixed+[job]]
 notes=['# Build 794 云端审查记录','',f'基准 {base}  ',f'候选 {head}  ',
 '本报告统计合成页面的本地提交。未触达真实账号、业务服务或用户数据。完整走读和真实现场验证仍有缺口，不能据此批准合并。','',
+'基准树 c8e9274b5354f619479bc02b1f8e80ff580d859e。两份正式安装包均为 72,553,194 字节，SHA-256 为 5ed1e5fd929d34ebd8cb4c8a8075aa719e12b2e1718ec0665428b08d0795ce29。原版更新说明共八条。外部资源 13767995f1a9b1014e68a8ae7278143052b73b11。仅在开发分支操作。', '',
 '## 性能对比','',
 '每台机器单独比较。表中是四轮各自统计量的中位数，差值为候选减基准。全量轮次见 pairs.csv，分布与超限比例见 latency.csv。小样本 P99 会落在最大值。RSS 含共享页重复计数，独占成本参考 privateMiB 与 pssMiB。','']
-pairrows=[]; latency=[]; detail=[]; lifecycle=[]; timings=[]; tasks=[]; links=[]; results=[]; soak=[]; history=[]; observed=[]; peaks=[]; errors=[]
+pairrows=[]; latency=[]; detail=[]; lifecycle=[]; timings=[]; tasks=[]; links=[]; results=[]; soak=[]; history=[]; observed=[]; errors=[]; dispatch_runs=set(r["id"] for r in runs if r["id"] not in fixed+[job])
 metrics=['sendP95Ms','fillP95Ms','sendP99','fillP99','sendMax','fillMax','over500','cpuMs','longTasks','switchP95Ms','scrollP95Ms','rssMiB','anonymousMiB','pssMiB','privateMiB','retainedMiB','heapMiB','nodes','listeners','layouts','taskMs','processes','actionsMs','readyMs']
 def evaluate(n,z,filename):
     bundle=json.loads(z.read(filename))
@@ -71,6 +72,9 @@ def evaluate(n,z,filename):
                     t=(j*stride+21)%count
                     f=(j*stride)%count
                     detail.append(ids+[j+1,t+1,t%12,'点击' if j%2 else '回车',s['send'][t],f+1,s['fill'][j]]+[s['fillSteps'][j][k] for k in ('ready','click','select','insert','read')])
+                row['switchP95Ms']=pick(s['switch'],.95)
+                row['scrollP95Ms']=pick([v for samples in s['scrollFrame'] for v in samples],.95) if any(s['scrollFrame']) else None
+                row['over500']=sum(v>500 for v in s['send'])
                 pairrows.append(ids+[row.get(k) for k in metrics])
     notes.extend(['### 运行 '+str(n),'','| 页数 | 指标 | A | B | 差值 | 变化率 |','|---:|---|---:|---:|---:|---:|'])
     for j,count in enumerate([1,5,10,20,25,30,50]):
@@ -85,7 +89,8 @@ def evaluate(n,z,filename):
                 summary.append([fmt(a),fmt(b)])
         if count>=30: print('::notice::pair',n,count,summary)
     notes.append('')
-winrows=[]; bytype=[]; release=[]; logs_by_job={}; testcounts=[]
+winrows=[]; bytype=[]; release=[]; logs_by_job={}; testcounts=[]; weekly_load=[]
+if len(dispatch_runs)!=4:errors.append([job,'检查运行数量',len(dispatch_runs)])
 for run in runs:
     n=run['id']
     results.append([n,run['head_sha'],run['name'],run['conclusion'] or '报告生成中',url+str(n)])
@@ -114,7 +119,7 @@ for run in runs:
         name=a['name']
         links.append([n,name,a['expires_at'],a['expired'],url+str(n)+'/artifacts/'+str(a['id'])])
         if n in fixed and n>52455117054:
-            if n in [52455557386,52455563228] and name.startswith('replay-'):
+            if n in [52455557386,52455563228,52458038183,52458045371] and name.startswith('replay-'):
                 try:
                     prior=zipfile.ZipFile(io.BytesIO(api('actions/artifacts/'+str(a['id'])+'/zip',True)))
                     for entry in prior.namelist():
@@ -124,7 +129,7 @@ for run in runs:
                             if data:save('earlier-'+str(n)+'-'+Path(entry).parent.name+'.json',json.dumps(data))
                 except Exception as e:errors.append([n,'首轮明细',type(e).__name__])
             continue
-        if name not in ['JS-execution','windows-794','source-794','load-794','history-794','replay-proof','recovery-794'] and not name.startswith(('replay-','profile-')):continue
+        if name not in ['native-regions','JS-execution','windows-794','source-794','load-794','history-794','replay-proof','recovery-794'] and not name.startswith(('replay-','profile-')):continue
         try:
             z=zipfile.ZipFile(io.BytesIO(api('actions/artifacts/'+str(a['id'])+'/zip',True)))
             for file in z.namelist():
@@ -145,6 +150,9 @@ for run in runs:
                         if l.startswith('RESOURCES '):
                             _,r,x=l.split(' ',2)
                             soak.append([n,info['level'],int(r)]+[json.loads(x).get(k) for k in ['rssMiB','anonymousMiB','pssMiB','privateMiB','heapMiB','nodes','listeners']])
+                    if info['level']=='weekly':
+                        for sample in raw:
+                            weekly_load.append([n,sample['pages'],*stats(sample['send']),*stats(sample['fill'])])
                     seeds=[l.split()[1] for l in logs if re.search(r'^PASS \d+ \d+ operations 12 independent simulated submissions$',l)]
                     rounds=[l for l in logs if re.search(r'^PASS round \d+ events \d+ elapsedMs \d+$',l)]
                     if info['level']!='load':
@@ -169,14 +177,20 @@ for run in runs:
                             winrows.append([n,leaf,r['cycle'],r['phase'],r['n'],len(r['rows']),*r['sum'],r['commit'],r['avail']])
                         elif r['kind']=='timing':
                             phases=[[p[0],p[2] if p[0]=='verifyDraft' else '',round(p[3]-r['start'],2)] for p in r['phases']]
-                            timings.append([n,leaf,r['count'],r['i']+1,r['route'],r['click'],round(r['send'],2),json.dumps(phases)])
-                elif leaf in ['regions.csv','numstat.tsv','candidate-tree.txt','status.tsv','candidate.patch','commits.txt','changes.txt','tree.tsv','regression.tsv','history.json','history50.json','runner.txt'] or re.fullmatch(r'[0-9a-f]{40}\.tsv|[1-3]\.txt',leaf):
+                            reads=[p for p in r['phases'] if p[0]=='read']
+                            timings.append([n,leaf,r['count'],r['i']+1,r['route'],r['click'],round(r['send'],2),json.dumps(phases),
+                                r['round'],r['scroll'],len(reads),round(sum(p[1] for p in reads),2),round(sum(p[3]-p[2] for p in reads),2),
+                                round(max((p[3]-p[2] for p in reads),default=0),2),
+                                sum(1 for p in r['events'] if p[0]=='long' and p[3]<r['stop'] and p[3]+p[1]>r['start'])])
+                elif leaf in ['native-version.txt','windows-js.csv','native-regions.csv','regions.csv','numstat.tsv','candidate-tree.txt','status.tsv','candidate.patch','commits.txt','changes.txt','tree.tsv','regression.tsv','history.json','history50.json','runner.txt'] or re.fullmatch(r'[0-9a-f]{40}\.tsv|[1-3]\.txt',leaf):
                     (out/(str(n)+'-'+leaf)).write_bytes(z.read(file))
         except Exception as ex:
             errors.append([n,name,type(ex).__name__])
             print('::warning::Incomplete evidence',n,name,type(ex).__name__,ex.__traceback__.tb_lineno)
 
 ids=['运行','轮次','次序','角色','页数']
+keys=['样本数','均值','中位','P95','P99','最大','超300','比例300','超500','比例500','超1000','比例1000']
+table('weekly-load.csv',['运行','页数']+[a+k for a in ['提交','输入'] for k in keys],weekly_load)
 table('tests.csv',['运行','类别','计数'],testcounts)
 table('pairs.csv',ids+metrics,pairrows)
 table('latency.csv',ids+['动作','样本数','均值','中位','P95','P99','最大','超300','比例300','超500','比例500','超1000','比例1000'],latency)
@@ -185,7 +199,7 @@ table('runs.csv',['运行','提交','工作流','结果','链接'],results)
 table('artifacts.csv',['运行','名称','到期','已过期','链接'],links)
 table('steps.csv',['运行','任务','结果','步骤号','步骤','步骤结果','链接'],tasks)
 table('recovery.csv',['运行','分组','循环','阶段','页数','进程','RSS','匿名','PSS','私有','可用','驱动RSS'],lifecycle)
-table('slow.csv',['运行','分组','页数','页号','路由号','点击','毫秒','阶段与相对时间'],sorted(timings,key=lambda r:-r[6]))
+table('slow.csv',['运行','分组','页数','页号','路由号','点击','毫秒','阶段与相对时间','顺序','启用滚动','读次数','同步读稿毫秒合计','读稿往返毫秒合计','最长单次往返','与提交重合的本页长任务数'],sorted(timings,key=lambda r:-r[6]))
 table('soak.csv',['运行','分组','轮','RSS','匿名','PSS','私有','堆','节点','监听'],soak)
 table('seeds.csv',['运行','类型','种子数','轮数','结束记录','负载档数','完整'],history)
 table('exceptions.csv',['运行','项目','状态'],errors)
@@ -255,6 +269,26 @@ notes.extend(['','长测完整性见 seeds.csv、soak.csv 和 soak 图。每次�
 
 basefiles=next(out.glob('*-tree.tsv'))
 walked={
+'frontend/core/translation-cache.js':'按条数和字符成本限制，替换时先移除，不缓存超限结果',
+'frontend/core/translation-scheduler.js':'前台预留、版本更替、通知全部等待者、缓存与取消边界',
+'src/Modules/SharedReplies.cs':'资料库合并、磁盘写入后更新缓存、管道并发及版本冲突',
+'src/Modules/SecureFile.cs':'兼容旧资料、格式拒绝和资源释放',
+'src/Modules/DurableFile.cs':'写穿、替换、上一版保护、调用取消与失败回退；Interrupted',
+'tests/securefile/Program.cs':'旧版数据、损坏、取消写入和上版保留；增加失败覆盖',
+'tests/securefile/SecureFileTest.csproj':'链接宿主真实写盘代码，Windows 程序集',
+'tests/signal-panel-store/StabilityTests.cs':'账号目录隔离，破损和嵌套数据，队列取消、超时、并行写入和退出',
+'tests/launch/StorageSnapshots.cs':'客户快照、共享库、撤销失效、迁移冲突和失败恢复',
+'tests/signal-prepared-storage.mjs':'兼容通道容量、迁移拒绝、内外目录隔离和清理',
+'installer/Prepare-SignalBridge.ps1':'翻译核心输入、打包补丁、字库验证、离线测试及兼容回退',
+
+'src/Core/Core.R2_Inject.cs':'连接、身份、模型读稿、CDP 注入边界、队列及限长编码；PatchBuffers 和发送保护',
+'tests/launch/FinalHardening.cs':'文件写入、宿主回退、桥接资源上限与异常；LaunchSmoke',
+'tests/launch/LaunchSmoke.csproj':'实际编译的宿主源文件、资源嵌入、测试入口',
+'tests/e2e/sites-send-safety.cjs':'1–149 夹具，150–503 模型与表情，504–949 表单与地址，950–1410 安全框，1411–1902 启动锁、附件和原生发送；实跑日志另表',
+'tests/key-recovery/KeyRecovery.csproj':'Windows 合成环境依赖宿主项目',
+'tests/key-recovery/Program.cs':'损坏数据拒写、写入恢复、通道与目标归属、重复编号保护、回环代理租约',
+'tests/signal-panel-store/PanelStoreTest.csproj':'交叉读取与桥接依赖；后台任务条件编译',
+'tests/win/panel-records.mjs':'隔离目录验证迁移、损坏与删除边界，七种情形统一在末尾断言',
 'frontend/patch/inject/bt-runtime.js.in':'请求取走前撤回，连接恢复、回执与兼容扩展隔离',
 'frontend/inject/signal-desktop-guard.js':'观察器生命周期与退出、Quill、媒体和选择器受控路径',
 'frontend/adapters/messenger.js':'Lexical 受信写入，主区域、E2EE 及线程路径',
@@ -306,8 +340,11 @@ walked={
 'tests/performance-budget.cjs':'退化正反例',
 'tests/stability-registry.cjs':'P0 定位与执行证据差异'}
 partial={'frontend/patch/contentscript/wbx-translate.js.in':'1-62,1007-1145,1203-1260,2771-2881,3551-3579',
-'src/Core/Core.R2_Inject.cs':'1-96,385-511,884-954','tests/e2e/safe-composer.cjs':'1-84,526-839','tests/stability.cjs':'207-309',
-'tests/e2e/sites-send-safety.cjs':'1-139'}
+'tests/e2e/safe-composer.cjs':'1-84,526-839','tests/stability.cjs':'207-309',
+'tests/launch/Program.cs':'1-209,819-857,1572-1739,2085-2111',
+'src/Modules/PatchStore.cs':'354-429','src/Core/Core.D2_Crm.cs':'171-239',
+'tests/signal-import.ps1':'1-19','tests/signal-panel-store/BridgeDiffTests.cs':'1-91,436-489',
+'src/Core/Core.R_Theme.cs':'215-303','tests/unread-card/Program.cs':'200-228','tests/launch/BrowserProfiles.cs':'274-317','tests/e2e/signal-translation.mjs':'486-621'}
 ledger=[]
 for line in basefiles.read_text().splitlines()[1:]:
     sha,size,lines,f,_=line.split('\t')
@@ -331,6 +368,9 @@ def candidates(p):
             if source.as_posix() in workflow and source.as_posix()!=p and Path(p).stem in source.read_text():links.append(source.as_posix())
     return ' '.join(sorted(set(links)))
 defects=[
+['794-D1','P0','Windows 本地存储','已有内容不同的主文件和备份，主文件只读或允许读但拒绝删除，保存新版本','报错后主文件不变，独立旧备份却被覆盖，只读属性还妨碍重试。预期两份均不动','替换被拒绝时不进入先复制备份的回退，仅在不支持替换时兼容。以独立备份丢失按 P0 处理，未证明现场有资料损失','52539182104 / 52539444370','52ea40c2','tests/securefile/Interrupted.cs'],
+['794-M5','P2','宿主','分段接收后编码 1 MiB 和 2 MiB 加 27 字节响应','末次读取到释放间重复分配 1048600 和 2097208 字节','只编码流的有效范围，保留大小限制和转移缓冲区清理。同一窗口分配均为 0，整次请求仍需接收数据和输出字符串','52537300427 / 52537861516','56e8b446','tests/launch/PatchBuffers.cs'],
+['794-H1','P2','历史回归','复查 R04、R06','原定位各能命中多处','定位到各自唯一断言并要求恰好命中一次','52537300427','56e8b446','tests/stability-registry.cjs'],
 ['794-M1','P1','网页安全框','关闭会话后没有下一个编辑器','旧工具栏仍有尺寸观察，期望释放','清除断开节点和预览作用域','52454405485','8216c052','tests/e2e/composer-lifetime.cjs'],
 ['794-M2','P1','输入法','选字完成并卸载编辑器','选字期限后仍有强引用，期望可回收','WeakSet 保留选字窗口和对象身份','52454405485','8216c052','tests/send-gate.cjs'],
 ['794-M3','P1','网页和 Signal 注入桥','宿主没有取走写入或翻译请求，等到超时或取消再重连','旧队列可取走 32 次过期写入和 16 次取消请求，期望全为 0','按编号撤销未领取项，清除定时器与取消监听。已取走的任务无法追回','52455814453','e20d8f25','tests/e2e/runtime-queue.cjs + tests/stability.cjs'],
@@ -378,14 +418,127 @@ notes.extend(['## 复核范围与风险','',
 '4. 794-M3。对未被宿主取走的操作，超时或取消后随即从队列撤回。断线合成试验中两种注入包各 32 份过期写入及 16 个已取消请求均由可重放变为零。没有向真实服务写入，已经由宿主取走的工作不能保证撤销。','',
 '5. 794-M4。Signal 桌面观察器注册集合保留已卸载工具栏。单独回收诊断由 40 个降到 0 个，仍在使用的目标可观察，停止后不再回调。弱引用不可用时保留原来的退出清理。','',
 '6. 794-G4。按每档逐页复算长任务、节点、堆和监听等计数。计时及堆诊断结束后，再核验所有页面、上下文和 CDP 页面目标确实退出。这不保证浏览器进程立即交还全部缓存。','',
+'7. 794-M5。宿主接收分段响应后，编码前不再复制完整内容。Windows 独立测量在 1,048,576 与 2,097,179 字节两档均消除了一份完整分配。只统计同步末读到释放之间的分配，未包含编码后的字符串与扩容。零长度首调用两版均 1,328 字节，七字节用例由 32 降为 0。','',
 '缺陷与证据汇总在 issues.csv。首轮独立负载 52455563228 的发送 P95 从 256.8 到 317.9 毫秒，长任务中位从 11.5 到 25.5，超出原始门槛。首轮工作台在多行确认处两次超时，单独复测和后续两版整套均通过，不能据此抹去前两次失败。早期另有输入均值解析错误、诊断任务缺少构建依赖及单测沿用旧定位文本的问题，均保留原失败运行。','',
 '### 历史慢样本与限制','',
+'先前候选 a8406e3 的独立诊断 52458015410 中，Badoo 第 35 页点击为 604.9 毫秒，两次检查在第 31.59 和 212.72 毫秒被模拟宿主接收，读回分别在 161.39 和 319.9 毫秒。写入核验在 386.04 毫秒，发送核验在 592.8 毫秒，读回在 601.19 毫秒。与历史样本平台、时序不同。单独的 DeepL 重试等待不在本次最终点击路径上。','',
 '历史运行 52445905979 的源码与正式版 Git 差异为空。635.3 毫秒发生于第 13 页 Messenger 合成 Lexical 编辑器，按步长 3 和偏移 21 还原为第 48 次提交，入口是点击。原始样本无该次分段，无法确认是排队、编辑器、回收还是调度。30 页和 50 页模拟只涉及十二条站点路由，不等于所有站点。驱动长测每轮分别回读两次完整记录，不能将其额外耗时计为产品开销。',
 '',
 '现场卡死后用户手动重启，无现场数据证明因果。真实服务送达、真实窗口环境、Windows 多开回收、客户资料断电故障与全部兼容回退仍需核查。所有采样均来自云端合成页面。诊断的空载及回收数据单独使用。不得将检查成功推断为系统内存已降低或零误发。',
 '',
-'### 下版说明建议','',
+'### 下版说明建议','','资料保护　文件被占用或设为只读时，保存失败会保留之前的备份，解除限制后可以重新保存。','',
 '多窗口聊天　关闭会话后及时释放旧输入框占用的资源，减少输入提示的重复刷新。','',
 '断线恢复　重新连接后不再重复处理尚未取走的过期保存或已取消的翻译。','',
 '### 运行记录','','| 运行 | 结果 | 提交 |','|---|---|---|',md([[f'[{n}]({u})',status,sha] for n,sha,_,status,u in results])])
+def supplement():
+    # Preserve exact-line and enclosing-range evidence separately. A hit on
+    # an exception-only line is not required for an assertion to have passed.
+    exact={}
+    around={}
+    for f in out.glob('*-native-regions.csv'):
+        for key,lev,path,anchor,entry,point,hits in list(csv.reader(f.open(encoding='utf-8-sig')))[1:]:
+            if int(hits):
+                dest=exact if point==anchor else around
+                dest.setdefault(key,set()).add(entry+'@'+point)
+    for f in out.glob('*-windows-js.csv'):
+        for key,entry,hits in list(csv.reader(f.open(encoding='utf-8-sig')))[1:]:
+            if int(hits)>0:regions.setdefault(key,[]).append(entry)
+    links={}
+    for line in tasks:
+        if line[0] in dispatch_runs:links[(line[1],line[4])]=line[5]
+    def buildstep(path):
+        if path.startswith('tests/securefile/'):return 'Test local data encryption'
+        if path.startswith('tests/key-recovery/'):return 'Test unreadable key storage and recovery'
+        if path.startswith('tests/launch/'):
+            return 'Test foreground handoff and menu dismissal' if path.endswith('GoogleMini.cs') else 'Test interrupted backups and native homepage startup'
+        if path.endswith(('/BridgeDiffTests.cs','/panel-records.mjs','/signal-translation.mjs')):return 'Stage files'
+        if path.startswith('tests/signal-panel-store/'):return 'Test C# Signal panel store'
+        if path.startswith('tests/unread-card/'):return 'Test unread notifications and countdown'
+        return ''
+    final=[]
+    for row in mapping:
+        key,lev,_,file=row[:4]
+        step=buildstep(file)
+        row[7]=' '.join(sorted(set(regions.get(key,[]))))
+        final.append(row+[step,links.get(('build',step),'') if step else '',
+            ' '.join(sorted(exact.get(key,[]))),' '.join(sorted(around.get(key,[])))])
+    titles=['编号','等级','核对项','文件','定位行','出现次数','直接或间接入口线索','独立 V8 区间命中入口','候选运行日志','Windows 入口线索','步骤结果','原生同一行命中','原生附近行命中（±3）']
+    table('historical.csv',titles,final)
+    table('p0.csv',titles,[r for r in final if r[1]=='P0'])
+    table('since779.csv',titles,[r for r in final if r[0].startswith('779-')])
+    table('locator-review.csv',titles,[r for r in final if r[5]!=1 or not any([r[7],r[11]])])
+    # Do not infer results for one route from a substring in a different route.
+    lines=set()
+    for raw in observed:
+        if 'PASS ' in raw:lines.add('PASS '+raw.split('PASS ',1)[1].strip())
+    file=Path('tests/e2e/sites-send-safety.cjs').read_text()
+    routes=re.findall("'([^']+)'",file.partition('const chatRoutes=[')[2].partition('];')[0])
+    assert len(routes)==12
+    markers=['Chinese send guard','standalone lock, search and button-only popup',
+        'safe input, IME, replacement, manual edits, emoji, click and Enter',
+        'image only, stale caption and retained main draft','media and edit isolation, changed image emoji',
+        'inline photo button, blocked stale body and restored composer','nested composer with a sibling reply',
+        'native recipient change, missing ID and display-only navigation','URL-only draft isolation',
+        'Enter-only Japanese, Cantonese and Chinese without replay']
+    routeset=['web.whatsapp.com/',*routes,'www.facebook.com/','www.instagram.com/','instagram.com/',
+        'web.snapchat.com/?enter','www.snapchat.com/web?enter','web.telegram.org/a/','web.telegram.org/k/']
+    table('routes.csv',['合成路由','多页序号（从零开始）','中文保护','启动锁、搜索和无输入确认','安全框、IME、表情和确认','单图、残稿','编辑、媒体隔离','行内图片','引用','收件人切换','地址草稿','回车语言与重放'],
+        [[site,routes.index(site) if site in routes else '']+['通过' if 'PASS '+name+' '+site in lines else '本入口无逐条记录' for name in markers] for site in routeset])
+    checks=[
+        ('WhatsApp','Lexical',sum(x.startswith('PASS WhatsApp Lexical ') for x in lines)),
+        ('WhatsApp','附件菜单',int('PASS WhatsApp scoped attachment menu, stale chat and file handoff' in lines)),
+        ('POF','后台刷新及停放草稿',int('PASS POF background refresh with current, parked, native and empty drafts' in lines)),
+        ('Signal 网页桥','一次查看及失败后恢复',int('PASS Signal failed draft and next text, quote or attachment isolated, view-once retained' in lines)),
+        ('Signal 网页桥','转发、配文及文件',int('PASS Signal Web normal send and forward preserve files and protect captions' in lines)),
+        ('宿主','分段读取及缓冲区',int('PASS response buffer ownership and exact byte range' in lines))]
+    table('entry-evidence.csv',['入口','项目','完整成功标志匹配数，0 表示无记录'],checks)
+    scopes=[]
+    for row in ledger:
+        _,f,oid,b,size,cat,status,spans,remark=row
+        if not str(size).isdigit():continue
+        count=int(size)
+        missing=[]
+        start=1
+        for part in spans.split(',') if spans else []:
+            a,c=[int(x) for x in part.split('-')]
+            if start<a:missing.append([start,a-1])
+            start=max(start,c+1)
+        if start<=count:missing.append([start,count])
+        for start,end in missing:scopes.append([f,oid,start,end,end-start+1,cat])
+    table('unread.csv',['路径','对象','起始行','结束行','长度','类型'],scopes)
+    for n in sorted(set(r[0] for r in detail)):
+        notes.extend(['### 本次对照 '+str(n),'','四轮合并描述单条延迟，不能替代逐轮门禁。','',
+            '| 页数 | 组别 | 动作 | 数量 | 均值 | 中位数 | P95 | P99 | 最大值 | 超 300 | 超 500 | 超 1000 |',
+            '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|'])
+        for count in [30,50]:
+            for role in ['A','B']:
+                for k,index in [('提交',9),('输入',11)]:
+                    vals=[r[index] for r in detail if r[0]==n and r[4]==count and r[3]==role]
+                    if not vals:continue
+                    s=stats(vals)
+                    notes.append(md([[count,role,k,*map(fmt,s[:6]),*(str(s[j])+'（'+fmt(100*s[j+1])+'%）' for j in [6,8,10])]]))
+        notes.append('')
+    notes.extend(['### 分段诊断','',
+        '计时从最后一次受信点击或按键到合成终端记录提交。输入计时包含自动化点击、选择、写入和读回。下表只用于分析原因，独立于正式门禁。同一轮诊断中，50 页按滚动、静止、静止、滚动的顺序，分别创建新浏览器。模拟宿主的读稿往返包含等待、传输和同步执行，不能把差额都归给产品。滚动脚本最多运行 900 帧。','',
+        '| 组别 | 页数 | 轮 | 滚动 | P50 | P95 | 最慢 | 路由号 | 页号 | 该条同步读稿合计 | 该条读稿往返合计 |',
+        '|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|'])
+    for leaf,count,roundno in sorted(set((r[1],r[2],r[8]) for r in timings)):
+        group=[r for r in timings if (r[1],r[2],r[8])==(leaf,count,roundno)]
+        maximum=max(group,key=lambda x:x[6])
+        vals=[r[6] for r in group]
+        notes.append(md([[leaf,count,roundno,'是' if maximum[9] else '否',fmt(median(vals)),fmt(pick(vals,.95)),maximum[6],maximum[4],maximum[3],maximum[11],maximum[12]]]))
+    notes.extend(['','### 证据范围','',
+        '登记表的 779 系列见 since779.csv。P0 的独立 V8 区间、原生定位行和附近行分别列在 p0.csv。命中附近代码不能替代条件验证。缺失或不唯一的定位列入 locator-review.csv。兼容桥部分用 VM 运行实际构建片段，未覆盖真实服务。routes.csv 只在对应路由完整输出成功标志时标为通过。','',
+        f'基准文件 {len(ledger)} 项，完整读过 {sum(r[6]=="已读" for r in ledger)} 项，部分 {sum(r[6]=="部分" for r in ledger)} 项。未读文本区间见 unread.csv，二进制文件仍列在 coverage.csv。自动分析、逐条命中或文件哈希均不计入已读数。','',
+        '未覆盖的风险点包括全部自维护代码逐段审查、逐个历史断言和补丁的人工复读、真实账号与网络、完整 Windows 宿主多开、用户现场卡死、所有无障碍和兼容回退场景。没有依据给出可合并结论。',''])
+    notes[4:4]=['','### 结论摘要','',
+        '本轮确认并处理一项 P0。主文件被占用或只读时保存失败，备份可能被覆盖。影响的是原有独立备份，主文件在这两种复现中未改变。不得把模拟结果外推为真实零误发、零误拦或零卡顿。四项生命周期或过期请求问题、一项响应复制、两项重复操作、四项门禁问题与一项历史定位修正见 issues.csv。首轮多行等待超时和独立负载退化仍保留。','',
+        '最慢提交要分开看历史样本、正式配对和附加诊断。前两者没有同步读稿分段。结论以本次两台运行器各自 A/B 为准。详表及降幅在下方，不能从局部回收改善推算整机内存下降。','',
+        *[f'运行 {n}，{p} 页，{key} 的四组中位数为 {fmt(a)} → {fmt(b)}，变化 {fmt(b-a)}（{fmt(100*(b-a)/a)}%）。'
+          for n in sorted(set(r[0] for r in pairrows)) for p in (30,50) for key in ('sendP95Ms','fillP95Ms','privateMiB')
+          for v in [[[r[5+metrics.index(key)] for r in pairrows if r[0]==n and r[4]==p and r[3]==role] for role in ['A','B']]]
+          if all(len(t)==4 and all(isinstance(x,(int,float)) for x in t) for t in v)
+          for a,b in [tuple(map(median,v))] if a], '']
+supplement()
+
 save('审查报告.md','\n'.join(notes))
