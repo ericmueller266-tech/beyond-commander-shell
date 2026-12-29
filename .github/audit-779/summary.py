@@ -142,15 +142,37 @@ for j in jobs:
         steps.append('\t'.join([j['name'],j['conclusion'] or 'pending',j['html_url'],step['name'],step['conclusion'] or 'pending']))
 (out/'steps.tsv').write_text('\n'.join(steps)+'\n')
 print('::notice title=Build::',rid,current['status'],current['conclusion'])
+# Some assertions run in Chromium rather than Node, or belong to Windows-only suites.
+# Keep the subsequent success message separate from V8 coverage.
+receipts={
+    '749-C2':'PASS chat-local original, modified translation, undo, deletion and successful dispatch',
+    '761-S3':'PASS standalone lock, search and button-only popup web.whatsapp.com/',
+    '761-S7':'PASS Signal failed draft and next text, quote or attachment isolated, view-once retained',
+    '761-S8':'PASS Signal Web normal send and forward preserve files and protect captions',
+    '761-D05':'PASS environment ownership, nested duplicate keys, shared library shape and backup fallback',
+    '761-D06':'PASS legacy extension CRM migration merges follow-ups and rejects damaged sources',
+    '761-D12':'PASS Signal follow-up rejects damaged rows, duplicate IDs and bad baselines',
+    '761-B1':'PASS bridge diff: reject corrupted contact',
+    '761-B2':'PASS bridge diff: reject damaged note',
+    'R02':'PASS concurrent preferences invalidate pack import and undo without blocking customer edits',
+    'R09':'PASS Signal delayed file stays with its draft through editing and is sent once with its caption',
+    'R10':'PASS Signal delayed file stays with its draft through editing and is sent once with its caption',
+    '769-S1':'PASS account names and directories isolated on read, write and recovery',
+    '769-S2':'PASS nested profile survives account cleanup without retirement',
+    '769-D4':'PASS backup rotation rejects redirected backup roots',
+}
+marks=set()
 if current['status']=='completed':
     z=zipfile.ZipFile(io.BytesIO(api('runs/'+rid+'/logs')))
     files=set()
-    marks=set()
     for member in z.namelist():
         if not member.endswith('.txt'): continue
         for line in z.read(member).decode('utf-8','replace').splitlines():
             files.update(re.findall(r'\+ node (tests/[a-zA-Z0-9_./-]+\.cjs)',line))
-            for anchor in ('PASS isolated damaged CRM window baselines','PASS extension enumeration, disabled state',
+            for anchor in (*receipts.values(),'Panel sync intact=True retry=True',
+                           'Fixture diagnostic text protected=True','Fixture address change protected=True',
+                           'Fixture duplicate identifier protected=True','CRM review invalid bytes preview false imports 0',
+                           'PASS isolated damaged CRM window baselines','PASS extension enumeration, disabled state',
                            'PASS CRM stale decisions, draft protection and duplicate file fields',
                            'PASS ambiguous pack rejected before preview, clean re-selection allowed',
                            'PASS accepted paste times out','PASS native browser download','PASS live composer candidates',
@@ -209,13 +231,15 @@ with (out/'history-current.tsv').open() as f:
     rows=list(csv.reader(f,delimiter='\t'))
 with (out/'history-execution.tsv').open('w') as f:
     writer=csv.writer(f,delimiter='\t',lineterminator='\n')
-    writer.writerow([*rows[0],'V8测试区间与套件','提交定位','复审限制'])
+    writer.writerow([*rows[0],'V8测试区间与套件','提交定位','复审限制','同次构建日志中观察到的后续成功标记'])
     for row in rows[1:]:
         key=row[0]
         proof=' | '.join(f'{s} max={n} job={r}' for s,n,r in ranges.get(key,[])) or '缺少唯一执行区间'
         link=f"https://github.com/{repo}/blob/{head}/{row[5]}"
         if row[7]: link+='#L'+row[7].split(',')[0]
-        writer.writerow([*row,proof,link,'区间可含多条语句，未观察到不等于未执行，须结合断言核对'])
+        marker=receipts.get(key,'')
+        writer.writerow([*row,proof,link,'区间与后续标记不等于单行跟踪，须结合断言及步骤结果核对',marker if marker in marks else ''])
+    print('::notice title=History receipts::',*[key for key,marker in receipts.items() if marker in marks])
 for level in ['P0','all']:
     group=[row for row in rows[1:] if level=='all' or row[1]==level]
     observed=[row[0] for row in group if any(n>0 and r=='success' for _,n,r in ranges.get(row[0],()))]
