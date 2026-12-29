@@ -307,6 +307,42 @@ jobs:
           path: installer.txt
           retention-days: 14
           if-no-files-found: error
+  update-identity:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[identity-779]') || contains(github.event.head_commit.message, '[soak-779]'))
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Check both update watchers against a replacement account
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $passed = 0
+          foreach ($legacy in $false,$true) {
+            try {
+              ./tests/signal-update-watch.ps1 installer/SignalUpdateWatch.ps1 -Legacy:$legacy | ForEach-Object {
+                Write-Host "::notice title=Legacy ${legacy}::$_"
+                if ($_ -eq 'PASS signal update watch') { $passed++ }
+              }
+            } catch { Write-Host "::warning title=PS update::$($_.Exception.Message)" }
+          }
+          if ($passed -ne 2) { throw 'PS update watcher failed' }
+      - name: Check native update, manual stops and the next clean update
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $lines = dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-update-stops
+          $result = $LASTEXITCODE
+          $lines | ForEach-Object {
+            if ($_ -match 'update identity|error CS') { Write-Host "::notice title=Native update::$_" }
+            else { Write-Host $_ }
+          }
+          if ($result -or @($lines -match '^PASS update identity').Count -ne 8) { throw 'Native update watcher failed' }
   rollback:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[rollback-779]') || contains(github.event.head_commit.message, '[soak-779]'))
     runs-on: windows-latest
