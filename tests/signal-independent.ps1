@@ -54,6 +54,17 @@ function Expect-Failure($action,$reason) {
     try { & $action; throw 'unexpected success' }
     catch { if (!$_.Exception.Message.Contains($reason)) {throw} }
 }
+# Missing or invalid storage numbers must stop before choosing any client.
+& {
+    function Find-Signal { throw 'unexpected client lookup' }
+    foreach ($id in $null,0,-1,'broken',65536) {
+        $invalid = $a.PSObject.Copy()
+        $invalid.cdpPort = $id
+        Expect-Failure { Start-One $invalid } '账号资料编号无效'
+    }
+    Expect-Failure { Start-One $a } 'unexpected client lookup'
+    'PASS prepared bridge identity checked before client selection'
+}
 $null=Get-DesktopView
 $null=New-Account -DesktopOnly
 if ($script:desktopView) {throw 'New account still hidden by previously cached desktop view'}

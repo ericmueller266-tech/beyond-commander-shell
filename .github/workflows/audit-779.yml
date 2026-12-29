@@ -601,7 +601,8 @@ jobs:
           ./installer/Update-SignalTrayTiming.ps1 -PanelPath $panel
           node tools/prepare-signal-node.cjs payload/Signal-web
           if ($LASTEXITCODE) {throw 'prepare panel'}
-          ./tests/signal-independent.ps1 $panel
+          try { ./tests/signal-independent.ps1 $panel | ForEach-Object { Write-Host "::notice title=Bridge start::$_" } }
+          catch { Write-Host "::notice title=Bridge start::$($_.Exception.Message)"; throw }
           ./tests/signal-import.ps1 $panel 2>&1 | Tee-Object -FilePath prepared.txt
           Get-Content prepared.txt | Select-String -Pattern 'prepared panel|^FAIL |^ALL PASS|^PASS signal import' | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" }
           foreach ($check in 'PASS prepared panel excludes retained bridge data','PASS signal import') {
@@ -639,7 +640,7 @@ jobs:
         run: |
           dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-stability 2>&1 | Tee-Object -FilePath check.txt
           $code = $LASTEXITCODE
-          Get-Content check.txt | Select-String -Pattern 'Unsafe profile|PASS separate account|Recovered identity:|PASS recovered account|Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 5 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
+          Get-Content check.txt | Select-String -Pattern 'Bridge identity|Unsafe profile|PASS separate account|Recovered identity:|PASS recovered account|Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 7 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
           if ($code -ne 0) { exit $code }
           foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
             if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }

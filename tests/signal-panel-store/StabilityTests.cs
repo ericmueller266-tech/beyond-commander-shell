@@ -345,8 +345,34 @@ internal static class StabilityTests
         finally { root.Delete(true); }
     }
 
+    static void CheckBridgeIdentity()
+    {
+        var root = Directory.CreateTempSubdirectory("bridge-identity-");
+        try
+        {
+            var runner = new AccountRunner(new PanelStore(root.FullName, root.FullName),
+                new PanelPlaces { Here=root.FullName, Root=root.FullName, UseSystem=false, Env=_=>null });
+            int reached = 0;
+            runner.FindSignal = () => { reached++; return null; };
+            bool Refused(JsonNode id)
+            {
+                var row = new JsonObject { ["name"]="Account3", ["dataDir"]=root.FullName, ["webPort"]=7803, ["cdpPort"]=id };
+                try { runner.StartOne(row).GetAwaiter().GetResult(); }
+                catch (PanelStoreException ex) { return ex.PublicMessage == "账号资料编号无效，请核对后重试。"; }
+                throw new Exception("Unexpected account launch");
+            }
+            int rejected = new JsonNode[] { null, 0, -1, "broken", 65536 }.Count(Refused);
+            Console.WriteLine($"Bridge identity rejected={rejected} reached={reached}");
+            if (rejected != 5 || reached != 0) throw new Exception("Invalid profile reached client selection");
+            if (Refused(9222) || Refused("9223") || reached != 2) throw new Exception("Legacy account unavailable");
+            Console.WriteLine("PASS bridge identity checked before client selection, valid legacy ids preserved");
+        }
+        finally { root.Delete(true); }
+    }
+
     public static void Run()
     {
+        CheckBridgeIdentity();
         CheckRecoveredAccountData();
         CheckAmbiguousSnapshots();
         CheckNestedAccountDelete();
