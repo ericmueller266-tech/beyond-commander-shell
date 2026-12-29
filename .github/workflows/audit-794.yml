@@ -8,9 +8,9 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  historical:
+  gallery:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,146 +18,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check current locations and compare the three close actions
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Reproduce a full-size synthetic gallery over a live footer
         run: |
-          node --test tests/stability-registry.cjs
-          python - <<'PY'
-          import re,subprocess,os,csv
-          for n in [52541141409,52541404596,52541594884,52542130735]:
-              run=subprocess.run(['gh','run','view',str(n),'-R',os.environ['GITHUB_REPOSITORY'],'--log'],capture_output=True)
-              log=run.stdout.decode('utf8','replace')
-              hits=[re.sub(r'[^a-zA-Z,:./=0-9 ]','',row.split('::notice::')[-1])[:230] for row in log.splitlines() if '::notice::draft ' in row or '::notice::closed toolbox child counts=' in row]
-              print('::notice::check',n,run.returncode,hits[:5],re.findall(r'composer-lifetime.cjs:\d+',log)[-5:])
-          PY
-  native:
-    runs-on: windows-latest
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          path: payload
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/resources/app/patch/
-            !/resources/app/ui/
-            !/resources/app/send-guard/
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.408'
-      - name: Record native regression locations in a separate diagnostic run
-        shell: pwsh
-        run: |
-          $ErrorActionPreference='Stop'
-          dotnet build signer/Signer.csproj -c Release -o "$env:RUNNER_TEMP/signer" *> signer-build.txt
-          if($LASTEXITCODE){throw 'signer build'}
-          dotnet tool install --tool-path coverage-tools dotnet-coverage --version '17.14.*' *> tool.txt
-          if($LASTEXITCODE){throw 'diagnostic dependency unavailable'}
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if($LASTEXITCODE){throw 'build'}
-          $coverage = (Resolve-Path 'coverage-tools/dotnet-coverage.exe').Path
-          New-Item -ItemType Directory -Path measure | Out-Null
-          & $coverage --version | Set-Content measure/native-version.txt
-          function Measure-Regression([string]$label,[string]$command){
-            & $coverage collect -f cobertura -o "$label.xml" $command *> "$label.txt"
-            if($LASTEXITCODE -or !(Test-Path "$label.xml")){
-              Write-Host "::error::Failed coverage for $label"
-              throw 'coverage unavailable'
-            }
-            Write-Host "::notice::collected $label"
-          }
-          foreach($project in @('key-recovery/KeyRecovery','signal-panel-store/PanelStoreTest','launch/LaunchSmoke')){
-            $name=$project.Split('/')[1]
-            dotnet build "tests/$project.csproj" -c Release -o $name *> "$name-build.txt"
-            if($LASTEXITCODE){throw 'fixture build'}
-          }
-          New-Item -ItemType Directory -Force LaunchSmoke/resources/app | Out-Null
-          Copy-Item payload/resources/app/ui LaunchSmoke/resources/app/ui -Recurse
-          Measure-Regression 'recovery' './KeyRecovery/KeyRecovery.exe'
-          Measure-Regression 'files' './LaunchSmoke/LaunchSmoke.exe --files'
-          Measure-Regression 'send' './LaunchSmoke/LaunchSmoke.exe --send-guard'
-          Measure-Regression 'panel' './PanelStoreTest/PanelStoreTest.exe payload/Signal-web/SignalPanel.ps1'
-          dotnet build tests/securefile/SecureFileTest.csproj -c Release -o SecureFileTest *> secure-build.txt
-          if($LASTEXITCODE){throw 'fixture build'}
-          Measure-Regression 'backup' './SecureFileTest/SecureFileTest.exe'
-          $env:NODE_V8_COVERAGE = Join-Path $env:RUNNER_TEMP 'bridge-js'
-          Copy-Item installer/ShortcutAppearance.ps1 payload/Signal-web/ShortcutAppearance.ps1 -Force
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory payload/Signal-web *> prep.txt
-          if($LASTEXITCODE){throw 'signal preparation'}
-          node tests/win/panel-records.mjs payload/Signal-web/SignalPanel.ps1
-          if($LASTEXITCODE){throw 'account storage'}
-          npm install --prefix "$env:RUNNER_TEMP/panel-ui" --no-save --no-audit --no-fund playwright-core@1.49.1
-          if($LASTEXITCODE){throw 'browser client'}
-          $probe = Join-Path $env:RUNNER_TEMP 'bridge-probe'
-          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $probe -Force
-          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'panel-ui/node_modules'
-          $env:BEYOND_TEST_BROWSER = (Get-Command chrome.exe -ErrorAction SilentlyContinue).Source
-          if (!$env:BEYOND_TEST_BROWSER) { $env:BEYOND_TEST_BROWSER = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" }
-          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main') *> paneltest.txt
-          if($LASTEXITCODE){throw 'Signal attachment guards'}
-          Remove-Item Env:NODE_V8_COVERAGE
-          Measure-Regression 'bridge' './PanelStoreTest/PanelStoreTest.exe --bridge-diff payload/Signal-web/signalwebapp-main.zip payload/Signal-web/bundled/node/node.exe'
-      - name: Keep only source numbers and hit counts
-        if: always()
-        shell: bash
-        run: |
-          python - <<'PY'
-          import xml.etree.ElementTree as el,csv,collections,os
-          from pathlib import Path
-          data=collections.defaultdict(dict)
-          for name in ['recovery','files','send','panel','backup','bridge']:
-              if not Path(name+'.xml').exists():continue
-              for cls in el.parse(name+'.xml').iter('class'):
-                  key=cls.get('filename','').replace(chr(92),'/')
-                  for line in cls.findall('./lines/line'):
-                      pos=int(line.get('number'))
-                      data[key,pos][name]=max(data[key,pos].get(name,0),int(line.get('hits')))
-          result=[]
-          for key,level,title,filename,anchor in list(csv.reader(open('tests/fixtures/regressions.tsv',encoding='utf-8'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
-              if not filename.endswith('.cs') or anchor=='-' or not filename.startswith('tests/'):continue
-              source=Path(filename).read_text(encoding='utf-8')
-              if source.count(anchor)!=1:continue
-              position=source[:source.index(anchor)].count('\n')+1
-              for (file,line),tests in data.items():
-                  if not file.lower().endswith(filename.lower()) or abs(line-position)>3:continue
-                  for group,total in tests.items():result.append([key,level,filename,position,group,line,total])
-          Path('measure').mkdir(exist_ok=True)
-          with open('measure/native-regions.csv','w',encoding='utf-8-sig',newline='') as f:
-              w=csv.writer(f)
-              w.writerow(['编号','等级','测试文件','定位行','入口','序列点','执行次数'])
-              w.writerows(result)
-          print('::notice::native',len(data),len(result),sorted(set(r[0] for r in result if r[1]=='P0' and r[-1]>0)),sorted(set(r[0] for r in result if r[1]=='P0' and r[-1]>0 and r[3]==r[5])))
-          assert len(result)>0
-          import json
-          rows=[]
-          for f in (Path(os.environ['RUNNER_TEMP'])/'bridge-js').glob('coverage-*.json'):
-              for script in json.loads(f.read_bytes())['result']:
-                  for key,level,_,rel,anchor in list(csv.reader(open('tests/fixtures/regressions.tsv',encoding='utf-8'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
-                      if level!='P0' or not (rel.endswith('.mjs') or rel.endswith('signal-translation-panels.cjs')) or not script['url'].endswith('/'+rel):continue
-                      # V8 reports UTF-16 offsets in the original file, including CRLF.
-                      src=Path(rel).read_bytes().decode('utf-8')
-                      index=len(src[:src.index(anchor)].encode('utf-16-le'))//2
-                      matched=[(r['endOffset']-r['startOffset'],r['count']) for fn in script['functions'] for r in fn['ranges'] if r['startOffset']<=index<r['endOffset']]
-                      if matched:rows.append([key,rel,min(matched)[1]])
-          with open('measure/windows-js.csv','w',encoding='utf-8-sig',newline='') as f:
-              w=csv.writer(f)
-              w.writerow(['编号','文件','V8 区间命中次数'])
-              w.writerows(rows)
-          print('::notice::bridge',rows)
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-regions
-          path: measure
-          retention-days: 30
+          set -o pipefail
+          if ! node tests/e2e/media-viewer.cjs payload/resources/app/patch/inject 2>&1 | tee "$RUNNER_TEMP/controls"; then
+            grep -Eo '(media-viewer.cjs:[0-9]+|AssertionError|TimeoutError)' "$RUNNER_TEMP/controls" | head -6 | sed 's/^/::notice::failure /'
+            exit 1
+          fi
