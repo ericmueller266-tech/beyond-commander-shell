@@ -46,7 +46,7 @@ jobs:
           const {chromium}=require('playwright');
           const code=fs.readFileSync('src/Core/Core.R_Theme.cs','utf8').split('const string QuietDownloadBubble = """')[1].split('"""')[0];
           const openWindows=()=>Number(cp.execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
-            "Add-Type -AssemblyName UIAutomationClient; $a=[Windows.Automation.AutomationElement]; $d=$a::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition); @($d|Where-Object {$_.Current.ClassName -eq 'Chrome_WidgetWin_1' -and !$_.Current.IsOffscreen}).Count"
+            "Add-Type -AssemblyName UIAutomationClient; $a=[Windows.Automation.AutomationElement]; $d=$a::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition); @($d|Where-Object {$_.Current.ClassName -like 'Chrome_WidgetWin*' -and !$_.Current.IsOffscreen}).Count"
           ],{encoding:'utf8'}).trim());
           (async()=>{
             for(const mode of ['control','managed','settings']){
@@ -54,7 +54,7 @@ jobs:
               fs.mkdirSync(path.join(root,'Default'));
               const settings=mode==='managed'?JSON.parse(fs.readFileSync('pref.temp','utf8')):{download_bubble:{partial_view_enabled:true}};
               fs.writeFileSync(path.join(root,'Default','Preferences'),JSON.stringify(settings));
-              const ctx=await chromium.launchPersistentContext(root,{headless:false,channel:'chrome',args:['--no-first-run','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+              const ctx=await chromium.launchPersistentContext(root,{headless:false,channel:'chrome',args:['--force-renderer-accessibility','--no-first-run','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
               try {
                 const page=ctx.pages()[0];
                 page.setDefaultTimeout(10000);
@@ -81,7 +81,10 @@ jobs:
                 assert(name);
                 fs.renameSync(path.join(folder,name),path.join(folder,'file.txt'));
                 assert.equal(fs.readFileSync(path.join(folder,'file.txt'),'utf8'),'fixture');
-                const after=openWindows();
+                await page.waitForTimeout(350);
+      const stats=(await cdp.send('Browser.getHistograms',{query:'Download.Bubble'})).histograms.filter(h=>/^[.a-z0-9_]+$/i.test(h.name)).map(h=>[h.name,h.count,h.sum]);
+      console.log('::notice::download histogram '+mode+' '+JSON.stringify(stats).slice(0,900));
+      const after=openWindows();
                 await page.click('button');
                 assert.equal(await page.locator('button').isDisabled(),true);
                 console.log('::notice::download mode='+mode+' before='+n+' after='+after+' content=true responsive=true');
@@ -91,30 +94,31 @@ jobs:
           })().catch(err=>{console.error('::notice::download failure '+err.name+' '+(err.stack.match(/download-ui\.cjs:\d+/g)||[]).join(','));process.exit(1)});
           '@ | Set-Content download-ui.cjs
           node download-ui.cjs
-  download:
+  multiline:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Identify the owners of temporary downloads and download flyouts
-        run: |
-          python - <<'PY'
-          import subprocess, re,pathlib
-          files=subprocess.check_output(['git','ls-files','-z','src','frontend','tests','installer','tools']).decode().split('\0')
-          pat=re.compile('onTranslate|resizeField|layout\(|place\(|scheduleLayout|requestAnimationFrame|setDraft|setValue|resize\(|setText|showTranslation|verifyDraft|notifyInput|ariaBusy',re.I)
-          groups={}
-          for s in files:
-              if not s or not s.endswith(('.cs','.js','.in','.cjs','.ps1','.json','.mjs','.html')):continue
-              for i,l in enumerate(pathlib.Path(s).read_text(encoding='utf-8-sig').splitlines(),1):
-                  if m:=pat.search(l):
-                      groups.setdefault(s,[]).append(str(i)+' '+m[0])
-          for k,rows in groups.items():
-              if 'safe-composer' in k or 'safe-editors' in k:print('::notice::file',k,rows[:55])
-          print('::notice::routes',[s for s in groups if 'composer' in s])
-          PY
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/stability-registry.cjs
+      - name: Locate missing send in packed multi-line handling
+        run: |
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('tests/e2e/safe-composer.cjs')
+          s=f.read_text()
+          t=s[s.index('    // A pointer held'):s.index("    await load();await page.evaluate(()=>useParagraphs());",s.index('    // A pointer held'))]
+          f.write_text(s[:s.index('    await load();')]+t+"\n    console.log('::notice::confirmed');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});")
+          PY
+          rc=0
+          node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject > temp.txt 2>&1 || rc=$?
+          grep -E '^::notice::' temp.txt || true
+          grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError|SyntaxError|TypeError|pressing Translate must not confirm a later translation|PASS releasing Translate)' temp.txt | head -6 | sed 's/^/::notice::/' || true
+          exit $rc
