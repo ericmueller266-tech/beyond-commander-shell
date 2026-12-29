@@ -26,6 +26,8 @@ for line in (audit/'SHA256SUMS').read_text().splitlines():
 for file in ('installer.txt', 'crm.txt', 'startup.txt', 'clock-results.txt', 'window.txt', 'import.txt', 'google.txt'):
     src, = Path('inputs').glob('*/'+file)
     (out/file).write_bytes(src.read_bytes())
+for name in ('scan.log','burst.log'):
+    (out/name).write_bytes((Path('inputs/history-collection')/name).read_bytes())
 assert (out/'crm.txt').read_text().splitlines()==['baseline kept=0 exit=79','candidate kept=1 exit=0']
 assert (out/'import.txt').read_text().splitlines()==[
     f'import {version} {kind} {kept},incoming' for version,kept in [('779','first'),('candidate','concurrent')]
@@ -179,6 +181,9 @@ if current['status']=='completed':
                            'PASS composer font fallback timeout','startup retry extension submitted once',
                             'PASS prepared voice receipts','startup retry host submitted once',
                            'PASS shared transcript uses only the recording page for automatic translation',
+                           'PASS home reduced motion and restored normal effects',
+                           'Splash visibility dark 2 [ true, true, true ]',
+                           'Splash visibility light 2 [ true, true, true ]',
                            'PASS Google mini independent taskbar window','PASS Google mini WebView2 isolation',
                            'PASS workspace replies across reload','PASS Telegram Web k','PASS Telegram Web a',
                            'PASS ambiguous contact and note snapshots','PASS recovered account list',

@@ -1,4 +1,5 @@
 """Keep historical data, vendor code and binary assets separate from manual source review."""
+import base64
 import csv
 import hashlib
 import io
@@ -9,6 +10,7 @@ import re
 import subprocess
 import sys
 import traceback
+from xml.etree import ElementTree
 
 def report(error, value, tb):
     print('::error::resource', globals().get('name'), error.__name__, 'line', traceback.extract_tb(tb)[-1].lineno)
@@ -122,3 +124,25 @@ print('::notice title=Notes::'+'%0A'.join(p for p,k,*_ in items if k=='history' 
 entries = [f'{p} {note} refs={refs}' for p,k,_,_,_,_,note,refs in items if k in ('asset','vendor','generated')]
 for i in range(0,len(entries),10):
     print('::notice title=Asset::'+'%0A'.join(entries[i:i+10]))
+
+icons = re.findall(r'data:image/svg\+xml;base64,([A-Za-z0-9+/=]+)', sources['frontend/ui/brand-icons.js'])
+assert len(icons) == 20
+with (root/'brand-icons.tsv').open('w', encoding='utf8') as f:
+    print('图标序号','字节','SHA256',sep='\t',file=f)
+    for i, icon in enumerate(icons, 1):
+        body = base64.b64decode(icon, validate=True)
+        assert ElementTree.fromstring(body).tag == '{http://www.w3.org/2000/svg}svg'
+        print(i,len(body),hashlib.sha256(body).hexdigest(),sep='\t',file=f)
+
+# Each line outside manual coverage must have a separate resource record.
+resources = {entry[0] for entry in items}
+with (root/'remaining.tsv').open('w', encoding='utf8') as f:
+    print('树','路径','非手读区间','类型',sep='\t',file=f)
+    for label, tree in [('779',inventory),('candidate',candidate)]:
+        pending = [name for name,row in tree.items() if row[5]]
+        missing = sorted(set(pending)-resources)
+        for name in pending:
+            kind = next((k for path,k,*_ in items if path==name and k!='generated-base'),'未复核')
+            print(label,name,tree[name][5],kind,sep='\t',file=f)
+        print('::notice title=Coverage::',label,len(tree),len(pending),'other than manual, missing',missing)
+        assert not missing,missing
