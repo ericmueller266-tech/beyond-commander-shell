@@ -8,6 +8,31 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Check managed downloads on Windows
+        shell: pwsh
+        run: |
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) {throw 'inject build'}
+          Set-Content tests/launch/BufferEntry.cs 'namespace BeyondShell; internal class BufferEntry { [STAThread] static void Main() => Core.CheckDownloadBubble(); }'
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o verify -p:StartupObject=BeyondShell.BufferEntry *> build.txt
+          if ($LASTEXITCODE) {
+            Get-Content build.txt | Select-String -Pattern '([a-zA-Z.]+\.cs\([0-9,]+\): error [A-Z0-9]+)' | ForEach-Object { Write-Host "::notice::$($_.Matches[0].Groups[1].Value)" }
+            throw 'compiler'
+          }
+          & ./verify/LaunchSmoke.exe *> measured.txt
+          $result=$LASTEXITCODE
+          Get-Content measured.txt | Select-String 'PASS managed|Exception: (native download|managed|fresh|unchanged)|DownloadBubble.cs:line' | ForEach-Object {Write-Host "::notice::$($_.Line -replace '^.*DownloadBubble.cs:line','line')"}
+          if($result){throw 'download fixture'}
   download:
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -20,7 +45,7 @@ jobs:
           python - <<'PY'
           import subprocess, re,pathlib
           files=subprocess.check_output(['git','ls-files','-z','src','frontend','tests','installer','tools']).decode().split('\0')
-          pat=re.compile('setDownloadBehavior|download_bubble|download\.bubble|downloadBubble|partial_view|AllowAndName|allowAndName|DefaultDownloadDialog|DownloadStarting|IsDefaultDownload|CloseDefaultDownload|downloadWillBegin|downloadProgress|DownloadCompleted|setUiOptions|打开文件位置|打开文件夹|下载完成|下载列表',re.I)
+          pat=re.compile('writeChromeScheme|RouteDownloads|DownloadLocation|lastProfileDir|DownloadRows|FinishDownload|Check.*Download|setPref\(|ApplyNativeColorScheme|followTheme\(|CheckBrowserProfiles|config=new ',re.I)
           groups={}
           for s in files:
               if not s or not s.endswith(('.cs','.js','.in','.cjs','.ps1','.json','.mjs','.html')):continue
@@ -28,46 +53,85 @@ jobs:
                   if m:=pat.search(l):
                       groups.setdefault(s,[]).append(str(i)+' '+m[0])
           for k,rows in groups.items():
-              if k.startswith('src/'):print('::notice::file',k,rows[:16])
+              if k.startswith(('src/','tests/launch')):print('::notice::file',k,rows[:16])
           print('::notice::paths',sorted(groups))
           PY
-  reason:
+  multiline:
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 8
     steps:
-      - name: Classify failures using stack locations and counts only
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Locate missing send in packed multi-line handling
+        run: |
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('tests/e2e/safe-composer.cjs')
+          code=f.read_text()
+          start=code.index("    const lines=\"One, let's")
+          t=code[start:code.index("    await load();await page.evaluate(()=>useParagraphs());",start)]
+          t=t.replace("await page.evaluate(()=>useParagraphs());","""await page.evaluate(()=>useParagraphs());
+                await ui.watch();""").replace("await ui.click('send');","""let m={};await ui.click('send',false,m);""")
+          t=t.replace('await expectSent(rootText);',"""try { await expectSent(rootText); }
+                catch(e){
+                  const s=await ui.snapshot();
+                  console.log('::notice::failed',JSON.stringify({retry,i,m,ev:await ui.events(),busy:s.field.busy,focus:s.field.focused,empty:!s.field.value,translated:s.field.value===lines,visible:s.status.visible,canClick:s.send.clickable,native:(await native()).length,attempts,actual:(await sent()).length,x:s.send.x,y:s.send.y}));
+                  throw e;
+                }""")
+          f.write_text(code[:code.index('    await load();')]+"    for(let i=0;i<140;i++){\n"+t+"\n    }console.log('::notice::280 sends OK');}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});")
+          f=Path('tests/fixtures/safe-panel.cjs')
+          code=f.read_text().replace('if (marks) marks.ready = performance.now();','if(marks)Object.assign(marks,{x,y,b:state.field.busy});')
+          code=code.replace('async function click(key',"""async function watch(){
+                await session.send('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration:`function(){
+                  this.ev=[];for(let type of ['pointerdown','pointerup','click','keydown'])this.addEventListener(type,e=>{
+                    let target=e.target.closest('[data-safe]');const b=this.querySelector('[data-safe=send]').getBoundingClientRect();
+                    this.ev.push([type,target?.dataset.safe,e.clientX,e.clientY,b.x,b.y,this.querySelector('[data-safe=field]').ariaBusy]);},true);
+                }`});
+              }
+              async function events(){return (await session.send('Runtime.callFunctionOn',{objectId:object.objectId,returnByValue:true,functionDeclaration:'function(){return this.ev}'})).result.value;}
+              async function click(key""")
+          loc=code.rindex('return {')
+          print('::notice::panel',code[loc:loc+90].splitlines()[0])
+          f.write_text(code[:loc]+'return {watch,events,'+code[loc+8:])
+          PY
+          rc=0
+          node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject > temp.txt 2>&1 || rc=$?
+          grep -E '^::notice::' temp.txt || true
+          grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|ReferenceError|SyntaxError|TypeError)' temp.txt | head -4 | sed 's/^/::notice::/' || true
+          exit $rc
+  evalprior:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Attribute earlier stalls
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import os,subprocess,json,re,zipfile,io
+          import re,subprocess,os,csv,io,zipfile,json
           def take(path):
               return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/'+path])
-          import time
-          for run in [52545464839,52545476666,52540496719,52547197107]:
-              for attempt in range(28):
-                  status=json.loads(take(f'actions/runs/{run}'))['status']
-                  if status=='completed':break
-                  time.sleep(20)
-              if status!='completed':
-                  print('::warning::still running',run)
-                  continue
-              jobs=json.loads(take(f'actions/runs/{run}/jobs?per_page=50'))['jobs']
-              for j in jobs:
-                  if j['conclusion'] not in ['cancelled','failure']:continue
-                  code=j['id']
-                  data=subprocess.run(['gh','run','view',str(run),'-R',os.environ['GITHUB_REPOSITORY'],'--log'],capture_output=True)
-                  if data.returncode:
-                      print('::warning::logs pending',run,data.returncode)
-                      continue
-                  lines=data.stdout.decode('utf-8','replace').splitlines()
-                  logs='\n'.join(l for l in lines if l.startswith(j['name']+'\t'))
-                  if not logs:logs='\n'.join(lines)
-                  print('::notice::metrics',run,re.findall(r'(?:HTTP \d+|[35]0 \w+ [\d.]+ -> [\d.]+|[A-Za-z0-9_]+Error: [A-Za-z0-9_ ]{1,70})',logs)[-12:])
-                  print('::notice::fail',run,j['name'],re.findall(r'[a-z0-9-]+\.cjs:\d+|AssertionError|TypeError|ReferenceError|TimeoutError|not ok [0-9]+|Performance regression|(?:30|50) pages[: ,a-zA-Z0-9]+',logs)[-16:])
-                  print('::notice::task',run,j['name'],re.findall(r'(?:node |at )[^\s]*tests/([\w./-]+\.[cm]js)',logs)[-6:],re.findall(r'(?:# pass|# fail|# cancelled|# skipped) \d+',logs)[-6:])
-                  if j['name'].startswith('e2e'):
-                      hits=[re.sub(r'[^ A-Za-z0-9,-]','',l.partition('PASS ')[-1])[:95] for l in logs.splitlines() if 'PASS ' in l]
-                      print('::notice::last',hits[-4:])
-                      print('::notice::types',re.findall(r'(?:waiting for function|waiting for locator|expected|actual|waitForFunction|waitForSelector|Panel condition|exceeded|is not a function|timed out|deep-equal|not strictly equal|[A-Za-z.]+ is not defined|Timeout [0-9]+ms)',logs)[-12:])
+          for n in [52545476666,52545464839,52545483320]:
+              meta=json.loads(take(f'actions/runs/{n}/jobs'))['jobs']
+              for j in meta:
+                  if j['conclusion'] in ['cancelled','failure']:print('::notice::job',n,j['name'],[(s['number'],s['conclusion'],s['started_at'],s['completed_at']) for s in j['steps']])
+          log=subprocess.run(['gh','run','view','52545476666','-R',os.environ['GITHUB_REPOSITORY'],'--log'],capture_output=True).stdout.decode('utf8','replace')
+          print('::notice::failure',re.findall(r'AssertionError|TimeoutError|Performance regression|[a-z0-9-]+\.cjs:\d+|30 pages[: ,a-zA-Z0-9]+|50 pages[: ,a-zA-Z0-9]+|(?:30|50) \w+ [\d.]+ -> [\d.]+',log)[-32:])
+          for n in [52545464839,52545476666]:
+              for a in json.loads(take(f'actions/runs/{n}/artifacts'))['artifacts']:
+                  if not a['name'].startswith('replay-'):continue
+                  z=zipfile.ZipFile(io.BytesIO(take('actions/artifacts/'+str(a['id'])+'/zip')))
+                  for file in z.namelist():
+                      if file.endswith('pairs.json'):
+                          pairs=json.loads(z.read(file))['pairs']
+                          for index in [5,6]:
+                              print('::notice::pairs',n,index,[[(role,*[p[role][index].get(k) for k in ['sendP95Ms','fillP95Ms','rssMiB','longTasks','over500']],round(p[role+'Start']['load'][0],2)) for role in p['order']] for p in pairs])
           PY

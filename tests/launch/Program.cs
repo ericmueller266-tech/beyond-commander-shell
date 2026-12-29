@@ -1512,6 +1512,7 @@ internal static partial class Core
 
     static void CheckDownloadList(MainForm owner)
     {
+        CheckDownloadBubble();
         var dir=Directory.CreateTempSubdirectory("download-list-");
         var conn=new Cdp(_=>{}){downloadFolder=dir.FullName};
         var tab=new Tab {id=12,pipe=conn,type="chrome"};
@@ -1569,6 +1570,13 @@ internal static partial class Core
             menuWin=null;
             if(!CanShowDownloads(conn)||DownloadRows(conn).AsArray().Count!=2)
                 throw new Exception("missing files after unlock");
+            var selected=conn.recentDownloads[0];
+            if(selected.Id!=second || DownloadLocation(selected.Path).Arguments!="/select,\""+Path.Combine(dir.FullName,"fixture (1).txt")+"\""
+                || downloadMenu!=null || menuDone!=null || !W.IsWindowEnabled(owner.Handle))
+                throw new Exception("manual selection must use the final filename only");
+            File.Move(selected.Path,Path.Combine(dir.FullName,"moved.txt"));
+            try { DownloadLocation(selected.Path);throw new Exception("missing item opened an unrelated path"); }
+            catch(FileNotFoundException) {}
             string live=Begin();
             for(int i=0;i<32;i++)Progress(Begin(),"canceled");
             if(conn.recentDownloads.Count!=31||conn.downloads.Count!=1||conn.downloads[live].State!="inProgress")
