@@ -16,15 +16,17 @@ function edit(file, pairs) {
 const SPLIT = `
 // ---- 分卷导出
 export const SPLIT_MODES=[['','不分卷'],['day','按天分卷'],['week','按周分卷'],['month','按月分卷'],['chars:50000','每卷约 5 万字'],['chars:100000','每卷约 10 万字'],['chars:200000','每卷约 20 万字']];
-function dayKey(ts,timeZone){
- const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(ts)).map(x=>[x.type,x.value]));
- return p.year+'-'+p.month+'-'+p.day;
-}
 function weekKey(day){const d=new Date(day+'T00:00:00Z'),w=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-w);return d.toISOString().slice(0,10)+' 起的一周';}
 export function splitChat(messages,id,title,{complete=false,mode=''}={}){
  const rows=exportableMessages(messages,id),timeZone=chatZones.get(id)||Intl.DateTimeFormat().resolvedOptions().timeZone;
+ // 同一批导出共用会话时区，日期仍按各条消息的时间戳换算，以保留夏令时边界。
+ const dateFormat=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
+ function dayKey(ts){
+  const p=Object.fromEntries(dateFormat.formatToParts(new Date(ts)).map(x=>[x.type,x.value]));
+  return p.year+'-'+p.month+'-'+p.day;
+ }
  const parts=[];let cur=null;
- const keyOf=m=>{if(!m.timestamp)return '时间未知';const day=dayKey(m.timestamp,timeZone);return mode==='day'?day:mode==='week'?weekKey(day):day.slice(0,7);};
+ const keyOf=m=>{if(!m.timestamp)return '时间未知';const day=dayKey(m.timestamp);return mode==='day'?day:mode==='week'?weekKey(day):day.slice(0,7);};
  const limit=mode.startsWith('chars:')?Number(mode.slice(6)):0;
  for(const m of rows){
   const line=transcriptLine(m,title);
@@ -36,8 +38,9 @@ export function splitChat(messages,id,title,{complete=false,mode=''}={}){
  const safe=title.replace(/[\\\\/:*?"<>|\\x00-\\x1f]/g,'_').slice(0,60);
  const width=String(parts.length).length;
  return parts.map((p,i)=>{
-  const range=p.first?dayKey(p.first,timeZone)+(dayKey(p.last,timeZone)!==dayKey(p.first,timeZone)?' 至 '+dayKey(p.last,timeZone):''):'时间未知';
-  const label=limit?range:(mode==='week'?p.key:p.key);
+  const first=p.first?dayKey(p.first):'时间未知',last=p.last?dayKey(p.last):first;
+  const range=first===last?first:first+' 至 '+last;
+  const label=limit?range:p.key;
   return {name:'Signal-'+safe+'-'+String(i+1).padStart(width,'0')+'-'+label.replace(/[^0-9A-Za-z\\u4e00-\\u9fff-]+/g,'_')+'.txt',
    text:'Signal 聊天记录 · '+title+'\\n第 '+(i+1)+' / '+parts.length+' 卷 · '+range+'\\n时区：'+timeZone+'\\n'+scope+'\\n本卷 '+p.lines.length+' 条（全部 '+rows.length+' 条）；附件仅导出名称，不含文件内容。\\n\\n'+p.lines.join('\\n\\n')+'\\n'};
  });
