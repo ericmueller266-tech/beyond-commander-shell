@@ -265,9 +265,24 @@ static class AdultGifTests
             var recent = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent"), "GET", false, false, Stream.Null, default).GetAwaiter().GetResult();
             Check(recent.Status == 200 && (recent.Body["results"] as JsonArray)?.Count == 1, "adult-gif: sent clip appears in recent list");
 
+            var remote = new BridgeAdultGifs(tmp, new FakeSend(), _ => {}, () => "", () => new JsonObject(),
+                null, _ => Task.FromResult<string>(null), http);
+            var route = new Uri("http://127.0.0.1:7803/api/adult-gif/recent");
+            var shared = remote.Handle(route, "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            Check(shared.Status == 403 || shared.Body["results"] is JsonArray { Count: 0 }, "LAN account cannot read local recent selections");
+            var remove = new Uri(route + "?id=SafeClip1");
+            string history = Path.Combine(tmp, "adult-gif-recent.json");
+            using (File.Open(history, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var busy = svc.Handle(remove, "DELETE", false, false, Stream.Null, default).GetAwaiter().GetResult();
+                Check(busy.Status == 409 && svc.Recent()["results"] is JsonArray { Count: 1 },
+                    "recent delete failure preserves local list and reports conflict");
+            }
+
             var del = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent?id=SafeClip1"), "DELETE", false, false, Stream.Null, default).GetAwaiter().GetResult();
             var recentAfter = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent"), "GET", false, false, Stream.Null, default).GetAwaiter().GetResult();
             Check(del.Status == 200 && (recentAfter.Body["results"] as JsonArray)?.Count == 0, "adult-gif: DELETE /api/adult-gif/recent removes entry");
+            Check(JsonNode.Parse(File.ReadAllText(history)) is JsonArray { Count: 0 }, "recent delete retry reaches disk");
         }
         finally { try { Directory.Delete(tmp, true); } catch { } }
 

@@ -709,6 +709,43 @@ jobs:
           foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
             if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }
           }
+  recents:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[recents-779]') || contains(github.event.head_commit.message, '[soak-779]'))
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /Signal-web/signalwebapp-main.zip
+      - shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath panel
+          Set-Location panel/signalwebapp-main
+          foreach ($file in 'src/server.js','src/adult-gif-service.js','src/lan.js','public/app.js') {
+            if (Test-Path $file) {
+              Select-String -Path $file -Pattern 'recent|remember\(|\.forget\(|createAdultGifService|lanAuth|send-adult-gif' | ForEach-Object {
+                if ($_.Line.Length -lt 275) { Write-Host "::notice title=Contract::$file $($_.LineNumber) $($_.Line)" }
+              }
+            }
+          }
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Compare two isolated bridge instances and an interrupted deletion
+        shell: pwsh
+        run: |
+          'return AdultGifTests.Run();' | Set-Content -Encoding utf8 tests/signal-panel-store/Program.cs
+          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release 2>&1 | Tee-Object -FilePath checks.txt
+          $rc=$LASTEXITCODE
+          Get-Content checks.txt | Where-Object { $_ -match 'LAN account|recent delete|error CS|^FAIL |Exception:' } | ForEach-Object {Write-Host "::notice title=Fixture::$_"}
+          if ($rc) {throw 'Recent selections check failed'}
   attachments:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[attachments-779]')
     runs-on: ubuntu-latest
