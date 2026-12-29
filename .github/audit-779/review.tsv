@@ -353,3 +353,34 @@ frontend/patch/background/bt-data.js	all	预验快照，排队导入、撤销替
 frontend/patch/background/bt-log.js	all	错误来源与摘要，三秒批量、缓存 100 落盘 200，退出可能丢尾部。
 frontend/patch/background/bt-remote-host.js.in	all	限顶层站点，核对回填令牌、两次全选、疑似已写时防重试和仅释放自有调试连接。
 frontend/patch/background/worker.js.in	all	档案合并、内部端口、统一库、自定义通道核存档、超时、心跳和加载失败重试，复查旧动态注册和重复限制。
+frontend/patch/beyond-shell-v2/data.html	all	资料包默认含密钥、重输确认、合并与替换选项、撤销恢复。撤销确认文字只概括说明恢复导入前状态。
+frontend/patch/home.html	all	旧工作台平台卡、快捷入口、工具区，Signal 菜单动态生成，页面脚本独立。
+frontend/patch/home.js	all	扩展和存储回退、容量限制、列表损坏停写、Signal 菜单与监听回收。自定义入口会向图标服务请求域名，多页同时编辑可能覆盖。内嵌图片另核。
+tests/patch-inject.cjs	all	临时重建和编译、世界与 API 范围，持久资料标识失败恢复、弱引用、取消和 Signal 回环，清单包含检查不代表每个站点实际执行。
+tests/adapters.cjs	all	逐站点和入口兼容配置、显式发送方式、隔离能力及 MAIN 禁项。适配器存在不等于运行页面正确。
+tests/e2e/signal-entry.cjs	all	打包入口、合成面板和假聊天，旧后台、导入后刷新失败、快捷入口容量和写失败再试、双开菜单、两次相同环境和返回。图标请求中断。
+tests/e2e/badoo.cjs	all	地区子域消息页与未进入聊天的三个路径，合成气泡排除引用和状态，相机不触发发送。未测保护心跳丢失。
+src/DiagnosticPrivacy.cs	all	日志自由文本只取长度与汉字标记，面板按已知前缀归类。
+src/Log.cs	all	后台缓冲、4 MiB 轮换、5000 条上限、退出刷盘、体检合并与崩溃。磁盘失败后已取走的一批丢弃。启动对话框含原错误。
+src/CrashInfo.cs	all	异常退出标记，事件查询按时间与程序名筛选，限制 XML 与返回数量，释放句柄。注释中完整写盘与当前脱敏路径不一致。
+src/Friendly.cs	all	单层聚合异常展开，取消、超时与空间不足映射，带中文的原错误直接显示。
+src/Paths.cs	all	按程序目录找资源、配置和资料路径，WebView、进程标志走用户目录。
+src/Config.cs	all	主表优先再备份与日快照，旧版迁移、未知字段、分组清洗、固定页恢复和空闲写入。刷新文件及最后替换仍可能阻塞 UI。
+src/Js.cs	all	界面同步上下文、计时取消、后台异常观察、超时不取消底层任务。宽松 JSON 与完整读取分别调用，数字真假及空字段。
+tests/pin-restore.ps1	all	编译产物验证重复地址、参数片段恢复、多端及未知字段，主备坏后回到日快照，仅清理对应临时目录。
+tests/close-choice.cjs	all	提取工作台关闭动作，取消不记住、托盘失败回到询问、改名及复位。
+src/Core/Core.V_Main.cs	all	实例互斥、启动标志和第二次打开、旧守护交接、工作台及省电、托盘与快捷方式。卡住记录取界面间隔，不能代表系统重启原因。
+src/Modules/PatchMonitor.cs	all	按标签弱引用区分启用、未验证、失联和已恢复。每批最多三页，检查迟到丢弃，曾告警后仅 ready 恢复。
+src/Modules/SharedReads.cs	all	同键重叠请求合并，异步工厂异常、取消、占位和失效后按任务身份移除。
+src/Modules/WorkspaceTray.cs	all	启动常驻，先隐藏成员再藏主窗，失败显示并重排，停止时拒绝恢复；独立翻译窗不绑定主窗。
+src/Modules/ThemeCoordinator.cs	all	切换队列只保留最后请求，超时与替代轮失效，遮罩撤回后按序号答复。同步阻塞时计时器也可能迟到。
+src/Modules/ThemeJs.cs	all	主题优先读取浏览器确认事件，两种代理与兼容偏好回读，策略禁止、延迟和断开均不报成功。
+src/Modules/MsRuntime.cs	all	运行库下载后验信任及组织，关闭 WinTrust 状态，运行期间锁文件由调用者负责。撤销策略没有额外启用。
+src/Modules/CurrentSystemProxy.cs	all	环境代理委托系统，否则按 WinHTTP 当前策略判定直连、脚本、排除及分协议服务器，回环直连，异常地址不重试。
+src/Modules/SpeechArchive.cs	all	安装子进程只解压固定的两类语音组件，校验暂存目录、摘要、重解析点及目标冲突，失败由安装器收尾。
+src/Modules/FastDownloader.cs	all	锁定分片、单流回落、响应长度、重定向终点、强校验及断点状态。下载后验证交由调用者，短读超限失败，断电后分片仍要整件验证。
+src/Modules/DesktopShortcut.cs	all	图标优先当前分身，Chrome 直开和 Signal 经指挥舱的参数不同。临时链接不覆盖重名文件，长名称截断可能拆开代理项。
+src/Modules/ShortcutAppearance.cs	all	多尺寸图标、按完整路径筛选、改名跳过带参数链接，桌面与任务栏 STA 更新失败不整体回滚。
+installer/ShortcutAppearance.ps1	all	旧接口图标校验、临时发布、选取与重置，改名不处理带参数链接。重名目录及英文系统中文路径与新版 COM 有差异。
+src/Core/Core.W2_Shortcut.cs	all	核对分身名、目录和 Chrome 后创建链接，返回打开或待开标志并显示失败原因。Shell 存取仍同步。
+tests/e2e/chrome-shortcut.cjs	all	模拟工作台的 Chrome 和 Ads 菜单、重载取消和确认目标、固定页菜单；没有创建真实用户快捷方式。
