@@ -50,10 +50,42 @@ internal static partial class Core
             if (mine.Item2 != 0 && mine.Item2 > theirs.Item2) files.AddRange(SIGNAL_PANEL_SET.Where(f => File.Exists(Path.Combine(src, f))));
             if (mine.Item1 != 0 && mine.Item1 > theirs.Item1) files.Add("signalwebapp-main.zip");
             if (files.Count == 0) return new SyncResult { copied = 0, mine = mine, theirs = theirs };
-            string stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss"), backup = Path.Combine(dst, "_同步前备份_" + stamp);
+            // 脚本内的版本号是下次启动的判断依据，必须在其依赖全部就位后才更新。
+            if (files.Remove("SignalPanel.ps1")) files.Add("SignalPanel.ps1");
+            string stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss"), backup = Path.Combine(dst, "_同步前备份_" + stamp + "-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(backup);
-            foreach (var f in files) if (File.Exists(Path.Combine(dst, f))) File.Copy(Path.Combine(dst, f), Path.Combine(backup, f), true);
-            foreach (var f in files) { string tmp = Path.Combine(dst, f + ".sync-tmp"); File.Copy(Path.Combine(src, f), tmp, true); File.Move(tmp, Path.Combine(dst, f), true); }
+            var applied = new Stack<(string file, string original)>();
+            try
+            {
+                foreach (string f in files)
+                {
+                    string target = Path.Combine(dst, f), tmp = Path.Combine(backup, f + ".sync-tmp");
+                    string original = File.Exists(target) ? Path.Combine(backup, f) : null;
+                    try
+                    {
+                        File.Copy(Path.Combine(src, f), tmp);
+                        if (original == null) File.Move(tmp, target);
+                        else File.Replace(tmp, target, original);
+                        applied.Push((target, original));
+                    }
+                    finally { try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+                }
+            }
+            catch
+            {
+                // 回退也可能遇到占用。把已换入的文件留在本轮备份目录，继续恢复其他文件。
+                while (applied.TryPop(out var entry))
+                {
+                    string displaced = Path.Combine(backup, Path.GetFileName(entry.file) + ".interrupted");
+                    try
+                    {
+                        if (entry.original == null) File.Move(entry.file, displaced);
+                        else File.Replace(entry.original, entry.file, displaced);
+                    }
+                    catch (Exception ex) { log("translator signal rollback failed", ex.GetType().Name); }
+                }
+                throw;
+            }
             log("translator signal sync", "copied", files.Count, "bridge", theirs.Item1, "->", files.Contains("signalwebapp-main.zip") ? mine.Item1 : theirs.Item1, "panel", theirs.Item2, "->", files.Count > 1 || !files.Contains("signalwebapp-main.zip") ? mine.Item2 : theirs.Item2, "backup", backup);
             return new SyncResult { copied = files.Count, files = files, mine = mine, theirs = theirs, backup = backup };
         }

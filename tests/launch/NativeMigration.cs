@@ -174,11 +174,18 @@ internal static partial class Core
                 File.WriteAllText(Path.Combine(dir, "panel.html"), $"page-{rev}");
                 File.WriteAllText(Path.Combine(dir, "start-hidden.vbs"), $"resource-{rev}");
             }
+            File.Delete(page);
+            using (File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (syncTranslatorSignal(source, target) != null || File.Exists(page))
+                    throw new Exception("Incomplete install retained a new file");
+            File.WriteAllText(page, "page-1");
             using (File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.Read))
                 if (syncTranslatorSignal(source, target) != null) throw new Exception("Occupied destination reported success");
             bool intact = panelBuildOf(version) == 1 && File.ReadAllText(page) == "page-1" && File.ReadAllText(busy) == "resource-1";
             var retry = syncTranslatorSignal(source, target);
             bool repaired = retry?.copied == 3 && panelBuildOf(version) == 2 && File.ReadAllText(page) == "page-2" &&
+                File.ReadAllText(Path.Combine(retry.backup, "panel.html")) == "page-1" &&
+                !Directory.EnumerateFiles(target, "*.sync-tmp", SearchOption.AllDirectories).Any() &&
                 File.ReadAllText(busy) == "resource-2" && syncTranslatorSignal(source, target)?.copied == 0;
             Console.WriteLine($"Panel sync intact={intact} retry={repaired}");
             if (!intact || !repaired) throw new Exception("Panel sync left mixed versions");
