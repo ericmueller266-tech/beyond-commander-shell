@@ -109,7 +109,7 @@
 749-S4	P2	窄屏渲染	tests/e2e/signal-translation-panels.cjs	translation controls dock vertically
 749-S5	P1	窄屏联系人	tests/e2e/signal-translation-panels.cjs	recipient visible alongside account and expanded rail
 749-C1	P0	同一会话编号跨账号隔离草稿与语言	tests/e2e/sites-send-safety.cjs	field.value==='共享编号草稿 '+path
-749-C2	P0	局部拆卸后重建工具栏保留草稿	tests/e2e/safe-composer.cjs	mode==='tab-and-root'
+749-C2	P0	局部拆卸后重建工具栏保留草稿	tests/e2e/safe-composer.cjs	assert.equal((await ui.snapshot()).field.value,'Reply in B','remount '+mode)
 749-C3	P0	相册改选和 srcset 变化取消配文	tests/e2e/wa-send-safety.cjs	['source','attachment','selection','srcset']
 749-C4	P1	跨区文件输入框	tests/e2e/sites-send-safety.cjs	assert.equal(state.file,mode==='other'?undefined:'previous.mp4',mode)
 749-C5	P2	引用与失联	tests/e2e/signal-desktop.cjs	assert.ok(log.includes('lost hello') && log.includes('hello'))
@@ -130,7 +130,7 @@
 761-async	构建失败	未读双行重排	tests/unread-card/Program.cs	async two-line resize restacks reply
 761-S1	P0	WhatsApp 保存前修改原消息或图片表情	tests/e2e/safe-composer.cjs	edit preview body, emoji and identity changes cancel save
 761-S2	P0	次级编辑弹窗图片表情变更	tests/e2e/sites-send-safety.cjs	media and edit isolation, changed image emoji
-761-S3	P0	加载时禁止未核验的编辑确认	tests/e2e/sites-send-safety.cjs	[saves,picks]),[0,1]
+761-S3	P0	加载时禁止未核验的编辑确认	tests/e2e/sites-send-safety.cjs	assert.deepEqual(await page.evaluate(()=>[saves,picks]),[0,1],site+' startup edit')
 761-S4	P0	最终复核时收件人改变	tests/e2e/sites-send-safety.cjs	native recipient change, missing ID and display-only navigation
 761-C1	P3	启动锁和兼容入口清理	tests/e2e/bundle-references.cjs	-
 761-D01	P0	多页保存不能覆盖先写入的跟进	tests/e2e/crm-no-loss.cjs	两页交错写入不得覆盖另一页
