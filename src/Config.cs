@@ -169,7 +169,8 @@ internal sealed class Config
         foreach (var a in ads)
             if (a is JsonObject && J.Truthy(J.Get(a, "userId")))
                 cfg.adsWorkspaces.Add(new AdsWs { userId = J.Str(J.Get(a, "userId")), name = J.S(a, "name"), serial = J.Get(a, "serial") == null ? "" : J.Str(J.Get(a, "serial")) });
-        cfg.embedMode = Str(c, "embedMode") == "dock" ? "dock" : "child";   // 停靠方式窗口浮在上面、能被拖走：不用了，固定嵌成子窗口
+        // 兼容已保存的停靠选项，缺失或未识别的值按子窗口方式读取。
+        cfg.embedMode = Str(c, "embedMode") == "dock" ? "dock" : "child";
         cfg.theme = Str(c, "theme") == "dark" ? "dark" : "light";
         cfg.windowWidthDip = J.N0(J.Get(c, "windowWidthDip"));
         cfg.windowHeightDip = J.N0(J.Get(c, "windowHeightDip"));

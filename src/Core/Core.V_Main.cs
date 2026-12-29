@@ -324,7 +324,7 @@ internal static partial class Core
     {
         try { Directory.CreateDirectory(Path.GetDirectoryName(PID_FILE)); File.WriteAllText(PID_FILE, Environment.ProcessId.ToString()); } catch { }
         log("build", BUILD, buildRun()); log("display", DISPLAY_MODE == "compat" ? "compat (no gpu)" : DISPLAY_MODE == "gpu-nodcomp" ? "gpu (no dcomp)" : "gpu");
-        // R67 C#：上次不是正常退出的：记下来，并从 Windows 事件日志里把上次的崩溃 / 卡死记录抄进日志（后台查，不拖慢启动）
+        // 查询系统事件可能耗时，后台收集后沿用统一日志脱敏。
         string previous = CrashInfo.Previous();
         CrashInfo.Mark($"pid {Environment.ProcessId} started {Js.IsoNow()} build {BUILD} {buildRun()}");
         if (previous != null)

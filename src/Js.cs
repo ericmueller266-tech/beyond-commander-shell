@@ -221,7 +221,7 @@ internal static class Js
         return b > a ? s.Substring(a, b - a) : "";
     }
 
-    // Array.from(str).slice(0, n).join('')：按“字”（含表情的代理对）截
+    // 按文本元素计数，保留组合标记和由多个码点组成的表情。
     public static string Chars(string s, int n)
     {
         if (string.IsNullOrEmpty(s)) return "";
