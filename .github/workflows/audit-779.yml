@@ -1419,15 +1419,17 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,time,re,io,zipfile,subprocess,json
-          run='52432492861'
+          run='52433389482'
           path='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
           def api(route): return subprocess.check_output(['gh','api',path+route])
           seen=set()
           def report(job,log):
               text=re.sub(r'\x1b\[[0-9;]+m','',log.decode('utf8','replace')).replace('\\','/')
-              for row in text.splitlines():
+              for row in reversed(text.splitlines()):
+                  problem=re.search(r'FAIL panel fixture line=\d+ type=\w+ cause=\w+',row)
+                  if problem: print('::notice title=Failure point::',problem[0])
                   label=re.search(r'(?:(?:tests/)?signal-panel-store\.ps1:\d+|(?:FullyQualifiedErrorId|CategoryInfo)\s*:[ a-zA-Z0-9_.,:+-]{2,80}|(?:PASS|FAIL) prepared panel encoding[ A-Za-z=-]{1,88}|(?:ArgumentException|MethodInvocationException|ParserError|InvalidOperation|InvalidData|DecoderFallbackException|IndexOutOfRangeException|Cannot convert|account encoding|missing split character fixture|编码无效|找不到|数据目录|未能|无法对|不能对|无法将))',row)
-                  if label: print('::notice title=PS fixture::',label[0])
+                  if label and label[0]!='account encoding': print('::notice title=PS fixture::',label[0])
               for line in text.splitlines():
                   if re.search(r'(?:resources\.py", line|::error::resource |^.{0,32}(?:AssertionError|IndentationError|SyntaxError|UnicodeDecodeError|ValueError|FileNotFoundError))',line):
                       print('::notice title=Resources::',line[:180])
@@ -1446,10 +1448,10 @@ jobs:
               assert traces or failures
           for _ in range(34):
               info=json.loads(api('runs/'+run))
-              assert info['head_sha']=='6a69bb7807aa60669eacca2d05bd9dddf8b19ad0' and info['head_branch']=='codex/full-audit-779'
+              assert info['head_sha']=='df8893d57777eb1b52216f7b814dde4544017279' and info['head_branch']=='codex/full-audit-779'
               jobs=json.loads(api('runs/'+run+'/jobs?per_page=100'))['jobs']
               for j in jobs:
-                  if j['id']!=162195270848 or j['conclusion']!='failure' or j['id'] in seen:continue
+                  if j['id']!=162198307417 or j['conclusion']!='failure' or j['id'] in seen:continue
                   single=subprocess.run(['gh','api',path+'jobs/'+str(j['id'])+'/logs'],capture_output=True)
                   if single.returncode==0 and b'PASS prepared panel' in single.stdout: log=single.stdout
                   elif info['status']=='completed':
