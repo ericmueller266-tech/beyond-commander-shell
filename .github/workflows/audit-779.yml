@@ -1419,7 +1419,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,time,re,io,zipfile,subprocess,json
-          run='52426104302'
+          run='52429444013'
           path='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
           def api(route): return subprocess.check_output(['gh','api',path+route])
           seen=set()
@@ -1441,7 +1441,7 @@ jobs:
               assert traces or failures
           for _ in range(34):
               info=json.loads(api('runs/'+run))
-              assert info['head_sha']=='d9458d939ce7e77480a95c9ebd3ead09d013b2e0' and info['head_branch']=='codex/full-audit-779'
+              assert info['head_sha']=='1a66ea53b9f6106c9ef2aa828e00b5e4a00e8921' and info['head_branch']=='codex/full-audit-779'
               jobs=json.loads(api('runs/'+run+'/jobs?per_page=100'))['jobs']
               for j in jobs:
                   if j['conclusion']!='failure' or j['id'] in seen:continue
