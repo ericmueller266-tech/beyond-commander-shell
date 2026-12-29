@@ -8,115 +8,40 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  native:
+  windows:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          path: payload
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/resources/app/patch/
-            !/resources/app/ui/
-            !/resources/app/send-guard/
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.408'
-      - name: Record native regression locations in a separate diagnostic run
+      - name: Verify the previous backup after a refused write
         shell: pwsh
         run: |
-          $ErrorActionPreference='Stop'
-          dotnet tool install --tool-path coverage-tools dotnet-coverage --version '17.14.*' *> tool.txt
-          if($LASTEXITCODE){throw 'diagnostic dependency unavailable'}
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if($LASTEXITCODE){throw 'build'}
-          $coverage = (Resolve-Path 'coverage-tools/dotnet-coverage.exe').Path
-          New-Item -ItemType Directory -Path measure | Out-Null
-          & $coverage --version | Set-Content measure/native-version.txt
-          function Measure-Regression([string]$label,[string]$command){
-            & $coverage collect -f cobertura -o "$label.xml" $command *> "$label.txt"
-            if($LASTEXITCODE -or !(Test-Path "$label.xml")){
-              Write-Host "::error::Failed coverage for $label"
-              throw 'coverage unavailable'
-            }
-            Write-Host "::notice::collected $label"
-          }
-          foreach($project in @('key-recovery/KeyRecovery','signal-panel-store/PanelStoreTest','launch/LaunchSmoke')){
-            $name=$project.Split('/')[1]
-            dotnet build "tests/$project.csproj" -c Release -o $name *> "$name-build.txt"
-            if($LASTEXITCODE){throw 'fixture build'}
-          }
-          New-Item -ItemType Directory -Force LaunchSmoke/resources/app | Out-Null
-          Copy-Item payload/resources/app/ui LaunchSmoke/resources/app/ui -Recurse
-          Measure-Regression 'recovery' './KeyRecovery/KeyRecovery.exe'
-          Measure-Regression 'files' './LaunchSmoke/LaunchSmoke.exe --files'
-          Measure-Regression 'send' './LaunchSmoke/LaunchSmoke.exe --send-guard'
-          Measure-Regression 'panel' './PanelStoreTest/PanelStoreTest.exe payload/Signal-web/SignalPanel.ps1'
-      - name: Keep only source numbers and hit counts
-        if: always()
-        shell: bash
-        run: |
-          python - <<'PY'
-          import xml.etree.ElementTree as el,csv,collections,os
-          from pathlib import Path
-          data=collections.defaultdict(dict)
-          for name in ['recovery','files','send','panel']:
-              if not Path(name+'.xml').exists():continue
-              for cls in el.parse(name+'.xml').iter('class'):
-                  key=cls.get('filename','').replace(chr(92),'/')
-                  for line in cls.findall('./lines/line'):
-                      pos=int(line.get('number'))
-                      data[key,pos][name]=max(data[key,pos].get(name,0),int(line.get('hits')))
-          result=[]
-          for key,level,title,filename,anchor in list(csv.reader(open('tests/fixtures/regressions.tsv',encoding='utf-8'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
-              if not filename.endswith('.cs') or anchor=='-' or not filename.startswith('tests/'):continue
-              source=Path(filename).read_text(encoding='utf-8')
-              if source.count(anchor)!=1:continue
-              position=source[:source.index(anchor)].count('\n')+1
-              for (file,line),tests in data.items():
-                  if not file.lower().endswith(filename.lower()) or abs(line-position)>3:continue
-                  for group,total in tests.items():result.append([key,level,filename,position,group,line,total])
-          Path('measure').mkdir(exist_ok=True)
-          with open('measure/native-regions.csv','w',encoding='utf-8-sig',newline='') as f:
-              w=csv.writer(f)
-              w.writerow(['编号','等级','测试文件','定位行','入口','序列点','执行次数'])
-              w.writerows(result)
-          print('::notice::native',len(data),len(result),sorted(set(r[0] for r in result if r[1]=='P0' and r[-1]>0)),sorted(set(r[0] for r in result if r[1]=='P0' and r[-1]>0 and r[3]==r[5])))
-          assert len(result)>0
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-regions
-          path: measure
-          retention-days: 30
-  anchors:
+          dotnet run --project tests/securefile/SecureFileTest.csproj -c Release *> test.txt
+          $result=$LASTEXITCODE
+          Get-Content test.txt | Select-String '^(PASS|FAIL) (sharing|readonly|interrupt|cancel|disk-full) ' | Group-Object {$_.Line.Split()[1]} | ForEach-Object {Write-Host "::notice::$($_.Name) $($_.Count) $($_.Group.Line -like 'FAIL *')"}
+          Get-Content test.txt | Select-String -Pattern '([a-zA-Z.]+\.cs\([0-9,]+\): error [A-Z0-9]+)' | ForEach-Object { Write-Host "::notice::$($_.Matches[0].Groups[1].Value)" }
+          if($result){throw 'fixture'}
+  impact:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Identify missing and indirect assertions
+      - name: Review backup ownership and historical test links
         run: |
           python - <<'PY'
-          import csv,collections,pathlib
-          a=collections.defaultdict(list)
-          for key,level,title,filename,anchor in list(csv.reader(open('tests/fixtures/regressions.tsv'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
-            if anchor=='-':a['missing'].append([key,title])
-            if level=='P0' and not filename.endswith('.cjs'):
-                src=pathlib.Path(filename).read_text()
-                a[filename.split('/')[-2]].append([key,filename.split('/')[-1],src[:src.index(anchor)].count('\n')+1,anchor[:48]])
-          for label,items in a.items():print('::notice::',label,items)
-          for key in ['frontend/core','frontend/adapters','installer','src/Core','tools']:
-            print('::notice::',key,' '.join(p.name for p in pathlib.Path(key).iterdir() if p.is_file()))
+          import subprocess,collections
+          for pattern in [r'DurableFile\.(WriteText|Write|PendingWrites|Copy)',r'panel-records.mjs',r'CheckStorageSnapshots|CheckTranscriptPages|CheckBackup']:
+            lines=subprocess.run(['git','grep','-nE',pattern,'--','src','tests','installer','tools','.github'],capture_output=True,text=True).stdout.splitlines()
+            parts=collections.defaultdict(list)
+            for l in lines:
+              f,n,l=l.split(':',2)
+              if pattern.startswith('Durable') and f.startswith('tests'):continue
+              parts[f.split('/')[-1]].append(int(n))
+            print('::notice::',pattern,dict(parts))
           PY

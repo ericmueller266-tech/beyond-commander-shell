@@ -61,6 +61,7 @@ try
     Check(!DurableFile.IsBlank(Encoding.ASCII.GetBytes(" {}")), "non-blank detected");
 
     // 7. DurableFile：写入内容一致、不留临时文件；keepBak 时上一份留成 .bak；目录不存在会自动建
+    Interrupted.Check(dir, Check);
     string f7 = Path.Combine(dir, "sub", "store.json");
     DurableFile.Write(f7, Encoding.UTF8.GetBytes("first"), keepBak: true);
     Check(File.ReadAllText(f7) == "first" && !File.Exists(f7 + ".bak") && !File.Exists(f7 + ".tmp"), "durable write creates file");
