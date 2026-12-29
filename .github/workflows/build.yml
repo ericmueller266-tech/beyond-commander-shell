@@ -3,7 +3,7 @@ name: build
 # main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
   push:
-    branches: [ main, fix/av-friendly ]
+    branches: [ main, fix/av-friendly, codex/full-audit-779 ]
     # 只改说明文档（README 等 .md）不重新打包，省构建时长
     paths-ignore: [ '**.md' ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
