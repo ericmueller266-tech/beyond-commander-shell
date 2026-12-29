@@ -709,34 +709,6 @@ jobs:
           foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
             if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }
           }
-  recent-contract:
-    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[recent-contract-779]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 4
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          sparse-checkout-cone-mode: false
-          sparse-checkout: /Signal-web/signalwebapp-main.zip
-      - run: |
-          python3 - <<'PY'
-          import zipfile,re
-          data=zipfile.ZipFile('Signal-web/signalwebapp-main.zip')
-          for path in data.namelist():
-              if not path.endswith(('.js','.mjs')) or '/node_modules/' in path: continue
-              name=path.split('/',1)[1]
-              if name not in ('src/adult-gif-service.js','public/adult-media-picker.js','src/server.js'): continue
-              out=[]
-              lines=data.read(path).decode('utf8').splitlines()
-              for n,line in enumerate(lines,1):
-                  if len(line)>550: continue
-                  if (name=='src/adult-gif-service.js' and (408<=n<=440 or re.search('recent|forget|remember',line,re.I))) or (name=='src/server.js' and (357<=n<=365 or 1046<=n<=1084 or 'adultGifs' in line)) or (name=='public/adult-media-picker.js' and (281<=n<=305 or 349<=n<=361 or 'error' in line)):
-                      out.append(str(n)+' '+line.replace('%','%25'))
-              for i in range(0,len(out),24):
-                  print('::notice title=Source::'+name+'%0A'+'%0A'.join(out[i:i+24]))
-          PY
   recents:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[recents-779]') || contains(github.event.head_commit.message, '[soak-779]'))
     runs-on: windows-latest
@@ -752,21 +724,26 @@ jobs:
           path: payload
           sparse-checkout-cone-mode: false
           sparse-checkout: /Signal-web/signalwebapp-main.zip
-      - shell: pwsh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Replay the pinned fallback with temporary lists
+        shell: pwsh
         run: |
-          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath panel
-          Set-Location panel/signalwebapp-main
-          foreach ($file in 'src/server.js','src/adult-gif-service.js','src/lan.js','public/app.js') {
-            if (Test-Path $file) {
-              Select-String -Path $file -Pattern 'recent|remember\(|\.forget\(|createAdultGifService|lanAuth|send-adult-gif' | ForEach-Object {
-                if ($_.Line.Length -lt 275) { Write-Host "::notice title=Contract::$file $($_.LineNumber) $($_.Line)" }
-              }
-            }
-          }
+          $test = Join-Path $env:RUNNER_TEMP 'recent-panel'
+          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $test
+          $app = Join-Path $test 'signalwebapp-main'
+          $patch = Resolve-Path 'installer/signal-recent.patch'
+          git -C $app -c core.autocrlf=false apply --no-index --whitespace=nowarn "$patch" 2>&1 | ForEach-Object {Write-Host "::notice title=Patch::$_"}
+          if ($LASTEXITCODE) {throw 'Fallback patch failed'}
+          node tests/signal-recents.mjs $app 2>&1 | ForEach-Object {Write-Host "::notice title=Fallback::$_"}
+          if ($LASTEXITCODE) {throw 'Fallback selections failed'}
       - uses: actions/setup-dotnet@v4
+        if: always()
         with:
           global-json-file: global.json
       - name: Compare two isolated bridge instances and an interrupted deletion
+        if: always()
         shell: pwsh
         run: |
           'return AdultGifTests.Run();' | Set-Content -Encoding utf8 tests/signal-panel-store/Program.cs
