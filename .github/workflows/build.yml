@@ -182,6 +182,8 @@ jobs:
             regression)
               node --test tests/stability-registry.cjs tests/write-checks.cjs
               node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
+              node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject
+              node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject --desktop
               python3 -B -X utf8 tests/test_eval_score.py
               node tests/e2e/bundle-references.cjs payload/resources/app
               node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject

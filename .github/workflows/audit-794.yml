@@ -30,15 +30,15 @@ jobs:
       - name: Measure disconnected queue and stable redraw
         run: |
           set +e
-          node tests/e2e/runtime-queue.cjs comparison/payload/resources/app/patch/inject
+          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject
           a=$?
-          node tests/e2e/runtime-queue.cjs comparison/payload/resources/app/patch/inject --desktop
+          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject --desktop
           b=$?
-          node tests/e2e/composer-render.cjs comparison/payload/resources/app/patch/inject
+          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --fixed
           c=$?
           node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
           d=$?
-          echo "::notice::web=$a desktop=$b redraw-before=$c redraw-after=$d"
+          echo "::notice::web=$a desktop=$b fixed=$c redraw-after=$d"
           exit $((a+b+c+d))
       - name: Classify prior diagnostic failures
         if: always()
@@ -47,11 +47,14 @@ jobs:
         run: |
           python - <<'PY'
           import os,re,subprocess,json
-          for run in [52454575890,52455528214,52455557386]:
+          for run in [52454575890,52455528214,52455557386,52455814453]:
             def get(path):return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path])
             for j in json.loads(get('runs/'+str(run)+'/jobs?per_page=50'))['jobs']:
               if j['conclusion']!='failure':continue
-              s=get('jobs/'+str(j['id'])+'/logs').decode(errors='replace')
+              try: s=get('jobs/'+str(j['id'])+'/logs').decode(errors='replace')
+              except Exception as e:
+                print('::warning::No job log',j['id'],type(e).__name__)
+                continue
               print('::notice::',j['name'],run,re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z-]+\\.cjs:[0-9]+|AssertionError",s)[-10:])
           PY
   dispatch:
