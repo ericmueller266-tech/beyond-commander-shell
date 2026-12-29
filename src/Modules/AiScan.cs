@@ -392,12 +392,9 @@ internal static class AiScan
         return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }
 
-    // 只回给界面安全的错误说明，不带密钥、不带完整返回内容
-    internal static string Failure(int status, string body)
+    // 服务方的错误描述可能复述凭据或报告内容。仅按状态码给出本地说明。
+    internal static string Failure(int status, string _)
     {
-        var parsed = J.Parse(body);
-        string detail = Sv(J.Get(parsed, "error"), "message", Sv(parsed, "message"));
-        detail = detail.Length > 200 ? detail[..200] : detail;
         string why = status switch
         {
             401 or 403 => "密钥无效或没有权限",
@@ -406,6 +403,6 @@ internal static class AiScan
             >= 500 => "AI 服务暂时出错",
             _ => "请求失败",
         };
-        return why + "（HTTP " + status + "）" + (detail != "" ? "：" + detail : "");
+        return why + "（HTTP " + status + "）";
     }
 }
