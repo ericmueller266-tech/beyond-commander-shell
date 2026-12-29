@@ -996,6 +996,12 @@ jobs:
           path: fixture
           sparse-checkout-cone-mode: false
           sparse-checkout: /Signal-web/signalwebapp-main.zip
+      - name: Verify the visible loading status on both themes and five scale factors
+        if: contains(github.event.head_commit.message, '[pet-779]') || contains(github.event.head_commit.message, '[settings-779]')
+        run: |
+          set -eo pipefail
+          node tests/e2e/host-loading.cjs payload/resources/app/ui 2>&1 | tee loading.log || { grep -E 'Splash visibility|TimeoutError|AssertionError|Error:|host-loading.cjs:|FAIL' loading.log | cut -c1-160 | sed 's/^/::error::/'; exit 1; }
+          grep '^Splash visibility' loading.log | sed 's/^/::notice::/'
       - name: Verify a held key save using synthetic accounts and a local image stub
         if: contains(github.event.head_commit.message, '[pet-779]') || contains(github.event.head_commit.message, '[settings-779]')
         run: |
