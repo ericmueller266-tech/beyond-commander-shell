@@ -136,6 +136,48 @@ internal static class StabilityTests
         Console.WriteLine("PASS translation proxy enable, disable, address change, bypass and environment settings");
     }
 
+    static void CheckAccountEncoding()
+    {
+        var temp = Directory.CreateTempSubdirectory("panel-encoding-");
+        try
+        {
+            var store = new PanelStore(temp.CreateSubdirectory("panel").FullName,temp.CreateSubdirectory("data").FullName);
+            string file = store.ConfigPath, backup = file + ".last-good";
+            JsonObject Row(int n) => new() { ["name"]="Account"+n, ["dataDir"]=Directory.CreateDirectory(Path.Combine(store.DataRoot,"Account"+n)).FullName, ["note"]="sample" };
+            var rows = new JsonArray(Row(2),Row(3));
+            foreach (bool bom in new[]{false,true})
+            {
+                store.SaveAccounts(rows);
+                byte[] good=File.ReadAllBytes(backup);
+                byte[] bad=new UTF8Encoding(bom).GetPreamble().Concat(good).ToArray();
+                int offset=bad.AsSpan().IndexOf("sample"u8);
+                if(offset<0) throw new Exception("Missing encoding fixture");
+                bad[offset]=0xff;
+                File.WriteAllBytes(file,bad);
+                bool edited=false,rejected=false;
+                try { store.MutateAccounts(items=>{edited=true;items[1]["note"]="changed";}); }
+                catch (PanelStoreException) { rejected=true; }
+                bool intact=File.ReadAllBytes(file).SequenceEqual(bad) && File.ReadAllBytes(backup).SequenceEqual(good);
+                string target=Path.Combine(temp.FullName,"moved"), pointer=Path.Combine(temp.FullName,"pointer.json");
+                File.WriteAllBytes(file,bad);
+                bool blocked=false;
+                try { StorageMigration.Run(store.Root,store.DataRoot,target,pointer,Path.Combine(temp.FullName,"launcher"),false); }
+                catch (PanelStoreException) { blocked=!File.Exists(pointer) && !Directory.Exists(target); }
+                File.Delete(file);
+                File.WriteAllBytes(backup,bad);
+                bool refused=false;
+                try { store.GetAccounts(); }
+                catch (PanelStoreException) { refused=!File.Exists(file) && File.ReadAllBytes(backup).SequenceEqual(bad); }
+                Console.WriteLine($"account encoding bom={bom} edited={edited} preserved={intact} migrationBlocked={blocked} recoveryBlocked={refused}");
+                if (edited || !rejected || !intact || !blocked || !refused) throw new Exception("Unsafe account encoding");
+                File.WriteAllBytes(backup,new UTF8Encoding(bom).GetPreamble().Concat(good).ToArray());
+                if(!JsonNode.DeepEquals(store.GetAccounts(),rows)) throw new Exception("Valid account encoding recovery failed");
+            }
+            Console.WriteLine("PASS account encoding preserves primary and backup on invalid input");
+        }
+        finally {temp.Delete(true);}
+    }
+
     static void CheckProfileOwnership()
     {
         var root = Directory.CreateTempSubdirectory("panel-ownership-");
@@ -378,6 +420,7 @@ internal static class StabilityTests
         CheckAmbiguousSnapshots();
         CheckNestedAccountDelete();
         CheckProfileOwnership();
+        CheckAccountEncoding();
         CheckQueueCancellation().GetAwaiter().GetResult();
         BridgeDiffTests.CheckTruncatedTranslations().GetAwaiter().GetResult();
         CheckCurrentSystemProxy().GetAwaiter().GetResult();

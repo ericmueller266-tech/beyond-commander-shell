@@ -617,6 +617,7 @@ jobs:
             /Signal-web/SignalPanel.ps1
             /Signal-web/bundled/node/node.exe
             /Signal-web/storage-migrate.mjs
+            /Signal-web/account-delete.mjs
             /Signal-web/bt-channel-library.cjs
       - name: Check the prepared PowerShell account allocator
         if: contains(github.event.head_commit.message, '[snapshots-779]')
@@ -628,7 +629,8 @@ jobs:
           if ($LASTEXITCODE) {throw 'prepare panel'}
           try { ./tests/signal-independent.ps1 $panel | ForEach-Object { Write-Host "::notice title=Bridge start::$_" } }
           catch { Write-Host "::notice title=Bridge start::$($_.Exception.Message)"; throw }
-          ./tests/signal-import.ps1 $panel 2>&1 | Tee-Object -FilePath prepared.txt
+          try { ./tests/signal-import.ps1 $panel 2>&1 | Tee-Object -FilePath prepared.txt }
+          finally { Get-Content prepared.txt | Select-String -Pattern 'encoding|^FAIL ' | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" } }
           Get-Content prepared.txt | Select-String -Pattern 'prepared panel|^FAIL |^ALL PASS|^PASS signal import' | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" }
           foreach ($check in 'PASS prepared panel excludes retained bridge data','PASS signal import') {
             if (!(Select-String -Quiet -Path prepared.txt -SimpleMatch $check)) {throw 'missing profile'}
@@ -681,6 +683,7 @@ jobs:
         run: |
           dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-stability 2>&1 | Tee-Object -FilePath check.txt
           $code = $LASTEXITCODE
+          Get-Content check.txt | Select-String -Pattern 'account encoding|error CS[0-9]+' | Select-Object -First 4 | ForEach-Object { Write-Host "::notice title=Encoding::$($_.Line)" }
           Get-Content check.txt | Select-String -Pattern 'Bridge identity|Unsafe profile|PASS separate account|Recovered identity:|PASS recovered account|Ambiguous snapshots:|PASS ambiguous contact|Valid note recovery|Valid contact recovery|error CS[0-9]+|Unhandled exception' | Select-Object -First 7 | ForEach-Object { Write-Host "::notice title=Snapshots::$($_.Line)" }
           Get-Content check.txt | Select-String -Pattern 'payment reference' | ForEach-Object { Write-Host "::notice title=Idioms::$($_.Line)" }
           if ($code -ne 0) { exit $code }
@@ -726,12 +729,21 @@ jobs:
           node tests/e2e/badoo.cjs payload/resources/app/patch/inject > badoo.txt 2>&1 || rc=1
           head -6 badoo.txt | cut -c1-160 | sed 's/^/::notice::/'
           exit "$rc"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: signal-fixture
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Signal-web/bt-signal.*
+            /Signal-web/bt-logo.png
       - name: Check home storage and private shortcut domains
         if: always()
         run: |
           set -uo pipefail
           rc=0
-          node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web > home.txt 2>&1 || rc=1
+          node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject signal-fixture/Signal-web > home.txt 2>&1 || rc=1
           grep -E 'Home privacy|PASS home|Error|signal-entry.cjs:|通过' home.txt | head -8 | cut -c1-160 | sed 's/^/::notice::/'
           exit "$rc"
   paste:

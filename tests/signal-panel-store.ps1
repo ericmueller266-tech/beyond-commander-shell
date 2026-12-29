@@ -105,6 +105,34 @@ try {
             try { Get-Accounts | Out-Null } catch { $rejected = $true }
             Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath) -and [IO.File]::ReadAllText($copy) -ceq $badCopy) "prepared panel rejects duplicate $field recovery"
         }
+        foreach ($bom in $false,$true) {
+            Save-Accounts $two
+            $copy = $ConfigPath + '.last-good'
+            $utf = [Text.UTF8Encoding]::new($bom)
+            $good = [IO.File]::ReadAllBytes($copy)
+            $json = [Text.Encoding]::UTF8.GetString($good).Replace('备注','sample')
+            [byte[]]$bad = $utf.GetPreamble() + $utf.GetBytes($json)
+            $offset = [Text.Encoding]::ASCII.GetString($bad).IndexOf('sample')
+            if ($offset -lt 0) { throw 'missing fixture label' }
+            $bad[$offset] = 255
+            [IO.File]::WriteAllBytes($ConfigPath,$bad)
+            $rejected=$false
+            try {
+                $accounts=@(Get-Accounts)
+                $accounts[1].note='changed'
+                Save-Accounts $accounts
+            } catch { $rejected=$true }
+            Check ($rejected -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ConfigPath)) -ceq [Convert]::ToBase64String($bad) -and
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -ceq [Convert]::ToBase64String($good)) "prepared panel encoding preserves primary and backup BOM=$bom"
+            Remove-Item -LiteralPath $ConfigPath
+            [IO.File]::WriteAllBytes($copy,$bad)
+            $rejected=$false
+            try { Get-Accounts | Out-Null } catch { $rejected=$true }
+            Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) "prepared panel encoding rejects bad backup BOM=$bom"
+            if (Test-Path -LiteralPath $ConfigPath) { Remove-Item -LiteralPath $ConfigPath }
+            [IO.File]::WriteAllBytes($copy,($utf.GetPreamble()+$good))
+            Check (@(Get-Accounts)[0].note -eq '备注') "prepared panel encoding valid retry BOM=$bom"
+        }
         Save-Accounts @()
         Check (@(Get-Accounts).Count -eq 0) 'intentional empty account list is still readable'
         $Root = $storage
