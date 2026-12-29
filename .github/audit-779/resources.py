@@ -7,6 +7,14 @@ from collections import Counter
 from pathlib import Path
 import re
 import subprocess
+import sys
+import traceback
+
+def report(error, value, tb):
+    print('::error::resource', globals().get('name'), error.__name__, 'line', traceback.extract_tb(tb)[-1].lineno)
+    sys.__excepthook__(error,value,tb)
+
+sys.excepthook = report
 
 root = Path('evidence')
 vendors = ('frontend/ui/fflate.js', 'frontend/ui/fast-average-color.js')
@@ -87,7 +95,7 @@ for name, row in inventory.items():
     refs = []
     if kind in ('asset','vendor','generated'):
         refs = [src for src, body in sources.items() if name != src and file.name.lower() in body.lower()]
-        print('::notice title=Asset::', name, note, 'refs',len(refs),','.join(refs[:3]))
+        print(name,note,'refs',len(refs))
     counts[kind] += 1
     items.append((name,kind,row[1],sha,len(raw),num,note,','.join(refs)))
 with (root/'resources.tsv').open('w',encoding='utf8') as f:
@@ -95,3 +103,6 @@ with (root/'resources.tsv').open('w',encoding='utf8') as f:
     tsv.writerow(('文件','类型','Git 版本','SHA256','字节','历史条目或行','来源与格式','文件名引用，动态加载另核'))
     tsv.writerows(items)
 print('::notice title=Groups::',dict(counts))
+entries = [f'{p} {note} refs={refs}' for p,k,_,_,_,_,note,refs in items if k in ('asset','vendor','generated')]
+for i in range(0,len(entries),6):
+    print('::notice title=Asset::'+'%0A'.join(entries[i:i+6]))

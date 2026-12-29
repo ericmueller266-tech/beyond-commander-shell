@@ -143,8 +143,6 @@ jobs:
           git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
           cat evidence/coverage.txt >> evidence/resume.txt
-      - name: Check retained data and resource provenance against both trees
-        run: python3 .github/audit-779/resources.py
       - name: Trace worker and homepage references
         if: contains(github.event.head_commit.message, '[workers-779]')
         run: |
@@ -164,7 +162,13 @@ jobs:
               group=key if key in groups else 'other'
               groups[group].append(row)
           for group,names in groups.items():
-              if names: print('::notice title=Unread::QUEUE',group,' | '.join(names))
+              if names: print('::notice title=Unread::QUEUE',group,' | '.join(s for s in names if not s.startswith('eval/results/')))
+          import csv
+          with open('evidence/candidate.tsv',encoding='utf8') as f:
+              left=[p for p,_,_,count,_,todo,_ in list(csv.reader(f,delimiter='\t'))[1:] if todo and count and not p.startswith('eval/results/')]
+          with open('evidence/779.tsv',encoding='utf8') as f:
+              pending={p for p,_,_,_,_,todo,_ in list(csv.reader(f,delimiter='\t'))[1:] if todo}
+          print('::notice title=Candidate open::Changed or new',*[p for p in left if p not in pending])
           PY
       - name: Locate pane layout and library writes in the pinned sources
         run: |
@@ -293,6 +297,8 @@ jobs:
                   print(*row,sep='\t',file=out)
                   print('::notice title=Bytes::',*row)
           PY
+      - name: Check retained data and resource provenance against both trees
+        run: python3 .github/audit-779/resources.py
       - name: Seal source inventory
         if: always()
         run: cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
