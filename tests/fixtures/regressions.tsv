@@ -309,3 +309,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-P3	P2	Signal 网页端分卷导出按本次会话时区复用日期格式，每条消息按顺序只导出一次	installer/signal-tests/chat-split.test.mjs	one day formatter per export and one occurrence per message
 779-K3	P0	桌宠有旧密钥时生成形象和查询模型均用刚保存的账号，保存失败不生成	tests/e2e/pet-actions.cjs	portrait uses newly saved account
 779-K4	P1	桌宠形象或动作保存密钥期间连续双击只保存一次，成功后只生成一次	tests/e2e/pet-actions.cjs	one key save and one portrait per selection
+779-H3	P2	工作台卡片和账号菜单跟随减少动态效果偏好，关闭偏好后恢复原动效	tests/e2e/signal-entry.cjs	PASS home reduced motion and restored normal effects
