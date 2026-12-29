@@ -44,6 +44,7 @@ static partial class BridgeDiffTests
         var translator = new BridgeTranslation(client);
         foreach (var (text, pay) in new[] {
             ("我请你帮我确认一下金额。", false), ("我请你不要付款。", false), ("我请你提供订单号。", false),
+            ("我请客户再确认一次。", false), ("我请你喝咖啡。", true),
             ("今天我请客。", true), ("今天我请你！", true), ("我请你吃饭。", true)
         })
         {

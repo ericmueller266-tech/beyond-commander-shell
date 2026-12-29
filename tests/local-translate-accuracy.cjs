@@ -45,7 +45,8 @@ test('Chinese sayings get the local wording of the target language, without fals
 test('Chinese requests keep context without suggesting a promise to pay', async () => {
   for (const [text, pay] of [
     ['我请你帮我确认一下金额。', false], ['我请你不要付款。', false],
-    ['我请你提供订单号。', false], ['今天我请客。', true], ['今天我请你！', true], ['我请你吃饭。', true],
+    ['我请你提供订单号。', false], ['我请客户再确认一次。', false],
+    ['今天我请客。', true], ['今天我请你！', true], ['我请你吃饭。', true], ['我请你喝咖啡。', true],
   ]) {
     const prompts = [];
     const result = await C.hymtTranslate({ text, to: 'en', context: ['Them: earlier'], post: async (_, body) => {

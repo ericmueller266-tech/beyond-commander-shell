@@ -5,7 +5,7 @@
  *   - 各家 AI 的提示词和参数（每家按自己的官方建议写，规则一致）
  *   - DeepL、微软、谷歌的请求参数
  *   - 清理译文（去掉思考过程、标签；原文带引号时保留引号）
- * 改提示词、改参数只改这里；测试程序测的就是这份代码。
+ * 原生网页桥另有 C# 实现，口语词典由 tests/bridge-diff/generate-idioms.mjs 同步。
  * 浏览器里挂在 globalThis.__btTranslateCore；Node 里是 CommonJS 模块。
  */
 (function (root, factory) {
@@ -205,7 +205,7 @@
     ["累死(?:我)?了", { en: "I'm exhausted", es: "estoy muerto", fr: "je suis crevé", de: "ich bin total kaputt", it: "sono stanco morto", pt: "estou morto de cansaço", ru: "я без сил", nl: "ik ben kapot", pl: "jestem padnięty", yue: "攰到死" }],
     ["忙得脚不沾地", { en: "I've been run off my feet", es: "no he parado ni un segundo", fr: "je n'ai pas arrêté une seconde", de: "ich hatte keine Minute Ruhe", it: "non mi sono fermato un attimo", pt: "não parei um segundo", ru: "кручусь как белка в колесе", nl: "ik heb geen seconde stilgezeten", pl: "nie miałem chwili wytchnienia", yue: "忙到飛起" }],
     ["小菜一碟", { en: "a piece of cake", es: "pan comido", fr: "c'est du gâteau", de: "ein Kinderspiel", it: "una passeggiata", pt: "moleza", ru: "проще простого", nl: "een fluitje van een cent", pl: "bułka z masłem", yue: "濕碎嘢" }],
-    ["我请(?:客|你)", { en: "it's on me", es: "invito yo", fr: "c'est moi qui invite", de: "ich lade dich ein", it: "offro io", pt: "eu pago", ru: "я угощаю", nl: "ik trakteer", pl: "ja stawiam", yue: "我請" }],
+    ["我请(?:客(?!户|人)|你(?=吃饭|喝(?:一杯|咖啡|奶茶)|[！!。~～]|$))", { en: "it's on me", es: "invito yo", fr: "c'est moi qui invite", de: "ich lade dich ein", it: "offro io", pt: "eu pago", ru: "я угощаю", nl: "ik trakteer", pl: "ja stawiam", yue: "我請" }],
     ["AA(?:制|吧)", { en: "let's split the bill", es: "pagamos a medias", fr: "on partage l'addition", de: "wir teilen die Rechnung", it: "facciamo alla romana", pt: "vamos rachar a conta", ru: "давай пополам", nl: "we delen de rekening", pl: "dzielimy rachunek", yue: "夾錢" }],
     ["抢钱", { en: "a total rip-off", es: "un robo", fr: "du vol", de: "Wucher", it: "un furto", pt: "um roubo", ru: "грабёж", nl: "afzetterij", pl: "zdzierstwo", yue: "搶錢" }],
     ["拐弯抹角", { en: "beat around the bush", es: "andarse con rodeos", fr: "tourner autour du pot", de: "um den heißen Brei herumreden", it: "menare il can per l'aia", pt: "fazer rodeios", ru: "ходить вокруг да около", nl: "om de hete brij heen draaien", pl: "owijać w bawełnę", yue: "兜圈" }],
