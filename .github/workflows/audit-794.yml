@@ -8,117 +8,100 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  source:
-    if: contains(github.event.head_commit.message, '[baseline]')
+  profile:
+    if: contains(github.event.head_commit.message, '[measure]')
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [trace, memory]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.BASE }}
-          persist-credentials: false
-      - name: Verify inputs and index tracked files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir evidence
-          test "$(git rev-parse HEAD)" = "$BASE"
-          test "$(git rev-parse HEAD^{tree})" = c8e9274b5354f619479bc02b1f8e80ff580d859e
-          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/tags/build-794 --jq .object.sha)" = "$BASE"
-          for repo in "$GITHUB_REPOSITORY" ericmueller266-tech/beyond-commander-releases; do
-            gh release download build-794 -R "$repo" -p BeyondCommander-Setup.exe --output "$RUNNER_TEMP/installer" --clobber
-            test "$(stat -c%s "$RUNNER_TEMP/installer")" = 72553194
-            echo "5ed1e5fd929d34ebd8cb4c8a8075aa719e12b2e1718ec0665428b08d0795ce29  $RUNNER_TEMP/installer" | sha256sum -c --status
-            gh api "repos/$repo/releases/tags/build-794" --jq '.body' | tr -d '\r' | sed '/^$/d' > "$RUNNER_TEMP/notes"
-            sed -E 's/^([^　]+)　([^　]+)$/- **\1** \2/' tools/assets/update-notes.txt | diff -q - "$RUNNER_TEMP/notes"
-          done
-          echo "::notice::Verified build-794 both installers and notes"
-      - name: Inventory and history
-        if: always()
-        run: |
-          set -euo pipefail
-          mkdir -p evidence
-          python - <<'PY'
-          from collections import Counter
-          from pathlib import Path
-          import subprocess
-          totals=Counter()
-          lines=Counter()
-          with open('evidence/tree.tsv','w') as out:
-            print('sha\tbytes\tlines\tfile\tstatus',file=out)
-            for entry in subprocess.check_output(['git','ls-tree','-rz','HEAD']).decode().split('\0')[:-1]:
-              meta,f=entry.split('\t',1)
-              k=f.split('/')[0] if '/' in f else 'root'
-              totals[k]+=1
-              data=Path(f).read_bytes() if Path(f).is_file() else b''
-              try: n=len(data.decode('utf8').splitlines()) if b'\0' not in data else None
-              except UnicodeError: n=None
-              lines[k]+=n or 0
-              print(meta.split()[-1],len(data),n,f,'待分类复核',sep='\t',file=out)
-              if f.endswith('AGENTS.md') or f.endswith(('safe-composer.js','translation-scan.js','write-checks.js','wbx-translate.js.in')): print('::notice::',f,n)
-          print('::notice::',sum(totals.values()),dict(totals),dict(lines),'tsv',len(Path('tests/fixtures/regressions.tsv').read_text().splitlines()))
-          PY
-          for old in 9a41f825cda3147e71be5150e1eec9add234551c 4fb876d56061a7c7bb1bd0c69d479642d21b1079; do
-            git fetch --no-tags --depth=1 origin "$old"
-            git diff --name-status "$old" HEAD > "evidence/$old.tsv"
-            echo "::notice::History $old $(git diff --shortstat "$old" HEAD)"
-          done
-      - name: Read only synthetic counters from weekly artifact
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 52445905979 -n replay-52445905979-1 -D "$RUNNER_TEMP/history"
-          python - <<'PY'
-          import json,os
-          from pathlib import Path
-          for file in Path(os.environ['RUNNER_TEMP'],'history').rglob('run.log'):
-            for line in file.read_text().splitlines():
-              if line.startswith('RESOURCES '):
-                _,r,data=line.split(' ',2)
-                if r.isdigit(): print('::notice::history',int(r),*[int(json.loads(data)[x]) for x in ('rssMiB','anonymousMiB','heapMiB','nodes','listeners')])
-              if line.startswith('SAMPLES '):
-                fields=json.loads(line[8:])
-                if fields['pages']==50:
-                  print('::notice::history page-order send',*[round(float(x),2) for x in fields['send']])
-          PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: source-794
-          path: evidence
-          retention-days: 30
-  clean:
-    if: contains(github.event.head_commit.message, '[baseline]')
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.BASE }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: |
-          test "$(git rev-parse HEAD)" = "$BASE"
-          echo "::notice::$ImageOS $ImageVersion $(node -v) $(nproc) $(free -m | awk 'NR==2{print $2}')"
+      - name: Prepare offline synthetic pages
+        run: |
+          mkdir numeric
+          { echo "$ImageOS $ImageVersion $(node -v) $(nproc)"; free -m; uptime; } > numeric/runner.txt
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Original benchmark three sequential runs
+      - name: Profile
+        env:
+          MODE: ${{ matrix.mode }}
         run: |
-          set -euo pipefail
-          mkdir numeric
-          for i in 1 2 3; do
-            node tests/e2e/stability-run.cjs load > "$RUNNER_TEMP/load"
-            grep -E '^(SAMPLES|LOAD|STARTUP) ' "$RUNNER_TEMP/load" > numeric/"$i".txt
-            grep '^LOAD ' "$RUNNER_TEMP/load" | cut -c6- | jq -c 'select(.pages>=30) | [.pages,.latency.send,.fillP95Ms,.rssMiB,.anonymousMiB,.retainedMiB,.longTasks,.cpuMs]' | sed 's/^/::notice::/'
+          for task in $(if [[ "$MODE" == memory ]]; then echo plain active; else echo trace; fi); do
+            node tests/e2e/audit-794.cjs payload/resources/app/patch/inject "$task"
           done
+      - name: Summarize counters
+        if: always()
+        run: |
+          python - <<'PY'
+          import json,glob
+          for f in glob.glob('numeric/*.jsonl'):
+            rows=[json.loads(l) for l in open(f)]
+            if 'trace' in f:
+              for r in sorted(rows,key=lambda r:-r['send'])[:5]:
+                print('::notice::trace',r['count'],r['i'],r['click'],round(r['send']),[(p[0],p[2] if p[0]=='verifyDraft' else '',round(p[3]-r['start'])) for p in r['phases']],[(e[0],round(e[3]-r['start'])) for e in r['events'] if e[3]>=r['start']])
+            else:
+              for cycle in (1,2):
+                print('::notice::',f,cycle,[(r['phase'],r['n'],r['sum']) for r in rows if r['cycle'] in (0,cycle)])
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: load-794
+          name: profile-${{ matrix.mode }}-${{ github.run_id }}
           path: numeric
+          retention-days: 30
+  review:
+    if: contains(github.event.head_commit.message, '[measure]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Trace the historical sample and locate regression entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir evidence
+          gh run download 52445905979 -n replay-52445905979-1 -D "$RUNNER_TEMP/history"
+          python - <<'PY'
+          import json,os,collections,csv
+          from pathlib import Path
+          for file in Path(os.environ['RUNNER_TEMP'],'history').rglob('run.log'):
+            hist=[]
+            for line in file.read_text().splitlines():
+              if line.startswith('RESOURCES '):
+                _,r,data=line.split(' ',2)
+                hist.append([int(r)]+[int(json.loads(data)[x]) for x in ('rssMiB','anonymousMiB','heapMiB','nodes','listeners')])
+              if line.startswith('SAMPLES '):
+                f=json.loads(line[8:])
+                if f['pages']==50:
+                  print('::notice::history page-order send',*[round(float(x),2) for x in f['send']])
+                  Path('evidence/history50.json').write_text(json.dumps({k:f[k] for k in ['send','fill','switch']}))
+            if hist:
+              print('::notice::history rs anon heap nodes listeners',hist)
+              Path('evidence/history.json').write_text(json.dumps(hist))
+          build=Path('.github/workflows/build.yml').read_text()
+          tally=collections.Counter()
+          with open('evidence/regression.tsv','w') as out:
+            print('id','severity','path','occurrences','line','direct build reference','status',sep='\t',file=out)
+            for row in list(csv.reader(open('tests/fixtures/regressions.tsv'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
+              key,level,_,path,anchor=row
+              src=Path(path).read_text()
+              n=src.count(anchor) if anchor!='-' else 0
+              line=src[:src.find(anchor)].count('\n')+1 if n else None
+              print(key,level,path,n,line,path in build,'待核对断言与执行',sep='\t',file=out)
+              tally[(level, 'none' if n==0 else 'one' if n==1 else 'multi')]+=1
+          print('::notice::',dict(tally))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: history-794
+          path: evidence
           retention-days: 30
