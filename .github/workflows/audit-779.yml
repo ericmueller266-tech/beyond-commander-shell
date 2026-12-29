@@ -889,7 +889,7 @@ jobs:
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
   sidebar:
-    if: contains(github.event.head_commit.message, '[sidebar-779]') || contains(github.event.head_commit.message, '[imports-779]') || contains(github.event.head_commit.message, '[records-779]')
+    if: contains(github.event.head_commit.message, '[sidebar-779]') || contains(github.event.head_commit.message, '[imports-779]') || contains(github.event.head_commit.message, '[records-779]') || contains(github.event.head_commit.message, '[settings-779]')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -904,6 +904,15 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Retry channel editing and cancel local analysis in the packaged UI
+        if: contains(github.event.head_commit.message, '[settings-779]')
+        run: |
+          set -eo pipefail
+          node --test tests/stability-registry.cjs
+          for suite in ai-keys ai-scan; do
+            node tests/e2e/$suite.cjs payload/resources/app/ui 2>&1 | tee fixture.log || { grep -E 'TimeoutError|AssertionError|Error:|ai-keys.cjs:|ai-scan.cjs:' fixture.log | cut -c1-160 | sed 's/^/::error::/'; exit 1; }
+            grep '^PASS ' fixture.log | sed 's/^/::notice::/'
+          done
       - name: Cross-check contacts and package import against the built scripts
         if: contains(github.event.head_commit.message, '[records-779]')
         run: |
