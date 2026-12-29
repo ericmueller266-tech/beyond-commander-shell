@@ -37,6 +37,13 @@ function row(side,text){
    assert.equal(await page.locator('.ct-row').count(),0,path);
  }
  assert.deepEqual(errors,[]);
+ const ready=()=>page.evaluate(()=>!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true})));
+ await page.goto('https://example.test/region.badoo.com/');
+ const other=await ready();
+ await page.goto(origin+':8443/pt/messages/test-thread');
+ const regional=await ready();
+ console.log('guard on unrelated path and regional port',other,regional);
+ assert.deepEqual([other,regional],[false,true]);
  const degraded=await b.newPage();
  await degraded.route('**/*',r=>r.request().isNavigationRequest()
    ?r.fulfill({contentType:'text/html',body:'<main>fixture</main>'}):r.abort());

@@ -291,6 +291,10 @@ test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1
   assert.ok(matches(['https://web.whatsapp.com/*'], 'https://web.whatsapp.com/'));
   assert.ok(!matches(['https://web.whatsapp.com/*'], 'https://web.whatsapp.com.example.com/'));
   assert.ok(matches(['https://*.facebook.com/*'], 'https://facebook.com/messages/t/1'));
+  const regional=['https://*.badoo.com/*'];
+  assert.ok(matches(regional, 'https://usc1.badoo.com:8443/pt/messages/fixture'));
+  assert.ok(!matches(regional, 'https://example.test/region.badoo.com/'));
+  assert.ok(!matches(regional, 'https://example.test/?next=https://usc1.badoo.com/'));
   assert.ok(!matches(['http://localhost:8080/*'], 'http://localhost:9090/'), 'an explicit port still has to match');
 });
 
