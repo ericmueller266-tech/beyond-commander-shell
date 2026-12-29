@@ -847,7 +847,7 @@ jobs:
           set -uo pipefail
           rc=0
           node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject signal-fixture/Signal-web > home.txt 2>&1 || rc=1
-          grep -E 'Home privacy|PASS home|Error|signal-entry.cjs:|通过' home.txt | head -8 | cut -c1-160 | sed 's/^/::notice::/'
+          grep -E 'Home motion|Home privacy|PASS home|Error|signal-entry.cjs:|通过' home.txt | head -12 | cut -c1-160 | sed 's/^/::notice::/'
           exit "$rc"
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')

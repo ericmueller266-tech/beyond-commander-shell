@@ -112,6 +112,17 @@ async function checkHomeLinks(browser) {
     const choice=page.locator('#chat .tile').filter({hasText:'信号网页端'});
     await choice.click();await choice.click();
     assert.equal(await listeners(),start+2);
+    for (const reducedMotion of ['no-preference','reduce','no-preference']) {
+      await page.emulateMedia({reducedMotion});
+      const motion=await choice.evaluate(tile=>{
+        const style=selector=>getComputedStyle(document.querySelector(selector));
+        return [getComputedStyle(tile).transitionDuration,style('.sg-choice').animationDuration,
+                style('.sg-go').transitionDuration].map(s=>s.split(',').some(t=>parseFloat(t)>0));
+      });
+      console.log('Home motion',reducedMotion,motion.join(','));
+      assert.deepEqual(motion,Array(3).fill(reducedMotion!=='reduce'),'home respects reduced motion');
+    }
+    console.log('PASS home reduced motion and restored normal effects');
     for(const colorScheme of ['dark','light']){
       await page.emulateMedia({colorScheme});
       const contrast=await page.locator('.sg-choice').evaluate(menu=>{
