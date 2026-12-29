@@ -34,7 +34,7 @@ for i in range(80):
     if len(runs)>=4 and all(r['status']=='completed' for r in runs):break
     if not runs and i>=2:break
     time.sleep(90)
-fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547,52458038183,52458041731,52458045371,52458048768,52458015410,52537300427,52537861516,52538158723,52538515152,52539182104,52539444370,52539767907,52539963686,52540157899]
+fixed=[52453966986,52454201496,52454405485,52454575890,52454771495,52455117054,52455557386,52455560498,52455563228,52455566185,52455528214,52455814453,52456010022,52456128572,52456277445,52456446052,52456836112,52457031377,52457227213,52457431547,52458038183,52458041731,52458045371,52458048768,52458015410,52537300427,52537861516,52538158723,52538515152,52539182104,52539444370,52539767907,52539963686,52540157899,52540445913,52540481141,52540486262,52540492286,52540496719,52541141409,52541404596,52541594884,52541946673,52542130735,52542690246,52543184862,52544139989,52544594136,52544755573,52545073440]
 runs+=[api('actions/runs/'+str(n)) for n in fixed+[job]]
 notes=['# Build 794 云端审查记录','',f'基准 {base}  ',f'候选 {head}  ',
 '本报告统计合成页面的本地提交。未触达真实账号、业务服务或用户数据。完整走读和真实现场验证仍有缺口，不能据此批准合并。','',
@@ -119,7 +119,7 @@ for run in runs:
         name=a['name']
         links.append([n,name,a['expires_at'],a['expired'],url+str(n)+'/artifacts/'+str(a['id'])])
         if n in fixed and n>52455117054:
-            if n in [52455557386,52455563228,52458038183,52458045371] and name.startswith('replay-'):
+            if n in [52455557386,52455563228,52458038183,52458045371,52540481141,52540492286] and name.startswith('replay-'):
                 try:
                     prior=zipfile.ZipFile(io.BytesIO(api('actions/artifacts/'+str(a['id'])+'/zip',True)))
                     for entry in prior.namelist():
@@ -269,6 +269,11 @@ notes.extend(['','长测完整性见 seeds.csv、soak.csv 和 soak 图。每次�
 
 basefiles=next(out.glob('*-tree.tsv'))
 walked={
+'frontend/core/term-match.js':'相邻 UTF-16 字符、拉丁词边界、重复草稿匹配成本',
+'frontend/core/reply-import.js':'文件异步读取后核对选择和储存忙状态，再按最新共享数据合并',
+'frontend/core/translation-preferences.js':'账号偏好、字典、修订与统一通道容量、版本和一次性迁移',
+'frontend/core/rail-menu.js':'更多、固定、取消与调整顺序，入口的焦点交接和同步隔离',
+'tools/prepare-workspace-ui.cjs':'Signal 桥独立工具库、源包改写前提、发送和附件入口、面板与修订映射',
 'CLAUDE.md':'指向仓库规则',
 'README.md':'产品说明、绿色模式、窗口管理和发布路径',
 'eval/.gitignore':'Python 缓存排除',
@@ -350,7 +355,7 @@ walked={
 'frontend/adapters/match.js':'主机匹配',
 'frontend/adapters/draft-context.js':'引用快照、附件和会话复核',
 'tools/build-patch-bundle.cjs':'隔离世界、MAIN 私有全局和兼容生成',
-'tools/assets/update-notes.txt':'两个发布页共用的八条说明',
+'tools/assets/update-notes.txt':'两个发布页共用的八条说明，未改动',
 'tests/e2e/multi-page.cjs':'分档、页面遍历与提交计时',
 'tests/e2e/performance-pairs.cjs':'来源、配对和相对预算',
 'tests/e2e/stability-run.cjs':'种子、长测、成功标志和日志验证',
@@ -362,8 +367,8 @@ walked={
 'tests/write-checks.cjs':'延迟回执与过期内容',
 'tests/performance-budget.cjs':'退化正反例',
 'tests/stability-registry.cjs':'P0 定位与执行证据差异'}
-partial={'frontend/patch/contentscript/wbx-translate.js.in':'1-62,1007-1145,1203-1260,2771-2881,3551-3579',
-'tests/e2e/safe-composer.cjs':'1-84,526-839','tests/stability.cjs':'207-309',
+partial={'frontend/patch/contentscript/wbx-translate.js.in':'1-382,1007-1145,1203-1260,2400-2881,2940-3135,3170-3235,3458-3628',
+'tests/e2e/safe-composer.cjs':'1-90,312-344,526-839', 'tests/e2e/signal-translation-panels.cjs':'1-36,800-845','tests/stability.cjs':'207-309',
 'tests/launch/Program.cs':'1-209,819-857,1572-1739,2085-2111',
 'src/Modules/PatchStore.cs':'354-429','src/Core/Core.D2_Crm.cs':'171-239',
 'tests/signal-import.ps1':'1-19','tests/signal-panel-store/BridgeDiffTests.cs':'1-91,436-489',
@@ -391,6 +396,10 @@ def candidates(p):
             if source.as_posix() in workflow and source.as_posix()!=p and Path(p).stem in source.read_text():links.append(source.as_posix())
     return ' '.join(sorted(set(links)))
 defects=[
+['794-M6','P2','网页工具箱','打开 300 条术语后按 Esc、关闭或转到常用回复后填入','旧版列表内分别还挂着 1807、1807、17 个元素','关窗释放列表和焦点引用，阻止异步完成后重新建立已隐藏的列表。重新打开时仍显示 300 条。页面元素数不能换算成整机内存','52541404596 / 52544139989','b50d982d','tests/e2e/composer-lifetime.cjs'],
+['794-M7','P1','网页安全框','在已有草稿时用工具箱追加常用回复','关闭工具箱的同一事件中仍未重新显示安全框，原草稿保住但填入被拦','插入前同步复核显示、接管及会话。必要时允许正常填入，其他弹窗仍阻止，保留原稿。没有触发发送','52541594884 / 52542130735（超时前证据） / 52544139989','5a489b0a','tests/e2e/composer-lifetime.cjs'],
+['794-W1','P1','WhatsApp','打开收到的图片并在查看器切图','回复图标也出现在媒体工具栏，普通菜单保留安全框的分支误判。没有对话框角色时未检测到遮挡','识别查看器及带媒体、下载与缩放或翻页控件的遮挡层。查看时隐藏、回车导航，关闭保留草稿，随后主动提交一次。合成页面未观察到误发。真实站点 DOM 未采集','52543184862 / 52544139989 / 52544755573 / 52545073440','5a489b0a + fac248ba','tests/e2e/media-viewer.cjs'],
+['794-R3','待确认','50 页负载','运行 52540492286 的第三组 BA','B 的第 2、4、5、6 次提交都超过 500 毫秒，本组 P95 为 624.8 毫秒','时间上集中，涉及 Messenger、Snapchat 和 POF。保留门禁失败与原始记录，页面端长任务计数覆盖整轮，不能确认为这几次提交同步发生。','52540492286 / 52544594136','','tests/e2e/performance-pairs.cjs'],
 ['794-D2','P1','POF 两个域名','后台定时器触发，文件已选或已有预览，文字为空','旧回调未重新调度，触发刷新，有丢失待发附件的风险','保留文件和发送区域内的预览。清空后正常刷新，忽略历史预览。以真实构建包在合成页面验证，未证明线上站点所有附件样式','52539963686 / 52540157899','3fd608ef','tests/e2e/sites-send-safety.cjs'],
 ['794-D1','P0','Windows 本地存储','已有内容不同的主文件和备份，主文件只读或允许读但拒绝删除，保存新版本','报错后主文件不变，独立旧备份却被覆盖，只读属性还妨碍重试。预期两份均不动','替换被拒绝时不进入先复制备份的回退，仅在不支持替换时兼容。以独立备份丢失按 P0 处理，未证明现场有资料损失','52539182104 / 52539444370','52ea40c2','tests/securefile/Interrupted.cs'],
 ['794-M5','P2','宿主','分段接收后编码 1 MiB 和 2 MiB 加 27 字节响应','末次读取到释放间重复分配 1048600 和 2097208 字节','只编码流的有效范围，保留大小限制和转移缓冲区清理。同一窗口分配均为 0，整次请求仍需接收数据和输出字符串','52537300427 / 52537861516','56e8b446','tests/launch/PatchBuffers.cs'],
@@ -444,13 +453,18 @@ notes.extend(['## 复核范围与风险','',
 '6. 794-G4。按每档逐页复算长任务、节点、堆和监听等计数。计时及堆诊断结束后，再核验所有页面、上下文和 CDP 页面目标确实退出。这不保证浏览器进程立即交还全部缓存。','',
 '7. 794-M5。宿主接收分段响应后，编码前不再复制完整内容。Windows 独立测量在 1,048,576 与 2,097,179 字节两档均消除了一份完整分配。只统计同步末读到释放之间的分配，未包含编码后的字符串与扩容。零长度首调用两版均 1,328 字节，七字节用例由 32 降为 0。','',
 '缺陷与证据汇总在 issues.csv。首轮独立负载 52455563228 的发送 P95 从 256.8 到 317.9 毫秒，长任务中位从 11.5 到 25.5，超出原始门槛。首轮工作台在多行确认处两次超时，单独复测和后续两版整套均通过，不能据此抹去前两次失败。早期另有输入均值解析错误、诊断任务缺少构建依赖及单测沿用旧定位文本的问题，均保留原失败运行。','',
+'### 收到的媒体和工具箱','',
+'794-M6 和 M7 的网页工具箱复核先通过“更多”固定术语入口。初始用例未固定按钮，止于点击超时。按 Esc、点击关闭或从常用回复填入草稿，原来列表分别还剩 1807、1807 和 17 个元素，清理后三次均为 0。重开仍有完整的 300 条合成术语。对照检查随后发现原版和只做列表清理时都会拒绝从已关闭的工具箱追加回复，已有 15 个字符的草稿仍在。关闭工具后即时复查安全框，保留旧稿、换行和新增回复，另一个弹窗仍在时必须拒绝。网页桥是独立实现，没有据此推断它也得到相同改进。','',
+'794-W1 只采用合成画布和视频元素。普通对话框、后层聊天设为隐藏、带查看器标记、无对话框角色的覆盖层均能复现。通过配文或编辑框发消息走原有核验。无证据表明实际用户因此误发。','',
+'运行 52540492286 第三组按 BA 串行，50 页的 B 为 624.8 毫秒，A 为 247.9 毫秒，超过 500 毫秒的条数为 4 和 0。运行 52544594136 反查出 B 第 2、4、5、6 次提交为 624.8、523.2、723.1 和 636.7 毫秒。第 5 次是 POF 第 34 页回车，长任务全程 3 个，切入该页 2.6 毫秒，最长帧间隔 116.7 毫秒。第 4 次所在的 Snapchat 渲染器全程没有长任务。两条 Messenger 分属第 25 和 37 页。相邻第 7 次切换用了 65.63 毫秒。第 8 次起每一条均低于 300 毫秒。不能用单个站点、单次切换、CPU 负载或浏览器长期泄漏解释这整个波峰。','',
+'该次的正式构建性能门禁通过，独立负载按单组 P95 和重复停顿两项失败，未改阈值。Windows 附加覆盖运行在获取外部资源时超时，该提交的常规打包单独列结果。52542130735 的附加诊断在输出两侧数值后整体超时，未当作通过。', '',
 '### 历史慢样本与限制','',
 '先前候选 a8406e3 的独立诊断 52458015410 中，Badoo 第 35 页点击为 604.9 毫秒，两次检查在第 31.59 和 212.72 毫秒被模拟宿主接收，读回分别在 161.39 和 319.9 毫秒。写入核验在 386.04 毫秒，发送核验在 592.8 毫秒，读回在 601.19 毫秒。与历史样本平台、时序不同。单独的 DeepL 重试等待不在本次最终点击路径上。','',
 '历史运行 52445905979 的源码与正式版 Git 差异为空。635.3 毫秒发生于第 13 页 Messenger 合成 Lexical 编辑器，按步长 3 和偏移 21 还原为第 48 次提交，入口是点击。原始样本无该次分段，无法确认是排队、编辑器、回收还是调度。30 页和 50 页模拟只涉及十二条站点路由，不等于所有站点。驱动长测每轮分别回读两次完整记录，不能将其额外耗时计为产品开销。',
 '',
 '现场卡死后用户手动重启，无现场数据证明因果。真实服务送达、真实窗口环境、Windows 多开回收、客户资料断电故障与全部兼容回退仍需核查。所有采样均来自云端合成页面。诊断的空载及回收数据单独使用。不得将检查成功推断为系统内存已降低或零误发。',
 '',
-'### 下版说明建议','','POF　后台页面有已选文件或待发送的附件预览时，会等你处理后再自动刷新。','','资料保护　文件被占用或设为只读时，保存失败会保留之前的备份，解除限制后可以重新保存。','',
+'### 下版说明建议','','WhatsApp　查看收到的照片或视频时，聊天输入框会暂时隐藏。关闭查看器后，可以接着写刚才的草稿。','','常用回复　从工具箱填入回复时会保留原有草稿，关闭工具箱后会释放列表占用的资源。','','POF　后台页面有已选文件或待发送的附件预览时，会等你处理后再自动刷新。','','资料保护　文件被占用或设为只读时，保存失败会保留之前的备份，解除限制后可以重新保存。','',
 '多窗口聊天　关闭会话后及时释放旧输入框占用的资源，减少输入提示的重复刷新。','',
 '断线恢复　重新连接后不再重复处理尚未取走的过期保存或已取消的翻译。','',
 '### 运行记录','','| 运行 | 结果 | 提交 |','|---|---|---|',md([[f'[{n}]({u})',status,sha] for n,sha,_,status,u in results])])
@@ -471,6 +485,7 @@ def supplement():
     for line in tasks:
         if line[0] in dispatch_runs:links[(line[1],line[4])]=line[5]
     def buildstep(path):
+        if path.endswith('signal-translation-panels.cjs'):return 'Stage files'
         if path.startswith('tests/securefile/'):return 'Test local data encryption'
         if path.startswith('tests/key-recovery/'):return 'Test unreadable key storage and recovery'
         if path.startswith('tests/launch/'):
@@ -509,6 +524,7 @@ def supplement():
     table('routes.csv',['合成路由','多页序号（从零开始）','中文保护','启动锁、搜索和无输入确认','安全框、IME、表情和确认','单图、残稿','编辑、媒体隔离','行内图片','引用','收件人切换','地址草稿','回车语言与重放'],
         [[site,routes.index(site) if site in routes else '']+['通过' if 'PASS '+name+' '+site in lines else '本入口无逐条记录' for name in markers] for site in routeset])
     checks=[
+        ('WhatsApp','收到的媒体查看器',int('PASS WhatsApp received media viewer, keyboard navigation, draft restore and send' in lines)),
         ('WhatsApp','Lexical',sum(x.startswith('PASS WhatsApp Lexical ') for x in lines)),
         ('WhatsApp','附件菜单',int('PASS WhatsApp scoped attachment menu, stale chat and file handoff' in lines)),
         ('POF','后台刷新及停放草稿',int('PASS POF background refresh with current, parked, native and empty drafts' in lines)),
@@ -529,7 +545,42 @@ def supplement():
             start=max(start,c+1)
         if start<=count:missing.append([start,count])
         for start,end in missing:scopes.append([f,oid,start,end,end-start+1,cat])
+    changes=[]
+    basepaths={row[1]:row for row in ledger}
+    for line in (out/(str(job)+'-status.tsv')).read_text().splitlines():
+        parts=line.split('\t')
+        path=parts[-1]
+        prev=basepaths.get(parts[1])
+        source=Path(path)
+        current=subprocess.check_output(['git','rev-parse','HEAD:'+path],text=True).strip() if source.is_file() else ''
+        category='走读记录见基线' if prev and prev[6]=='已读' else '部分' if prev and prev[6]=='部分' else '不在基线或尚未完整复读'
+        changes.append([parts[0],parts[1],path,prev[2] if prev else '',current,category,head])
+    table('changed-files.csv',['变化','原路径','目标','旧对象','新对象','基线证据类型','候选'],changes)
     table('unread.csv',['路径','对象','起始行','结束行','长度','类型'],scopes)
+    # Join the independent trace and the ordinary samples only at group level.
+    table('route-times.csv',['运行','轮次','次序','组别','页数','路由','入口','样本数','均值','中位','P95','P99','最大','超300','比例300','超500','比例500','超1000','比例1000'],
+        [list(key)+stats([r[9] for r in detail if (*r[:5],*r[7:9])==key])
+         for key in sorted({(*r[:5],*r[7:9]) for r in detail})])
+    split=[]
+    for run in sorted(set(r[0] for r in detail)):
+        for pages in [30,50]:
+            for role in 'AB':
+                for pos in ('第一','第二'):
+                    case=[r for r in detail if r[0]==run and r[4]==pages and r[3]==role and r[2].index(role)==int(pos=='第二')]
+                    if not case:continue
+                    split.append([run,pages,role,pos,len(case),*[round(median([r[i] for r in case]),3) for i in (9,11,12,13,14,15,16)]])
+    table('order.csv',['运行','页数','组别','顺位','样本数','提交中位','输入中位','就绪中位','点击中位','全选中位','输入写入中位','回读中位'],split)
+    hits=[]
+    for role in ['A','B']:
+        for bg in [True,False]:
+            subset=[r for r in timings if r[1]==role+'-trace.jsonl' and r[2]==50 and r[9]==bg]
+            if not subset:continue
+            slow=max(subset,key=lambda r:r[6])
+            hits.append([role,'滚动' if bg else '静止',len(subset),*[fmt(median([r[j] for r in subset])) for j in [6,11,12]],slow[6],slow[3],slow[4],slow[11],slow[12],slow[14]])
+    notes.extend(['','### 50 页诊断中的读稿与排队','',
+        '| 分组 | 后台 | 样本数 | 提交中位 | 同步读稿中位 | 读稿往返中位 | 最慢 | 页号 | 路由 | 该次读稿 | 该次往返 | 重叠长任务 |',
+        '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',md(hits),'',
+        '同一合成页面的核验请求反复跨进程往返。同步读稿时间包含页面执行，往返还包括调度和自动化等待。独立实验可说明滚动条件对耗时的影响，不能还原 635.3 毫秒样本。按 AB 或 BA 中的先后次序分别统计见 order.csv。单路由与手势的样本可能只有一条，不能用该组 P99 推断分布。',''])
     for n in sorted(set(r[0] for r in detail)):
         notes.extend(['### 本次对照 '+str(n),'','四轮合并描述单条延迟，不能替代逐轮门禁。','',
             '| 页数 | 组别 | 动作 | 数量 | 均值 | 中位数 | P95 | P99 | 最大值 | 超 300 | 超 500 | 超 1000 |',
@@ -555,8 +606,9 @@ def supplement():
         '登记表的 779 系列见 since779.csv。P0 的独立 V8 区间、原生定位行和附近行分别列在 p0.csv。命中附近代码不能替代条件验证。缺失或不唯一的定位列入 locator-review.csv。兼容桥部分用 VM 运行实际构建片段，未覆盖真实服务。routes.csv 只在对应路由完整输出成功标志时标为通过。','',
         f'基准文件 {len(ledger)} 项，完整读过 {sum(r[6]=="已读" for r in ledger)} 项，部分 {sum(r[6]=="部分" for r in ledger)} 项。未读文本区间见 unread.csv，二进制文件仍列在 coverage.csv。自动分析、逐条命中或文件哈希均不计入已读数。','',
         '未覆盖的风险点包括全部自维护代码逐段审查、逐个历史断言和补丁的人工复读、真实账号与网络、完整 Windows 宿主多开、用户现场卡死、所有无障碍和兼容回退场景。没有依据给出可合并结论。',''])
+    if len(ledger)!=832 or len(mapping)<330:errors.append([job,'登记数量异常',len(mapping)])
     notes[4:4]=['','### 结论摘要','',
-        '本轮确认并处理一项 P0。主文件被占用或只读时保存失败，备份可能被覆盖。影响的是原有独立备份，主文件在这两种复现中未改变。不得把模拟结果外推为真实零误发、零误拦或零卡顿。一项 POF 后台刷新问题、四项生命周期或过期请求问题、一项响应复制、两项重复操作、四项门禁问题与一项历史定位修正见 issues.csv。首轮多行等待超时和独立负载退化仍保留。','',
+        '本轮确认并处理一项 P0。主文件被占用或只读时保存失败，备份可能被覆盖。影响的是原有独立备份，主文件在这两种复现中未改变。不得把模拟结果外推为真实零误发、零误拦或零卡顿。另有 WhatsApp 查看器、常用回复填入和工具箱回收三项问题。一项 POF 后台刷新问题、四项生命周期或过期请求问题、一项响应复制、两项重复操作、四项门禁问题与一项历史定位修正见 issues.csv。首轮多行等待超时和独立负载退化仍保留。','',
         '最慢提交要分开看历史样本、正式配对和附加诊断。前两者没有同步读稿分段。结论以本次两台运行器各自 A/B 为准。详表及降幅在下方，不能从局部回收改善推算整机内存下降。','',
         *[f'运行 {n}，{p} 页，{key} 的四组中位数为 {fmt(a)} → {fmt(b)}，变化 {fmt(b-a)}（{fmt(100*(b-a)/a)}%）。'
           for n in sorted(set(r[0] for r in pairrows)) for p in (30,50) for key in ('sendP95Ms','fillP95Ms','privateMiB')
@@ -572,5 +624,6 @@ notes.extend(['','### 复现与解释','',
 '794-D1 复现自 Windows 普通文件。只读和共享锁在重试结束后仍拒绝替换，旧路径先写备份再尝试覆盖主文件，使备份失去独立内容。修复后原生不支持替换的文件系统仍保留兼容路径，其断电及网络卷行为未现场验证。空间不足通过写入回调抛出错误模拟，未填满磁盘。等待写入、UI 锁冲突和异常退出仍可能产生可感知延迟。','',
 '794-D2 触发实际五分钟回调而非等待五分钟。文件仍在上传控件或预览留在编辑范围时不刷新。只有站点内部状态、没有可见标记的附件无法核实。','',
 '首轮 52455557386 的工作台多行失败和 52455563228 的第二台性能退化均保留。后续 52458038183 与 52458045371 的四组结果完整保留在 earlier 文件中。原始纯净诊断 52454201496 的计时字段不同，保存在原 JSONL，不混入本轮 slow.csv。','',
+'已将 749-C2 和 761-S3 从浏览器端构造页面的回调移到 Node 端的实际断言，769-S2 从仅失败时执行的抛错行移到保护嵌套目录的条件。R09 和 R10 另以 Windows 解包后浏览器路径采集，命中记录见 p0.csv。','',
 '缺失定位的历史清理项是 746-9、746-38、746-65、755-Q2、755-Q3、761-C1、761-W3。删除证明需核对旧名称与依赖，不把其他断言当成这些删除的证据。'])
 save('审查报告.md','\n'.join(notes))
