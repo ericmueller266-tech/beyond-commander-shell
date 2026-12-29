@@ -57,7 +57,7 @@ function Expect-Failure($action,$reason) {
 # Missing or invalid storage numbers must stop before choosing any client.
 & {
     function Find-Signal { throw 'unexpected client lookup' }
-    foreach ($id in $null,0,-1,'broken',65536) {
+    foreach ($id in $null,0,-1,'broken',65536,9222.5,'9223.2') {
         $invalid = $a.PSObject.Copy()
         $invalid.cdpPort = $id
         Expect-Failure { Start-One $invalid } '账号资料编号无效'

@@ -101,6 +101,15 @@ if (!s.includes('BT_DYNAMIC_DEBUG_PORT_V1')) {
   once("        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n",
        "        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n        $psi.EnvironmentVariables['SIGNAL_DEVTOOLS_FILE'] = Join-Path ([string]$account.dataDir) 'DevToolsActivePort'\n");
 }
+// 调试端口可以重选，资料目录编号不能回退到默认账号。
+if (!s.includes('账号资料编号无效，请核对后重试。')) {
+  const start = '    function Start-One($account) {';
+  once(start, start + `
+        $storageId = 0
+        if (![int]::TryParse([string]$account.cdpPort, [ref]$storageId) -or $storageId -lt 1 -or $storageId -gt 65535) { throw '账号资料编号无效，请核对后重试。' }`);
+  once("$psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort",
+       "$psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$storageId");
+}
 // 桌面快捷方式（BT_SHORTCUT_DEBUG_PORT_V1）：照旧直接打开官方 Signal 的多开账号，但带上只听本机的调试端口（Signal 自己挑），
 // 这样之后打开指挥舱或网页端时能直接接上这个已开着的 Signal，不会报“是从别处打开的”。已有的面板快捷方式只补一次。
 if (!s.includes('BT_SHORTCUT_DEBUG_PORT_V1')) {

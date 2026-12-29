@@ -80,6 +80,11 @@ static class AccountTests
             Check(Err(() => runner.StartOne(invalid).Wait()) == "无效端口: 55536" &&
                   (int)Row("Account2")["bridgePid"] == pidBefore && runner.Status.Read(9302, web2) == "ready",
                   "start: reject overflowing LAN port before stopping an active account");
+            invalid = (JsonObject)a2.DeepClone();
+            invalid["cdpPort"] = 0;
+            Check(Err(() => runner.StartOne(invalid).Wait()) == "账号资料编号无效，请核对后重试。" &&
+                  (int)Row("Account2")["bridgePid"] == pidBefore && runner.Status.Read(9302, web2) == "ready",
+                  "invalid storage id cannot disturb a running account");
             Check(Err(() => runner.StartOne(a2).Wait()) == "" && (int)Row("Account2")["bridgePid"] == pidBefore, "start again: already ready, nothing restarted");
 
             // 记下的启动时间对不上（PID 被别的程序重用）时不能停它

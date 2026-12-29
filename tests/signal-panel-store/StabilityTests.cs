@@ -361,9 +361,9 @@ internal static class StabilityTests
                 catch (PanelStoreException ex) { return ex.PublicMessage == "账号资料编号无效，请核对后重试。"; }
                 throw new Exception("Unexpected account launch");
             }
-            int rejected = new JsonNode[] { null, 0, -1, "broken", 65536 }.Count(Refused);
+            int rejected = new JsonNode[] { null, 0, -1, "broken", 65536, 9222.5, "9223.2" }.Count(Refused);
             Console.WriteLine($"Bridge identity rejected={rejected} reached={reached}");
-            if (rejected != 5 || reached != 0) throw new Exception("Invalid profile reached client selection");
+            if (rejected != 7 || reached != 0) throw new Exception("Invalid profile reached client selection");
             if (Refused(9222) || Refused("9223") || reached != 2) throw new Exception("Legacy account unavailable");
             Console.WriteLine("PASS bridge identity checked before client selection, valid legacy ids preserved");
         }

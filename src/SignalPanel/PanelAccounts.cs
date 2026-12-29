@@ -316,8 +316,11 @@ internal sealed class AccountRunner
     public async Task StartOne(JsonObject account, CancellationToken ct = default)
     {
         string name = S(account["name"]), dataDir = S(account["dataDir"]);
-        int cdpPort = I(account["cdpPort"]), webPort = I(account["webPort"]);
+        int webPort = I(account["webPort"]);
         if (webPort < 1 || webPort > MaxWebPort) throw new PanelStoreException("无效端口: " + webPort);
+        // 桥用这个编号选择资料目录。不能把损坏的值取整或交给桥回退到默认账号。
+        if (!int.TryParse(S(account["cdpPort"]), out int cdpPort) || cdpPort is < 1 or > 65535)
+            throw new PanelStoreException("账号资料编号无效，请核对后重试。", userFacing: true);
         string signal = FindSignal();
         if (signal == null) throw new PanelStoreException("这台电脑还没装官方 Signal 桌面版。请先到 signal.org 下载安装，再回来启动账号。");
         if (!BridgePackage.IsReady(places)) throw new PanelStoreException("Signal 网页端还没装好，请重新打开 Signal 账号面板。");

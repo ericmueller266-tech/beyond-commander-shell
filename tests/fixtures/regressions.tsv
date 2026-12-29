@@ -288,3 +288,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-W6	P1	资源紧张时拒绝开窗不能自动放行下一次请求，明确同意后保留一分钟免提示	tests/launch/WindowReady.cs	PASS resource decline never grants another open
 779-I1	P1	旧版面板回退遇到无法删除的标记时不得混写程序文件，解除占用后允许重试	tests/upgrade-panel-flag.ps1	PASS locked panel marker stops rollback before copying, retry succeeds
 779-D8	P0	Signal 更新不能把之前的桌面和网页恢复任务交给同名但资料已变化的账号	tests/signal-panel-store/BackgroundTests.cs	queued update rejects changed account before launch
+779-D9	P0	Signal 资料编号无效时须在选择客户端前停止，不能误用默认账号目录	tests/signal-panel-store/StabilityTests.cs	PASS bridge identity checked before client selection, valid legacy ids preserved
