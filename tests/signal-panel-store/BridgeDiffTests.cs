@@ -35,6 +35,49 @@ static partial class BridgeDiffTests
         finally { if(!proc.HasExited) proc.Kill(true); }
     }
 
+    static void CheckChannelSnapshots(string root, string node, string script)
+    {
+        const string write = """{"op":"mutate","changes":[{"id":"deepl","baseRevision":0,"profile":{"name":"second"}}]}""";
+        const string valid = """{"version":1,"revision":1,"items":[{"id":"openai","revision":1,"profile":{"name":"A~B"}}]}""";
+        byte[] clean = Encoding.UTF8.GetBytes("\uFEFF" + valid);
+        byte[] invalid = (byte[])clean.Clone();
+        invalid[Array.IndexOf(invalid, (byte)'~')] = 0xff;
+        byte[] duplicate = Encoding.UTF8.GetBytes(valid.Replace("\"name\":", "\"n\\u0061me\":\"first\",\"name\":"));
+        foreach (string engine in new[] { "native", "prepared" })
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "channels-" + engine));
+            string file = Path.Combine(dir.FullName, "library.json"), backup = file + ".last-good";
+            int Call(string request)
+            {
+                if (engine == "native") return BeyondShell.SignalPanel.ChannelLibrary.Handle(file, request).status;
+                var psi = new ProcessStartInfo(node);
+                psi.ArgumentList.Add(script);
+                psi.ArgumentList.Add(file);
+                var result = TestProcess.Run(psi, request);
+                if (result.code != 0) throw new Exception("prepared channel store failed to run");
+                var response = JsonNode.Parse(result.stdout);
+                return (bool)response["ok"] ? 200 : (int)response["status"];
+            }
+            foreach (var (sample, bytes) in new[] { ("utf8", invalid), ("duplicate", duplicate) })
+            {
+                File.WriteAllBytes(file, bytes);
+                File.WriteAllBytes(backup, clean);
+                int read = Call("""{"op":"read"}"""), save = Call(write);
+                bool original = File.ReadAllBytes(file).SequenceEqual(bytes), previous = File.ReadAllBytes(backup).SequenceEqual(clean);
+                Console.WriteLine($"Channel sample {engine} {sample} read={read} save={save} original={original} backup={previous}");
+                Check(read == 409 && save == 409 && original && previous && dir.GetFileSystemInfos().Length == 2,
+                    $"bridge diff: channel storage blocks {sample} on {engine}");
+            }
+            File.WriteAllBytes(file, clean);
+            int saved = Call(write);
+            var data = JsonNode.Parse(File.ReadAllText(file));
+            Check(saved == 200 && Call("""{"op":"read"}""") == 200 && (int)data["revision"] == 2 &&
+                (string)data["items"][0]["profile"]["name"] == "A~B" && (string)data["items"][1]["id"] == "deepl" &&
+                File.ReadAllBytes(backup).SequenceEqual(clean) && dir.GetFileSystemInfos().Length == 2,
+                $"bridge diff: channel storage accepts restored BOM file on {engine}");
+        }
+    }
+
     public static int Run(string bundle, string node)
     {
         fails = 0;
@@ -45,6 +88,7 @@ static partial class BridgeDiffTests
             string src = bundle;
             if (bundle.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
+                CheckChannelSnapshots(temp, node, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(bundle)), "bt-channel-library.cjs"));
                 ZipFile.ExtractToDirectory(bundle, Path.Combine(temp, "bundle"));
                 src = Path.Combine(temp, "bundle", "signalwebapp-main");
             }
