@@ -89,10 +89,26 @@ function Prepare {
     if (!$existing.Count -and !$nodes.Count) { Stop-BundledNode; return }
     if (Test-Path -LiteralPath (Join-Path $settings 'storage-location.json.migration-lock')) { throw 'Signal 账号资料正在搬到新位置，请等搬完再安装。' }
     $names = @(@($before.accounts | Where-Object running | ForEach-Object name) + @($nodes | ForEach-Object Name) + @($saved.accounts) | Where-Object { $_ } | Sort-Object -Unique)
-    $record = @{ directory=$Directory; accounts=$names; nativePanel=($existing.Count -eq 1 -and $existing[0].ExecutablePath -eq $shellExe) }
+    # Keep just the identity fields. A retry must not rebind an interrupted
+    # restore to a different profile that later appeared under the same name.
+    $rows = $before.accounts
+    $config = Join-Path $root 'accounts.json'
+    if (!$existing.Count -and (Test-Path -LiteralPath $config -PathType Leaf)) { $rows = @(Read-Json $config) }
+    $profiles = @(foreach ($name in $names) {
+        $matchesForName = @($rows | Where-Object { $_.name -ceq $name })
+        if ($saved.accounts -ccontains $name) {
+            $prior = @($saved.profiles | Where-Object { $_.name -ceq $name })
+            if ($prior.Count -eq 1) { $matchesForName = $prior }
+            elseif ($matchesForName.Count -ne 1 -or !$matchesForName[0].running) { continue }
+        }
+        if ($matchesForName.Count -ne 1) { continue }
+        $row = $matchesForName[0]
+        [pscustomobject]@{name=$name; dataDir=$row.dataDir; cdpPort=$row.cdpPort; webPort=$row.webPort}
+    })
+    $record = @{ directory=$Directory; accounts=$names; profiles=$profiles; nativePanel=($existing.Count -eq 1 -and $existing[0].ExecutablePath -eq $shellExe) }
     [void][IO.Directory]::CreateDirectory($settings)
     $tmp = $journal + '.tmp'
-    [IO.File]::WriteAllText($tmp, ($record | ConvertTo-Json -Compress))
+    [IO.File]::WriteAllText($tmp, ($record | ConvertTo-Json -Depth 4 -Compress))
     if ([IO.File]::Exists($journal)) { [IO.File]::Replace($tmp,$journal,($journal+'.bak')); [IO.File]::Delete($journal+'.bak') } else { [IO.File]::Move($tmp,$journal) }
     if ($existing.Count) {
         $old = Get-Process -Id $existing[0].ProcessId
@@ -126,6 +142,17 @@ function Stop-BundledNode {
         if (!$proc.WaitForExit(8000)) { throw '指挥舱自带的网页服务没有及时退出，请重试。' }
     }
 }
+function Get-ResumeAccount($state, $name) {
+    $prior = @($saved.profiles | Where-Object { $_.name -ceq $name })
+    $current = @($state.accounts | Where-Object { $_.name -ceq $name })
+    if (!$name -or $prior.Count -ne 1 -or $current.Count -ne 1 -or
+        !$prior[0].dataDir -or $prior[0].dataDir -cne $current[0].dataDir -or
+        [int]$prior[0].cdpPort -le 0 -or [int]$prior[0].cdpPort -ne [int]$current[0].cdpPort -or
+        [int]$prior[0].webPort -le 0 -or [int]$prior[0].webPort -ne [int]$current[0].webPort) {
+        throw '无法确认升级前的 Signal 账号资料，已暂停自动恢复。请在账号面板核对后重试。'
+    }
+    return $current[0]
+}
 function Resume {
     if (!$saved) { return }
     $archive = Join-Path $Directory 'signalwebapp-main.zip'
@@ -151,16 +178,19 @@ function Resume {
     if (!$nativePanel -and $state.nodeOk -eq $false) { throw '旧版 Signal 面板缺少 Node.js，无法恢复账号。' }
     $stamp = Join-Path $state.storageRoot 'signalwebapp-main\.bridge-stamp'
     if (!(Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp).Trim() -ne $hash) { throw '正在运行的 Signal 网页端和这次安装的文件对不上。' }
-    foreach ($name in $saved.accounts) {
-        $account = $state.accounts | Where-Object { $_.name -ceq $name } | Select-Object -First 1
-        if (!$account) { throw '要重新打开的 Signal 账号已经不在账号列表里了，请打开 Signal 账号面板看一下。' }
-        if (!$account.running -and !$account.starting) { Send-Panel '/api/start' @{name=$name} }
+    # Check the whole list before issuing the first launch request.
+    $verified = @(foreach ($name in $saved.accounts) { Get-ResumeAccount $state $name })
+    foreach ($account in $verified) {
+        if (!$account.running -and !$account.starting) {
+            $expected = @{name=$account.name; dataDir=$account.dataDir; cdpPort=$account.cdpPort; webPort=$account.webPort}
+            Send-Panel '/api/start' @{name=$account.name; expectedProfile=$expected}
+        }
     }
     foreach ($name in $saved.accounts) {
         $deadline = [DateTime]::UtcNow.AddSeconds(90)
         do {
             $state = Get-State
-            $account = $state.accounts | Where-Object { $_.name -ceq $name } | Select-Object -First 1
+            $account = Get-ResumeAccount $state $name
             $build = $null
             if ([int]$account.webPort -le 0) { Start-Sleep -Milliseconds 500; continue }
             try { $build = Invoke-RestMethod -UseBasicParsing ('http://127.0.0.1:' + [int]$account.webPort + '/api/build') -MaximumRedirection 0 -TimeoutSec 2 } catch { $build = $null }

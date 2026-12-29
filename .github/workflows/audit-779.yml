@@ -374,6 +374,21 @@ jobs:
             }
           }
           if ($lines -notcontains 'PASS locked panel marker stops rollback before copying, retry succeeds') { throw 'no rollback result' }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Confirm installer requests on a temporary panel and test legacy takeover
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tests/bridge-upgrade-accounts.ps1
+          $lines = dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-app
+          $result = $LASTEXITCODE
+          $lines | ForEach-Object {
+            if ($_ -match 'installer:|error CS|^FAIL') { Write-Host "::notice title=Panel::$_" }
+            else { Write-Host $_ }
+          }
+          if ($result -or @($lines -match '^PASS installer:').Count -ne 3) { throw 'Panel launch contract failed' }
   workbench:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[size-779]') || contains(github.event.head_commit.message, '[voice-779]') || contains(github.event.head_commit.message, '[soak-779]'))
     runs-on: ubuntu-latest

@@ -18,7 +18,11 @@ function Get-Process {
 function Start-Process { throw 'Unexpected process launch' }
 function Get-State { $script:fixture }
 function Send-Panel($route, $body) {
-    if ($route -eq '/api/start') { $script:requested += $body.name }
+    if ($route -eq '/api/start') {
+        $script:requested += $body.name
+        if ($body.expectedProfile.name -cne $body.name -or !$body.expectedProfile.dataDir -or
+            !$body.expectedProfile.cdpPort -or !$body.expectedProfile.webPort) { throw 'Missing identity on launch request' }
+    }
     elseif ($route -ne '/api/exit') { throw 'Unexpected panel route' }
 }
 function Invoke-RestMethod { [pscustomobject]@{build = 'fixture'} }
@@ -51,6 +55,7 @@ try {
             Prepare
             $saved = Read-Json $journal
             if (($saved.accounts -join ',') -ne 'Account1,Account2') { throw 'Missing upgrade record' }
+            if ([IO.File]::ReadAllText($journal).Contains('original')) { throw 'Journal included unrelated data' }
             foreach ($row in $fixture.accounts) { $row.running = $false; $row.note = 'new note' }
             $second = $fixture.accounts[1]
             $old = $second.$field
@@ -59,6 +64,11 @@ try {
             try { Resume } catch { $blocked = $true }
             Write-Output "setup identity $Phase $field blocked=$blocked attempts=$($requested.Count)"
             if (!$blocked -or $requested.Count -ne 0 -or ![IO.File]::Exists($journal)) { $failures++; continue }
+            Prepare
+            $saved = Read-Json $journal
+            $blocked = $false
+            try { Resume } catch { $blocked = $true }
+            if (!$blocked -or $requested.Count -ne 0) { throw 'Repeated prepare rebound a replacement account' }
             $second.$field = $old
             Resume
             if (($requested -join ',') -ne 'Account1,Account2' -or [IO.File]::Exists($journal)) { throw 'Failed to resume verified profiles' }
