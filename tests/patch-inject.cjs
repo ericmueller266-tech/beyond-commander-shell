@@ -84,6 +84,39 @@ test('shared helpers execute once in the first matching isolated group', () => {
   }
 });
 
+test('Badoo guard watchdog follows the current document and restricts late injection',async()=>{
+  const worker=fs.readFileSync(path.join(tmp,'background/worker.js'),'utf8');
+  const built=JSON.parse(fs.readFileSync(path.join(tmp,'manifest.json'),'utf8'));
+  async function inspect(url, current=url) {
+    const pending=new Map(),event={addListener(){}},tab={id:7,url,status:'complete'};
+    let alerts=0,pings=0,files=0;
+    const document={documentElement:{append:()=>alerts++},getElementById:()=>null,
+      dispatchEvent:()=>{pings++;return true;},
+      createElement:()=>({style:{},setAttribute(){},append(){}})};
+    const chrome={runtime:{id:'extension',getManifest:()=>built,onConnect:event,onMessage:event},
+      storage:{local:{}},tabs:{query:async()=>[tab],get:async()=>tab,onActivated:event,onRemoved:event,onUpdated:event},
+      scripting:{executeScript:async o=>{
+        if(o.files){files++;return [];}
+        // Chrome serializes the function without its worker closure.
+        const fn=vm.runInNewContext('('+o.func+')',{document,URL,location:new URL(current),Event});
+        return [{result:fn(...(o.args||[]))}];
+      }}};
+    vm.runInNewContext(worker,{chrome,URL,BTStorage:{create:()=>({})},importScripts(){},
+      handleDrawerRequest(){},setInterval(){},clearTimeout(){},setTimeout(fn,ms){pending.set(ms,fn);}});
+    await new Promise(resolve=>setImmediate(resolve));
+    await pending.get(1500)?.();
+    const watch=[alerts,pings];
+    await pending.get(500)?.();
+    return [...watch,files];
+  }
+  const regional='https://usc1.badoo.com/pt/messages/fixture';
+  const counts=[await inspect(regional),await inspect('https://web.whatsapp.com/','https://example.test/'),
+    await inspect('https://example.test/region.badoo.com/'),await inspect('https://badoo.com/messages/test'),
+    await inspect('https://web.telegram.org/k/','https://web.telegram.org/login/')];
+  console.log('guard watchdog alerts, probes, file groups',JSON.stringify(counts));
+  assert.deepEqual(counts,[[1,1,2],[0,0,0],[0,0,0],[1,1,2],[0,0,0]]);
+});
+
 test('Signal scope is stable across simultaneous first opens and failed storage writes', async () => {
   const script = fs.readFileSync(path.join(tmp, 'background/worker.js'), 'utf8');
   const profile = 'bt:chrome:profile-id';

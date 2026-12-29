@@ -717,6 +717,15 @@ jobs:
             } finally {await browser.close()}
           }).catch(e=>{console.error('::error::'+e.message.split('\n')[0]+' '+e.stack.split('\n').find(s=>s.includes('recovery-copy.cjs:'))); process.exitCode=1})
           JS
+      - name: Check serialized background and guard recovery on regional hosts
+        run: |
+          set -uo pipefail
+          rc=0
+          node --test tests/patch-inject.cjs > workers.tap 2>&1 || rc=1
+          grep -E 'guard watchdog|not ok|error:|^# (pass|fail)' workers.tap | cut -c1-160 | sed 's/^/::notice::/'
+          node tests/e2e/badoo.cjs payload/resources/app/patch/inject > badoo.txt 2>&1 || rc=1
+          head -6 badoo.txt | cut -c1-160 | sed 's/^/::notice::/'
+          exit "$rc"
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')
     runs-on: ubuntu-latest
