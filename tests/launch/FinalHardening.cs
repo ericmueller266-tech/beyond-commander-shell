@@ -409,6 +409,7 @@ namespace BeyondShell
                 await BridgeSpeech.CheckLease(root);
                 await BridgeTranslation.CheckLimits();
                 await CheckFollowup();
+                await CheckPatchBuffers();
                 await CheckOptions();
                 await CheckTranslationQueue();
                 await BridgeLan.CheckLifecycle(root);
