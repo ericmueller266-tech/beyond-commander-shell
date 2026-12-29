@@ -112,7 +112,17 @@ internal static class AiKeys
         var old = id == "" ? null : list.FirstOrDefault(r => J.S(r, "id") == id);
         if (id != "" && old == null) throw new Exception("这个密钥已经不在了，请刷新后再试");
         string key = J.S(input, "key").Trim();
-        if (key == "") key = old == null ? "" : J.S(old, "key");
+        if (key == "" && old != null)
+        {
+            // 留空仅代表沿用原服务的密钥。表单显示的是掩码，改站时必须明确提供新凭据。
+            if (provider != J.S(old, "provider") || (provider == "custom" &&
+                (!Uri.TryCreate(J.S(old, "baseUrl"), UriKind.Absolute, out var previous) ||
+                 !Uri.TryCreate(J.S(input, "baseUrl").Trim(), UriKind.Absolute, out var next) ||
+                 previous.Scheme != next.Scheme || previous.Port != next.Port ||
+                 !previous.IdnHost.Equals(next.IdnHost, StringComparison.OrdinalIgnoreCase))))
+                throw new Exception("更换服务、域名或端口后，请重新填写 API Key");
+            key = J.S(old, "key");
+        }
         if (key.Length is 0 or > 4096 || key.Any(char.IsControl)) throw new Exception("请填写有效的 API Key");
         string name = J.S(input, "name").Trim();
         if (name.Length > 60) throw new Exception("名称最多 60 个字");

@@ -301,3 +301,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-D12	P0	旧面板和独立删除、迁移工具拒绝互相包含的资料目录，正常同级目录可单独清理	tests/win/panel-records.mjs	'nested profile','nested migration','sibling'
 779-D13	P0	客户资料包、整表和单条记录导入时拒绝坏编码，原表与撤销点不变，重选正常文件可继续	tests/e2e/crm-no-loss.cjs	CRM invalid bytes preserve table and rollback
 779-D14	P0	首页密钥表编号冲突时拒绝按编号删除，保留原表与备份	tests/key-recovery/Program.cs	Fixture duplicate identifier protected
+779-K1	P0	修改服务或更换自定义接口域名和端口须重新填写密钥，同站路径修改可沿用	tests/key-recovery/Program.cs	Fixture address change protected

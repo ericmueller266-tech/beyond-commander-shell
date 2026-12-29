@@ -894,7 +894,8 @@ async function aiKeyEditor(existing) {
   provider.value = existing?.provider || 'deepseek';
   if (existing) provider.disabled = true;
   const name = field('名称（自己认得就行）', existing?.name || '', '比如：公司 DeepSeek');
-  const key = el('input', { type: 'password', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'API Key', placeholder: existing ? '已填写；不改就留空' : '粘贴 API Key' });
+  const placeholder = existing?.provider === 'custom' ? '更换域名或端口请重填，其他修改可留空' : existing ? '已填写，不改可留空' : '粘贴 API Key';
+  const key = el('input', { type: 'password', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'API Key', placeholder });
   const model = field('模型（可留空，用默认）', existing?.model || '', '');
   const format = el('select', { class: 'ai-scan-select', 'aria-label': '接口协议' },
     ...[['chat', 'OpenAI 兼容 · Chat Completions'], ['anthropic', 'Claude 兼容 · Messages'], ['gemini', 'Gemini · GenerateContent']].map(([v, t]) => el('option', { value: v, text: t })));
