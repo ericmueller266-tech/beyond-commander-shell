@@ -332,7 +332,12 @@ body.g-home-in #secAll { animation: g-up .6s .16s cubic-bezier(.2, .8, .2, 1) bo
 @keyframes sp-fade { to { opacity: 1; } }
 @keyframes sp-out { to { opacity: 0; } }
 @keyframes sp-in-out { to { transform: scale(1.08); filter: blur(8px); } }
-@media (prefers-reduced-motion: reduce) { .splash * { animation-duration: .01s !important; animation-delay: 0s !important; } }
+/* 基础样式已禁用动画，启动信息不能依赖动画末帧才能读到。 */
+@media (prefers-reduced-motion: reduce) {
+  .splash h1 span, .splash .sp-sub, .splash .sp-track { opacity: 1; transform: none; filter: none; }
+  .splash .sp-ring rect { stroke-dashoffset: 0; }
+  .splash.out { opacity: 0; }
+}
 
 /* 星轨外圈的分组弧：细一点、发光；有未读的那段用霓虹品红 */
 :root[data-theme] body .bezel .arc { stroke: var(--g-accent); stroke-width: 1.6; opacity: .85; filter: drop-shadow(0 0 4px var(--g-accent)); }
@@ -389,9 +394,8 @@ body.g-home-in #secAll { animation: g-up .6s .16s cubic-bezier(.2, .8, .2, 1) bo
   -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow), 0 0 0 1px color-mix(in srgb, var(--g-accent) 18%, transparent); }
 :root[data-theme] body.menu-window { background: transparent !important; }
 
-/* ---------- R52：非最大化时，整个指挥舱（连同嵌进来的浏览器）套在一圈 6 像素的玻璃边框里，四角圆角 14 像素
-   （窗口本身由主进程裁成同样半径的圆角）。边框：半透明电光渐变 + 外沿亮线 + 内沿暗线，像一块玻璃的厚度。最大化时去掉。 ---------- */
-:root { --rim: 6px; --rim-r: 0px; }   /* R52c：不要圆角，直角玻璃边 */
+/* 普通窗口的直角边框和内容内边距共用一个宽度，最大化时同时去掉。 */
+:root { --rim: 2px; --rim-r: 0px; }
 body:not(.win-max):not(.no-round):not(.menu-window) .app { padding: var(--rim); }
 body:not(.win-max):not(.no-round):not(.menu-window)::before { content: ""; position: fixed; inset: 0; z-index: 39; pointer-events: none; border-radius: var(--rim-r); padding: var(--rim);
   background:
@@ -488,7 +492,6 @@ body.g-compat .scope::before { animation: none; }
 .notice .nt-foot { color: var(--g-ink-3); font-size: 12px; }
 @media (max-width: 640px) { .nt-list li { grid-template-columns: 1fr; gap: 1px; } }
 
-:root { --rim: 2px; }
 body:not(.win-max):not(.no-round):not(.menu-window)::before {
   background:linear-gradient(135deg,var(--g-a2),var(--g-a1)); opacity:.34;
 }
