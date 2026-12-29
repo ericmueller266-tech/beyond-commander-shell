@@ -120,6 +120,27 @@ static class BackgroundTests
                     Console.WriteLine($"{(refused?"PASS":"FAIL")} queued update rejects changed account before launch");
                     if (!refused) fails++;
                 }
+                if (stage == "profile-waiting")
+                {
+                    // Hold the first queue slot so the requested account cannot start during dispatch.
+                    foreach (string name in names) app.Queue.Cancel(name);
+                    app.Queue.Enqueue(names[1]);
+                    string route = path == "/api/stop" ? "/api/start" : path;
+                    var json = route == "/api/start" ? new JsonObject { ["name"] = names[0] }
+                        : new JsonObject { ["op"] = "start", ["workspace"] = ws.DeepClone() };
+                    using var body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()));
+                    var req = new HttpTests.FakeRequest { Method="POST", Path=route, RawUrl=route, Body=body, ContentLength=body.Length };
+                    req.Headers["Authorization"]="Bearer fixture";
+                    req.Headers["X-Signal-Panel"]="1";
+                    if (server.Dispatch(req).GetAwaiter().GetResult().Status != 200 || !app.Queue.Pending.Contains(names[0]))
+                        throw new Exception("Expected manual launch to wait");
+                    ReplaceProfile();
+                    bool done = SpinWait.SpinUntil(() => { app.Queue.Pump(); return !app.Queue.Busy; }, 5000);
+                    bool refused = done && app.Queue.AccountErrors.TryGetValue(names[0], out string error)
+                        && error == "账号资料已变化，请重新选择账号。";
+                    Console.WriteLine($"{(refused?"PASS":"FAIL")} manual queue identity {route}");
+                    if (!refused) fails++;
+                }
             }
             finally { dir.Delete(true); }
         }
