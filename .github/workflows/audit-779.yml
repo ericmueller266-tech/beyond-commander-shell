@@ -719,6 +719,34 @@ jobs:
           foreach ($check in 'PASS ambiguous contact','PASS recovered account') {
             if (!(Select-String -Quiet -Path check.txt -SimpleMatch $check)) { throw 'snapshot check missing' }
           }
+  recent-contract:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[recent-contract-779]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /Signal-web/signalwebapp-main.zip
+      - run: |
+          python3 - <<'PY'
+          import zipfile,re
+          data=zipfile.ZipFile('Signal-web/signalwebapp-main.zip')
+          for path in data.namelist():
+              if not path.endswith(('.js','.mjs')) or '/node_modules/' in path: continue
+              name=path.split('/',1)[1]
+              if name not in ('test/adult-gif-sources-r6.test.mjs','test/adult-gif-service.test.mjs'): continue
+              out=[]
+              lines=data.read(path).decode('utf8').splitlines()
+              for n,line in enumerate(lines,1):
+                  if len(line)>550: continue
+                  if len(line)<550:
+                      out.append(str(n)+' '+line.replace('%','%25'))
+              for i in range(0,len(out),24):
+                  print('::notice title=Source::'+name+'%0A'+'%0A'.join(out[i:i+24]))
+          PY
   recents:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[recents-779]') || contains(github.event.head_commit.message, '[soak-779]'))
     runs-on: windows-latest
