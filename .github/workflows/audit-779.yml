@@ -734,10 +734,6 @@ jobs:
           Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $test
           $app = Join-Path $test 'signalwebapp-main'
           $patch = Resolve-Path 'installer/signal-recent.patch'
-          $service = Get-Content -Encoding utf8 (Join-Path $app 'src/adult-gif-service.js')
-          Write-Host ("::notice title=Contract::" + ($service[515..543] -join '%0A'))
-          $script = Get-Content -Encoding utf8 (Join-Path $app 'src/server.js')
-          Write-Host ("::notice title=Handler::" + ($script[474..488] -join '%0A'))
           git -C $app -c core.autocrlf=false apply --no-index --whitespace=nowarn "$patch" 2>&1 | ForEach-Object {Write-Host "::notice title=Patch::$_"}
           if ($LASTEXITCODE) {throw 'Fallback patch failed'}
           node tests/signal-recents.mjs $app 2>&1 | ForEach-Object {Write-Host "::notice title=Fallback::$_"}
@@ -1215,13 +1211,15 @@ jobs:
           if ((git -C payload rev-parse HEAD) -ne '13767995f1a9b1014e68a8ae7278143052b73b11') {throw 'payload'}
           node tools/build-patch-bundle.cjs payload/resources/app/patch
           if ($LASTEXITCODE) {throw 'bundle'}
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory payload/Signal-web
+          try { ./installer/Prepare-SignalBridge.ps1 -BundleDirectory payload/Signal-web }
+          catch { Write-Host "::notice title=Preparation::$($_.Exception.Message)"; throw }
           Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath panel
           npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1
           if ($LASTEXITCODE) {throw 'playwright'}
           npx playwright install chromium
           if ($LASTEXITCODE) {throw 'chromium'}
-          node tests/e2e/signal-translation-panels.cjs panel/signalwebapp-main payload/resources/app/patch/inject | Tee-Object -FilePath "$env:RUNNER_TEMP/panel.txt"
+          node tests/e2e/signal-translation-panels.cjs panel/signalwebapp-main payload/resources/app/patch/inject 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/panel.txt"
+          Get-Content "$env:RUNNER_TEMP/panel.txt" | Select-String -Pattern 'PASS recent|waiting for|Timeout|Error:|panels.cjs:\d+' | Select-Object -First 8 | ForEach-Object { Write-Host "::notice title=Picker::$($_.Line)" }
           if ($LASTEXITCODE) {throw 'panel'}
           if (!(Select-String -LiteralPath "$env:RUNNER_TEMP/panel.txt" -SimpleMatch 'PASS prepared voice receipts')) {throw 'voice'}
           Write-Host '::notice title=Voice::Prepared bridge passed restarted, failed, mismatched and confirmed receipts'
@@ -1309,7 +1307,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import os,time,re,io,zipfile,subprocess,json
-          run='52402170217'
+          run='52422748720'
           path='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'
           def api(route): return subprocess.check_output(['gh','api',path+route])
           seen=set()
@@ -1328,7 +1326,7 @@ jobs:
               assert traces or failures
           for _ in range(34):
               info=json.loads(api('runs/'+run))
-              assert info['head_sha']=='23bf31b54cc8cc29848f622422c1c6c05c0f2913' and info['head_branch']=='codex/full-audit-779'
+              assert info['head_sha']=='e4999182931864075ea91b3915b8ec188eb04105' and info['head_branch']=='codex/full-audit-779'
               jobs=json.loads(api('runs/'+run+'/jobs?per_page=100'))['jobs']
               for j in jobs:
                   if j['conclusion']!='failure' or j['id'] in seen:continue
