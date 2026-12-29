@@ -8,11 +8,7 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  full:
-    strategy:
-      fail-fast: false
-      matrix:
-        role: [A, B]
+  load:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -22,80 +18,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Reproduce multiline confirmation with identical real editor fixture
+      - name: Validate structural release and recorded samples across all cohorts
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          git fetch --depth=1 --no-tags origin "$BASE"
-          git worktree add --detach comparison "$BASE"
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          python - <<'PY'
-          from pathlib import Path
-          src=Path('tests/e2e/safe-composer.cjs').read_text()
-          src=src.replace("    await page.waitForFunction(()=>window.sent.length>0);","""
-              try {await page.waitForFunction(()=>window.sent.length>0)}catch(e){
-                const {field,send,status}=await ui.snapshot();
-                console.log('::notice::timeout',JSON.stringify({
-                  sent:(await sent()).length,fieldLength:field.value.length,native:(await native()).length,
-                  busy:field.busy,focus:field.focused,button:send.visible,clickable:send.clickable,
-                  notice:status.visible,blocked:status.value.includes('未发送'),pending:status.value.includes('正在'),
-                  stale:status.value.includes('旧草稿'),error:errors.length,hookNames:Object.keys(host.hooks),
-                  summary:['未发送','核对','草稿','不一致','请','发送','重试','遮挡','连接','未就绪','写入','变化','失败','回填','清空'].filter(k=>status.value.includes(k)),
-                  stages:observed.slice(-15)}));
-                throw e;
-              }""")
-          src=src.replace("    await host.attach(session,log);","""
-              const raw=session.send.bind(session);
-              session.send=async (method,d)=>{
-                const response=await raw(method,d);
-                if(method==='Runtime.evaluate'&&d.expression.startsWith('typeof __btPump')&&Array.isArray(response.result?.value))
-                  for(const m of response.result.value)if(m.op==='verifyDraft')observed.push(m.data.stage);
-                return response;
-              };
-              await host.attach(session,log);""").replace("  let ui;","  let ui;const observed=[];")
-          src=src.replace("      await expectSent(rootText);","      console.log('::notice::retry',retry,observed.slice(-6).join(','));await expectSent(rootText);")
-          Path('tests/e2e/full-794.cjs').write_text(src)
-          PY
-          path=payload/resources/app/patch/inject
-          if [[ "${{ matrix.role }}" == A ]]; then path=comparison/$path; fi
-          if ! node tests/e2e/full-794.cjs "$path" > "$RUNNER_TEMP/result" 2>&1; then
-            grep -E '^::notice::|full-794.cjs:[0-9]+' "$RUNNER_TEMP/result" | sed 's:.*full-794.cjs\::line :g'
-            exit 1
-          fi
-          grep '^::notice::' "$RUNNER_TEMP/result"
-  schema:
+          node --test tests/performance-budget.cjs tests/stability-registry.cjs
+          node tests/e2e/stability-run.cjs load > "$RUNNER_TEMP/output" 2>&1 || { grep -E 'Error|\.cjs:[0-9]+|RELEASE ' "$RUNNER_TEMP/output" | tail -15; exit 1; }
+          grep -h '^RELEASE ' stability-results-*/run.log | sed 's/^/::notice::/'
+  previous:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Validate the report parser on previous paired runs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 -m py_compile tools/audit-794-report.py
-          python3 - <<'PY'
-          from pathlib import Path
-          s=Path('tools/audit-794-report.py').read_text().replace("job=int(","head='6ba037282fb61bbc09de49aecce480f2cc03cbfa'\njob=int(").replace("range(80)","range(1)").replace("time.sleep(90)","break")
-          s=s.replace("fixed+[job]","[n for n in fixed if n not in [52455557386,52455560498,52455563228,52455566185]]+[job]").replace("if n in fixed and n>52455117054","if n in fixed and n>52455117054").replace("runs+=","fixed=[n for n in fixed if n not in [52455557386,52455560498,52455563228,52455566185]]\nruns+=")
-          exec(compile(s,'report-preview','exec'))
-          print('::notice::schema validation',len(pairrows),len(ledger),len(mapping),len(matrix))
-          for n in set(row[0] for row in detail):
-            print('::notice::peak',max((row for row in detail if row[0]==n),key=lambda row:row[9]))
-          PY
-  prior:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Read test locations and outcomes
+      - name: Read anonymous counters for each full sequence
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python - <<'PY'
-          import os,subprocess,re
+          import os,re,subprocess,json
           repo=os.environ['GITHUB_REPOSITORY']
-          n=52456836112
-          log=subprocess.run(['gh','run','view',str(n),'-R',repo,'--log'],capture_output=True).stdout.decode(errors='replace')
-          for l in log.splitlines():
-            if 'workspace' in l and '##[notice]' in l:print('::notice::',l.split('##[notice]')[-1][:210])
+          for n in [52457227213,52456836112]:
+            jobs=json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/actions/runs/{n}/jobs?per_page=40']))['jobs']
+            print('::notice::',n,[(j['name'],j['conclusion']) for j in jobs])
+            s=subprocess.run(['gh','run','view',str(n),'-R',repo,'--log'],capture_output=True).stdout.decode(errors='replace')
+            for l in s.splitlines():
+              if '##[notice]' in l and re.search(r'timeout \{|peak \[|retry |schema validation|coverage Counter|^.*?##\[notice\] [^ ]+ P[1-3] ',l):
+                print('::notice::',l.split('##[notice]')[-1][:480])
+            print('::notice::failure',n,re.findall(r'not ok \d+ - [\w .-]{1,80}|line [0-9]+:[0-9]+|Error: [a-z -]{2,38}',s)[-5:])
           PY

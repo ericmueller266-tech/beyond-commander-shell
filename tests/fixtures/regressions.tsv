@@ -324,3 +324,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-P1	P2	稳定重绘不重复写入输入框提示和辅助功能属性	tests/e2e/composer-render.cjs	stable layout must not rewrite composer accessibility attributes
 794-M3	P1	断线期间超时写入和取消请求在重连后不重放	tests/e2e/runtime-queue.cjs	reconnect must not replay expired writes or aborted fetches
 794-M4	P1	Signal 旧工具栏可回收且存活观察器随守护退出	tests/e2e/runtime-queue.cjs	observer registry must not pin discarded desktop editors
+794-G4	P1	高负载关闭后全部页面和隔离上下文已释放，资源汇总可逐页复算	tests/performance-budget.cjs	detects retained contexts

@@ -4,10 +4,19 @@ const sizes=[1,5,10,20,25,30,50];
 const precise=(value,expected,name)=>{
   assert(Number.isFinite(value)&&Math.abs(value-expected)<.011,name+' differs from samples');
 };
+// The load driver creates a fresh isolated context for every tab. Once a
+// cohort closes, neither a context nor a CDP page target may survive it.
+// Remaining browser/GPU memory is measured separately, without a forced GC.
+function verifyRelease(info,pages){
+  assert.deepEqual(info,{pages,closed:pages,contexts:0,targets:0},'incomplete page release');
+}
 function verifyLoad(lines){
   const events=lines.filter(l=>l.startsWith('SAMPLES ')||l.startsWith('LOAD '));
   assert.equal(events.length,2*sizes.length,'missing samples or duplicate load');
+  const releases=lines.filter(l=>l.startsWith('RELEASE '));
+  assert.equal(releases.length,sizes.length,'missing release samples');
   return sizes.map((pages,i)=>{
+    verifyRelease(JSON.parse(releases[i].slice(8)),pages);
     assert(events[i*2].startsWith('SAMPLES ')&&events[i*2+1].startsWith('LOAD '),'sample order');
     const sample=JSON.parse(events[i*2].slice(8)), row=JSON.parse(events[i*2+1].slice(5));
     assert.equal(sample.pages,pages);
@@ -49,6 +58,12 @@ function verifyLoad(lines){
       (byRoute[route]??=[]).push(sample.send[k]);
     }
     if(pages>=30)assert.equal(Object.keys(byRoute).length,12);
+    for(const key of ['longTasks','nodes','hiddenControls','heapMiB','retainedMiB','listeners','layouts','taskMs']){
+      const xs=sample.renderers[key.replace('MiB','Bytes').replace('taskMs','taskSeconds')];
+      assert(xs.length===pages&&xs.every(v=>Number.isFinite(v)&&v>=0),'missing renderer samples');
+      const total=xs.reduce((s,x)=>s+x,0);
+      assert.equal(row[key],key.endsWith('MiB')?Math.round(total/1048576):key==='taskMs'?Math.round(total*1000):total,key+' raw mismatch');
+    }
     for(const key of ['rssMiB','anonymousMiB','cpuMs','processes']){
       if(key==='rssMiB'||key==='anonymousMiB'){
         if(process.platform!=='linux'&&row[key]==null)continue;
@@ -89,4 +104,4 @@ function verifyBuilds(base,head,git){
   assert.equal(git('comparison'),base,'comparison checkout mismatch');
   assert.equal(git('.'),head,'candidate checkout mismatch');
 }
-module.exports={verifyLoad,verifySoak,verifyBuilds};
+module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease};

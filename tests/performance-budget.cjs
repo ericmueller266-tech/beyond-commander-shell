@@ -20,8 +20,16 @@ function sample(change=()=>{}) {
     row.fillMs=90;
     for(const summary of Object.values(row.latency))
       Object.assign(summary,{mean:summary.p95,median:summary.p95,max:summary.p95,over500:0});
+    Object.assign(row,{listeners:250,layouts:60,taskMs:420});
+    raw.renderers={};
+    for(const key of ['longTasks','nodes','hiddenControls','heapMiB','retainedMiB','listeners','layouts','taskMs']){
+      const unit=key.replace('MiB','Bytes').replace('taskMs','taskSeconds');
+      raw.renderers[unit]=Array(pages).fill(0);
+      raw.renderers[unit][0]=row[key]*(key.endsWith('MiB')?1048576:key==='taskMs'?0.001:1);
+    }
     change(row,raw);
-    lines.push('SAMPLES '+JSON.stringify(raw),'LOAD '+JSON.stringify(row));
+    lines.push('SAMPLES '+JSON.stringify(raw),'LOAD '+JSON.stringify(row),
+      'RELEASE '+JSON.stringify({pages,closed:pages,contexts:0,targets:0}));
   }
   lines.push('PASS load 2026-12-29');
   return measurements(lines.join('\n'),'baseline');
@@ -50,6 +58,16 @@ test('rejects forged peaks, invalid input phases and substituted process counter
   verifyBuilds(a,b,d=>d==='.'?b:a);
   assert.throws(()=>verifyBuilds(a,a,()=>a),/identical/);
   assert.throws(()=>verifyBuilds(a,b,()=>b),/checkout mismatch/);
+});
+
+test('detects retained contexts, page targets and incomplete renderer measurements',()=>{
+  const {verifyRelease}=require('./e2e/performance-evidence.cjs');
+  const good={pages:50,closed:50,contexts:0,targets:0};
+  verifyRelease(good,50);
+  for(const key of ['closed','contexts','targets'])assert.throws(()=>verifyRelease({...good,[key]:1},50),/incomplete page release/);
+  assert.throws(()=>sample(row=>row.longTasks=0),/raw mismatch/);
+  assert.throws(()=>sample((_,raw)=>raw.renderers.nodes.pop()),/renderer samples/);
+  assert.throws(()=>sample(row=>row.retainedMiB--),/raw mismatch/);
 });
 
 test('detects recurring isolated slow sends and persistent route degradation',()=>{
