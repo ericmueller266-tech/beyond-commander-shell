@@ -8,55 +8,40 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  reason:
+  pof:
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
-      - name: Classify failures using stack locations and counts only
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare list membership on both sides of a visibility and recycling change
         run: |
-          python - <<'PY'
-          import io,re,os,subprocess,json,zipfile,statistics as st,math
-          from collections import Counter
-          repo=os.environ['GITHUB_REPOSITORY']
-          def read(path):
-              return subprocess.check_output(['gh','api','repos/'+repo+'/'+path])
-          def rank(x):return round(sorted(x)[math.ceil(len(x)*.95)-1],2)
-          for n in [52545464839,52545476666,52550150930,52550163325,52552399356,52552412753]:
-              if n==52552399356:
-                  logs=subprocess.check_output(['gh','run','view',str(n),'-R',repo,'--log']).decode('utf8','replace')
-                  print('::notice::error',re.findall(r'(?:HTTP \d+|[35]0 \w+ [\d.]+ -> [\d.]+|(?:30|50) pages[: ,a-zA-Z0-9]+|[a-z0-9-]+\.cjs:\d+)',logs)[-15:])
-              for a in json.loads(read(f'actions/runs/{n}/artifacts'))['artifacts']:
-                  if not a['name'].startswith('replay-'):continue
-                  z=zipfile.ZipFile(io.BytesIO(read(f"actions/artifacts/{a['id']}/zip")))
-                  for f in z.namelist():
-                      if not f.endswith('pairs.json'):continue
-                      pairs=json.loads(z.read(f))['pairs']
-                      for role in 'AB':
-                          allsteps=[];stat=[];first=[];last=[];worst=[];tail=[]
-                          keys=['ready','click','select','insert','read']
-                          for i,p in enumerate(pairs):
-                              file=next(x for x in z.namelist() if x.endswith(p[role+'Log']))
-                              raw=[json.loads(l[8:]) for l in z.read(file).decode().splitlines() if l.startswith('SAMPLES ')][-1]
-                              assert raw['pages']==50
-                              for j,row in enumerate(raw['fillSteps']):
-                                  v=raw['fill'][j]
-                                  steps=[row[k] for k in keys]
-                                  allsteps.append(steps)
-                                  (first if j<10 else last).append(v)
-                                  if v>100:tail.append((i+1,j+1,(3*j)%50%12,keys[steps.index(max(steps))],round(v)))
-                              worst.extend([(round(t),i+1,j+1) for j,t in enumerate(raw['send'])])
-                              b=p[role][-1]
-                              stat.append([*[round(b[k],1) for k in ['fillP95Ms','sendP95Ms','longTasks','layouts','cpuMs']],round(p[role+'Start']['load'][0],2)])
-                          print('::notice::stages',n,role,stat,'parts',[rank(x) for x in zip(*allsteps)],'first+rest',rank(first),rank(last),'tail',len(tail),dict(Counter(t[3] for t in tail)),sorted(tail,key=lambda t:-t[-1])[:5],'peak',sorted(worst,reverse=True)[:3])
-          import pathlib
-          for file in pathlib.Path('frontend').rglob('*'):
-              if file.suffix not in ('.in','.js'):continue
-              lines=file.read_text().splitlines()
-              ids=[i+1 for i,l in enumerate(lines) if re.search("['\\\"]scroll['\\\"]|requestAnimationFrame\\(",l)]
-              if ids and ('core' in str(file) or 'translate' in str(file)):print('::notice::targets',file.name,ids[:24])
-          PY
+          set -eu
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          git fetch --depth=1 --no-tags origin a4c6bd23396e9a0f677dfa28d34ebf808165f09c
+          mkdir before
+          git archive a4c6bd23396e9a0f677dfa28d34ebf808165f09c -- frontend tools | tar -x -C before
+          (cd before && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          rc=0
+          for arg in 'before/payload/resources/app/patch/inject' 'payload/resources/app/patch/inject before/payload/resources/app/patch/inject'; do
+            if node tests/e2e/pof-membership.cjs $arg > "$RUNNER_TEMP/res" 2>&1; then
+              [[ $arg != before* ]] || rc=1
+            else
+              grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|TypeError|ReferenceError|SyntaxError|[a-zA-Z]+ is not defined|[a-zA-Z]+ is not a function|stale list)' "$RUNNER_TEMP/res" | head -5 | sed 's/^/::notice::/' || true
+              if [[ $arg != before* ]] || ! grep -q 'stable long POF' "$RUNNER_TEMP/res"; then rc=1; fi
+            fi
+            grep -E '^::notice::POF' "$RUNNER_TEMP/res" || true
+          done
+          if [[ $rc != 0 ]]; then exit $rc; fi
+          node --test tests/adapters.cjs
+          node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject > "$RUNNER_TEMP/sites" 2>&1
+          grep -c '^PASS' "$RUNNER_TEMP/sites" | sed 's/^/::notice::sites /'
   profile:
     runs-on: ubuntu-latest
     timeout-minutes: 15
