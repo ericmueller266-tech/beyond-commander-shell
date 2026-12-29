@@ -1449,9 +1449,9 @@ jobs:
               assert info['head_sha']=='6a69bb7807aa60669eacca2d05bd9dddf8b19ad0' and info['head_branch']=='codex/full-audit-779'
               jobs=json.loads(api('runs/'+run+'/jobs?per_page=100'))['jobs']
               for j in jobs:
-                  if j['conclusion']!='failure' or j['id'] in seen:continue
+                  if j['id']!=162195270848 or j['conclusion']!='failure' or j['id'] in seen:continue
                   single=subprocess.run(['gh','api',path+'jobs/'+str(j['id'])+'/logs'],capture_output=True)
-                  if single.returncode==0 and b'tests/' in single.stdout: log=single.stdout
+                  if single.returncode==0 and b'PASS prepared panel' in single.stdout: log=single.stdout
                   elif info['status']=='completed':
                       with zipfile.ZipFile(io.BytesIO(api('runs/'+run+'/logs'))) as z:
                           log=b'\n'.join(z.read(p) for p in z.namelist() if j['name'] in p and p.endswith('.txt'))
