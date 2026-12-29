@@ -952,7 +952,7 @@ jobs:
                   print('::notice title=Diagnosis::',run,job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],trace[-8:],issues[-8:],points[-4:])
           PY
   sidebar:
-    if: contains(github.event.head_commit.message, '[sidebar-779]') || contains(github.event.head_commit.message, '[imports-779]') || contains(github.event.head_commit.message, '[records-779]') || contains(github.event.head_commit.message, '[settings-779]')
+    if: contains(github.event.head_commit.message, '[sidebar-779]') || contains(github.event.head_commit.message, '[imports-779]') || contains(github.event.head_commit.message, '[records-779]') || contains(github.event.head_commit.message, '[settings-779]') || contains(github.event.head_commit.message, '[pet-779]')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -967,6 +967,13 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Verify a held key save using synthetic accounts and a local image stub
+        if: contains(github.event.head_commit.message, '[pet-779]') || contains(github.event.head_commit.message, '[settings-779]')
+        run: |
+          set -eo pipefail
+          node tests/e2e/pet-actions.cjs payload/resources/app/ui 2>&1 | tee pet.log || { grep -E 'Pet receipt|TimeoutError|AssertionError|Error:|pet-actions.cjs:|waiting for' pet.log | cut -c1-160 | sed 's/^/::error::/'; exit 1; }
+          grep '^Pet receipt' pet.log | sed 's/^/::notice::/'
+          node --test tests/stability-registry.cjs
       - name: Retry channel editing and cancel local analysis in the packaged UI
         if: contains(github.event.head_commit.message, '[settings-779]')
         run: |

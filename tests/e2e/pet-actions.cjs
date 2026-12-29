@@ -26,7 +26,12 @@ const ui=path.resolve(process.argv[2]);
       const aiKeys=async()=>[{id:'commander-v',name:'绘图',provider:'venice',model:'text-only'},...window.savedKeys.map(k=>({id:k.id,provider:k.provider,mask:'•••• '+k.key.slice(-4)}))];
       window.modelQueries=[];
       const petModels=async service=>{window.modelQueries.push(service);return {models:['fixture-edit-'+window.modelQueries.length]};};
-      const aiKeySave=async r=>{window.savedKeys.push({...r,id:'commander-1'});return {ok:true,id:'commander-1'};};
+      const aiKeySave=async r=>{
+        if(window.holdSave){window.pendingSaves++;await window.holdSave;}
+        if(window.failSave)return {ok:false,error:'fixture unavailable'};
+        const id='commander-'+(window.savedKeys.length+1);
+        window.savedKeys.push({...r,id});return {ok:true,id};
+      };
       window.localCalls=[];window.bt=new Proxy({},{get:(o,k)=>k==='healthSnapshot'?async()=>({checks:[{id:'patch',name:'补丁状态',level:'ok',text:'正常'}],focus:[],issues:[],embedded:1,disconnected:0}):k==='healthFix'?async v=>{window.localCalls.push(v);return true;}:k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'||k==='generatePetPortrait'?fakeAi:k==='petModels'?petModels:k==='aiKeys'?aiKeys:k==='aiKeySave'?aiKeySave:k==='on'?()=>{}:()=>Promise.resolve(null)});});
     await page.route('https://beyond.ui/**',async r=>{const f=path.basename(new URL(r.request().url()).pathname)||'index.html',src=path.join(ui,f);if(fs.existsSync(src))await r.fulfill({path:src});else await r.abort();});
     await page.goto('https://beyond.ui/index.html');
@@ -254,6 +259,28 @@ const ui=path.resolve(process.argv[2]);
     await page.getByRole('button',{name:'用模板做新动作'}).click();
     await page.getByText(/已加进右键菜单/).waitFor();
     assert.equal(await page.locator('.pet-menu-row').count(),5);
+    await page.getByText('AI 定制形象与风格',{exact:true}).click();
+    const secret=page.getByLabel('图像 API 密钥',{exact:true});
+    const upload=page.getByRole('button',{name:'上传并生成',exact:true});
+    await page.getByLabel('AI 参考照片').setInputFiles({name:'copy.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')});
+    await secret.fill('second-fixture');
+    const start=await page.evaluate(()=>{window.failSave=true;return window.aiCalls.length;});
+    await upload.click();
+    await page.getByText(/密钥没有保存.*fixture unavailable/).waitFor();
+    assert.equal(await upload.isEnabled(),true);
+    assert.equal(await secret.inputValue(),'second-fixture');
+    assert.equal(await page.evaluate(()=>window.aiCalls.length),start);
+    await page.evaluate(()=>{
+      window.failSave=false;window.pendingSaves=0;
+      window.holdSave=new Promise(resolve=>window.finishSave=resolve);
+    });
+    await upload.dblclick();
+    const pending=await page.evaluate(()=>{window.finishSave();return window.pendingSaves;});
+    await page.getByText('已生成，保存即可使用。',{exact:true}).waitFor();
+    const result=await page.evaluate(n=>[window.savedKeys.length,window.aiCalls.slice(n).map(c=>c[0])],start);
+    console.log('Pet receipt',JSON.stringify({pending,saved:result[0],generated:result[1].length,selected:result[1][0]==='@saved:commander-2'}));
+    assert.deepEqual(result[1].slice(0,1),['@saved:commander-2'],'portrait uses newly saved account');
+    assert.deepEqual([pending,...result],[1,2,['@saved:commander-2']],'one key save and one portrait per selection');
     assert.deepEqual(failures,[]);
     console.log('pet-actions: ok');
   }finally{await browser.close();}
