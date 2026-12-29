@@ -423,3 +423,69 @@ tests/signal-panel-store/EventTests.cs	all	顺序和去重，慢客户端阻塞�
 src/SignalBridge/BridgeLink.cs	all	登录阶段切换、断连判别和单次提交保护，只传指定控件值。
 src/SignalBridge/native-link-view.js	all	限定安装表单可见文本框，依据标签与索引再核对，控件数变更拒绝。不使用真实登录。
 tests/signal-panel-store/LinkTests.cs	all	模拟登录阶段、输入长度与数量、重复提交、断线迟到及上下文丢失。
+src/SignalBridge/BridgeGiphy.cs	all	密钥更新文件、搜索分页、预览限制、配文与引用、下载后复核上下文；未联网，收取超时后仍允许保存格式有效的配置。
+tests/signal-panel-store/GiphyTests.cs	all	假响应覆盖重定向、密钥保存、大小、错误配文、下载中换上下文以及合法单次提交。
+src/SignalBridge/BridgeLocalInfo.cs	all	地区名分用途缓存、两个并发槽、预报和新闻聚合、失败降级。外部查询仅审阅，未发送地址。
+tests/signal-panel-store/LocalInfoTests.cs	all	合成地理及 RSS、告警失败、天气解析、缓存不共享返回对象、空查询不发请求。
+src/SignalBridge/BridgeLoginWindow.cs	all	扫码开始时只提示一次，连接失败不按解绑处理，忙标记与取消后释放、子进程管道和超时退出。
+src/SignalBridge/BridgePreview.cs	all	各次重定向复核，媒体类型及实际读写数量限制，断流、取消和上游释放；代理限定。
+src/SignalBridge/BridgeModels.cs	all	仅接收指定服务和只读请求，行数及体积上限，离线模型过滤和失败提示。
+tests/signal-panel-store/ModelTests.cs	all	用替代客户端验证方法、额外字段、重复模型、空列表与超大响应。
+src/SignalBridge/BridgeReadApi.cs	all	状态、账号与聊天、备注搜索、时区、历史和报错边界。桌面历史核对会话及资料端口，过滤撤回、单次与过期记录。
+src/SignalBridge/BridgeLan.cs	all	1–266 账户和网段、与 Node 记录互通。267–603 配置轮换、证书租用及连接注销。604–994 按来源和会话限制，事件流沿用服务取消，普通请求限时。LanTests 回环覆盖，未请求防火墙，留意并发大请求缓存和设置重载竞态。
+tests/signal-panel-store/LanTests.cs	all	标准向量、事件流超时、登录和注销、主机专属路由、附件边界和缺失证书重启限回环。另查登录轮次与无 Node 安装，未模拟企业网络。
+src/SignalBridge/PanelServices.cs	all	子进程私有管道按 GUID 分流，32 在途上限，单项繁忙、取消或断流回收。服务路由和恢复登录与 mjs 对应，丢帧要靠调用端超时。
+src/SignalBridge/BridgeThumbnail.cs	all	发送预览先预热再按视频 ID 限域限时取图，错误不阻断无图发送。未请求真实图片。
+src/SignalBridge/BridgeMedia.cs	all	1–132 按种类、消息、序号与指纹合并读取，前后验证且不存短效内容，头像有两分钟陈旧窗口。133–195 分段及 ETag，非白名单附件下载。
+src/SignalBridge/BridgeMediaFormat.cs	all	1–114 截取与 GIF 帧。115–252 隔离目录、单转换闸门、视频一次后备共用限时、清理子进程。透传同格式还依赖上游判大小。
+tests/signal-panel-store/MediaTests.cs	all	受控时钟和异步闸门验证合并读取、撤回、同长替换、短效、分段、沙箱和帧率后备，实际编码另验。
+src/SignalBridge/BridgeSpeech.cs	all	1–180 跨号租约、子进程限时和关闭排空。181–285 校验路径和清单、探测缓存、回退前版。遗留任务锁和失效 PID 可能暂阻新任务。
+src/SignalBridge/BridgeSpeech.Install.cs	all	下载按固定大小摘要，隔离解压预检，换目录后再检，失败回置备份。盘被占时仍可能留下暂存。
+src/SignalBridge/BridgeSpeech.Media.cs	all	将调用取消和实例关闭传给媒体转换器，关闭时映射服务错误。
+src/SignalBridge/WebAudio.cs	all	面板按范围及消息编号串行访问，一次取音，指纹去重、半小时过期、关闭等待。并发队列按件数限制并非字节限额。
+src/SignalBridge/BridgeSpeech.Jobs.cs	all	1–159 以账户、会话、消息、序号和指纹校验缓存，短效不写盘。160–247 限音轨时长，复查原件后仅当前任务可发布。普通结果在本机最多保留一周，依赖定时清理。
+tests/signal-panel-store/SpeechTests.cs	all	假识别进程核对组件变动和回退、任务锁、网页隔离、取消重开、Node 互读、GIF 单帧、超时清进程。未评价真实识别率。
+tests/signal-panel-store/LogStub.cs	all	面板隔离编译替身只输出测试入参，无生产日志脱敏行为。
+src/SignalBridge/BridgeAdultGifs.cs	all	1–369 来源、媒体识别与词表。370–625 翻译、建议和分页。626–959 供应商列表与限量下载。960–1236 常用记录及发送二次查在线上下文。多桥共用文件，局域网读和写盘失败回执见专项。
+tests/signal-panel-store/AdultGifTests.cs	all	假响应和回环代理核对拦截、取消、缓存满后重试、中文配文与成功近期列表，原测试只查同一实例内存。
+tests/signal-panel-store/PolishTests.cs	all	回环代理、限流、错误过滤、历史翻译命中、定期清理和密文并发。保留跨通道已有译文为既定行为。
+tests/signal-panel-store/ReadDiffTests.cs	all	1–230 Node 与本机路由逐次比较状态、字段和写调用。231–321 多写者笔记、迟到身份与单次确认并发，验证八次请求仅一次发送。
+tests/signal-panel-store/CdpTests.cs	all	1–157 模拟回环调试和安装应答。158–397 上下文重放、重命名、撤销和歧义。398–665 端口归属、重连、取消、路由、SSE 请求。动态端口用模拟所有者。
+installer/signal-adult-gif-search.patch	all	建议与搜索同查禁用词，导航和无结果页过滤，真实页面变动有解析风险，新增用例均为模拟响应。
+installer/media-format.js	all	Node 回退媒体转换先查精简组件，单任务、帧校验、宽度和时长限制。与 C# 不同，两个视频编码器独立计时，实际诊断最后一行可见。
+installer/media-result.patch	all	本地选择器拆分来源和编码失败，转换状态限定错误码。核对裁剪参数需结合准备后的服务。
+tests/media-format.cjs	all	隔离 ESM 假进程精确验证两次转码参数、帧率和剪辑条件。
+tests/win/media-format-real.mjs	all	实际样本全量和片段两种格式，GIF 帧失败硬拦，MP4 失败仅告警。检查构建日志区分跳过和通过。
+tools/ffmpeg/build.sh	all	固定版本、裁剪解码和滤镜、禁网络，使用系统视频编码，附源地址和配置。缓存命中不会重编。
+installer/panel-services.mjs	all	32 项本地请求表和 135 秒超时，私有管道断开结束待答，取消不重放，恢复登录另有 12 秒时限。
+tools/prepare-panel-services.mjs	all	检查源函数唯一和拦截顺序，只转接本地请求，退出后保留旧服务。
+tests/panel-services.mjs	all	中断请求不进管道，断流返回 503，限流提示秒数按旧版补丁核对。
+tests/audit-hardening.test.cjs	all	校验模型暂存、并发缓存、恢复时端口更新、原生加载、CRM 单次写与退出互斥。直接读取表达式在身份校验封装后已过时。
+tests/web-bubble-history.cjs	all	打包气泡和生产函数同置虚拟环境。过期写入、历史提升、设置变动、错译、401/429、无编号、相对时间及临时消息持久化边界。
+installer/Build-WizardArt.ps1	all	从应用图标生成标志、卡片、海浪三张图，按图释放 GDI 对象。头注释仍写两张。
+installer/Test-Wizard.ps1	all	交互向导的五步文字和固定窗口截图，仅托管机临时安装。轮询每页整体文案，输出包含合成界面图像，不按本地用户截图处理。
+installer/start-panel.vbs	all	按主程序和面板标志选择原生或脚本启动，带引号、隐藏且不阻塞调用方。
+installer/lang/ChineseSimplified-minimal.isl	all	仅地区、编码和语言名，依赖默认消息。
+installer/lang/ChineseSimplified-partial.isl	all	安装目录、快捷方式、安装中、回退和卸载文案与占位符，未列项依赖默认语言。
+tools/Precompile-AddType.ps1	all	PS5.1 解析常量编译单元，独立子进程预编译，按位置逆序替换并保留缺 DLL 现场回退和编码。
+installer/signal-branding.patch	all	准备网页版时更新导航、登录、翻译诊断与术语导入错误名，备份格式仍兼容，核对同通道重试说明。
+installer/signal-followup-layout.patch	all	跟进面板按宽度 320/270 让位，≤640 允许覆盖。长引用收缩，核对样式版本。
+installer/signal-image-names.patch	all	转发及普通附件副本重命名。原生只替图片，中文正文和文档仍拒绝，含单次查看注入用例。
+installer/signal-local-info.js	all	城市点击查询按小写缓存 100 项 30 分钟，限两路，HTTPS 新闻。响应尺寸检查在读完后，重名城市仍可能选错。
+installer/signal-quote-chinese.patch	all	草稿校验排除引用和引用的附件，但保留正文、预览、配文。手动审核限制精确文本，回归核对中文引文与改稿。
+installer/signal-tests/chat-split.test.mjs	all	预处理后 90 条消息按日周月或字数分卷，校验总数、ZIP 项数、CRC 和正文。未校对每条唯一 ID。
+installer/signal-isolated-context.patch	all	网页桥按本机端口和唯一页面选目标，排除己方隔离世界。重载会清候选，异步按代次验唯一。改名世界二次确认时仍可能暂用旧世界。
+tests/signal-isolated-context.mjs	all	事件回放正反顺序、晚到重复、全销毁和多目标，模拟探测无网络。覆盖等待及无关世界不触发重新选取。
+installer/signal-message-window.patch	all	消息读取按访问令牌和会话，初次 150 上翻增加 100，定位不限数、预览 20。检查原生表和 hasOlder，含 3000 条模拟。
+installer/signal-overlay.patch	all	核对外部网页桥版本、启动脚本及旧设备标记变化。安装准备删除旧脚本，未改变宿主启动规则。
+installer/signal-window-input.patch	all	中文开关校验指针移动、失焦、可信和输入法，未读数进根元素。来电与结束保序，通知关闭释放点击。
+installer/signal-translation-accuracy.patch	all	网页桥复用通道核心。核对混元排队撤销归还、模型参数拒绝、严格重试、最大响应、译文清洗、失败诊断与不跨服务测试。部分响应在读完才限长。
+installer/signal-message-kinds.patch	all	贴纸只读媒体路由和签名，投票去重、置顶三项按会话与到期过滤，名片隐藏明细，核对生产注入模拟及状态变化。
+frontend/ui/fast-average-color.js.LICENSE	all	2025 Denis Seleznev MIT 文本保留版权和许可，核对工作台复制。
+frontend/ui/fflate.js.LICENSE	all	Arjun Barrett MIT 许可含版权与免责条款，和压缩库一并核对。
+eval/.gitignore	all	仅忽略 Python 缓存。
+eval/run-request.txt	all	常规对照的分片限制，属于旧评测请求，未触发线上评测。
+eval/variant-request.txt	all	旧四组量化和温度对照，单独分支条件，不在本轮触发。
+eval/results/run-1/provenance.txt	all	旧运行 45716053970 对应 af017e7 与 a8b928c，llama b9196。
+eval/results/run-2/provenance.txt	all	旧运行 45721111075 对应 093e780 与 0d45fc0，仅历史。
+eval/results/run-3/provenance.txt	all	旧运行 45721687981 对应 20c84a1 与 1be04d6，不能作为 779 的新样本。

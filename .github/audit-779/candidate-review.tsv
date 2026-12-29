@@ -13,11 +13,11 @@ tests/e2e/inject-host.cjs	all	补已打开页面的双世界独立探测和按�
 tests/e2e/multi-page.cjs	all	真实送入填充多次往返计时、七档分布和低频资源样本。首次输入按实际五段计时，同一份测试控制两版。进程 RSS 可能重计共享页。
 tests/e2e/native-download.cjs	all	无害临时文件、独立页面、删除与菜单焦点，原生宿主组合未复现。
 tests/e2e/safe-composer.cjs	all	握住粘贴、确认无额外写入，核对失败提示实际可见后再次确认零写入、零提交并重试一次。
-tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、合成响应，语音回执身份、失败及文字重开。
+tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、语音回执身份和重开。加入窄屏常用记录删除冲突、提示及再次删除。
 tests/e2e/signal-translation.mjs	all	复查全文与补齐提醒依赖后的发送函数。单次查看拒发和恢复不得提前确认；vm 不能代替原生按键。
 tests/e2e/sites-send-safety.cjs	all	保留原站点、启动表单验证，M2 比较交付数，增加 C1 五种入口和失败恢复。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
-tests/fixtures/regressions.tsv	all	259 条历史加 46 条新增，I2 为相邻翻译器升级中断，和本程序安装器 I1 区分。
+tests/fixtures/regressions.tsv	all	逐项核对原 259 条和新增 48 条，D15、D16 区分 LAN 查看和本地写入失败。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
 tests/stability-registry.cjs	all	保留全部历史记录及 17 条新增 P0，增加 I2 的定位检查。
@@ -28,7 +28,7 @@ tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验
 tests/e2e/gv-layout.cjs	all	预览时序、切换、双草稿及自然焦点，合成接收器逐次记录 ID。未覆盖真实上传。
 .github/audit-779/summary.py	all	新增 15 条原生及网页上下文的后续日志标志，独立列出观察结果，保留原有 V8 区间、耗时与完整性检查。
 .github/audit-779/ranges.cjs	all	仅取唯一定位最窄 V8 区间的最大次数。不能证明单句断言结果。
-.github/workflows/audit-779.yml	all	合成账户与面板同级目录占用测试，临时文件只在 Windows 托管机。复核清单版本与重建、四级依赖顺序。
+.github/workflows/audit-779.yml	all	只读诊断限定审查提交。临时机双端常用动图、面板重试，完整 Windows 单测及账号恢复后身份验证。
 .github/workflows/build.yml	all	只检查，限制原始截图及工具上传，保留矩阵及安装升级，分支需另核触发条件。
 src/Core/Core.F1_Tabs.cs	all	隐藏后再显示按队列顺序，首次停靠显示先探测，否则异步。复查归属。刚响应就停泵仍有风险。
 src/Core/Core.O_Lift.cs	all	按句柄异步隐藏，移除浮起恒假分支。拖动时仍走动画和 IPC 回执。
@@ -94,7 +94,7 @@ tests/signal-update-watch.ps1	all	保留更新时序和正常启动，补测账�
 tests/signal-panel-store/BackgroundTests.cs	all	更新时8个停止、8个身份变化、正常下一轮与出队前替换。手动、工作台、自启和新建四条入口均核验错误提示
 src/SignalPanel/PanelHost.cs	all	启动单次生成身份快照，保留跳过自启、批量自启和托盘后台退出顺序。启动前账户更换由队列复验
 src/SignalPanel/PanelApp.Extras.cs	all	工作台已绑定账号请求启动，将解析时的身份随名称排队，状态或备注更新不影响复查
-tests/upgrade-account-identity.ps1	all	实际 Prepare 和 Resume 函数，模拟面板响应，正常升级与回退各三种身份变化，校验零启动、重做准备及修正后两账号都恢复
+tests/upgrade-account-identity.ps1	all	真实准备和恢复函数，模拟表内容，普通升级及回退两条路径在启动前和启动后各换目录或端口，拒绝后零探测保留日志。
 tests/bridge-upgrade-accounts.ps1	all	正式 Windows PS5.1 接管检查先跑多账号身份验证，原两账号与卸载孤儿进程保留
 installer/Update-RunningBridge.ps1	all	恢复文件仅新增账号目录、编号和网页端口。整批先核对、逐请求传快照及确认版本前复查。缺少旧身份须人工核对，HTTP.sys 监听不能简单按 PID 等同面板进程
 tests/signal-panel-store/AppTests.cs	all	临时环回面板验证不匹配拒收、旧手动入口、同资料恢复后完成，未加载真实账号
@@ -127,3 +127,11 @@ src/Core/Core.V_Main.cs	all	启动标记残留异步查事件，写入统一脱�
 src/CrashInfo.cs	all	更正事件原文写入的过期说明，不按标记推断退出原因。
 src/Js.cs	all	文本元素枚举保持多码点表情，更新原有逐码点注释。
 src/Core/Core.E_Signal.cs	all	相邻面板版本标记最后更新，每轮独立备份，文件占用时逆序还原和保留重试。仍需验证硬中断和回退中再失败。
+.gitattributes	all	常用记录补丁固定 LF，避免 Windows 签出导致应用失败。
+installer/Prepare-SignalBridge.ps1	all	固定网页桥先打来源补丁再分离常用记录。准备原生服务后跑 Node 回归再删开发文件、渲染和验证清单。
+installer/signal-recent.patch	all	请求按 LAN 标记选择服务，锁内重读和原子替换，失败 409 允许重试。更新旧模拟文件系统保留旧断言并验证锁已回收。
+tests/signal-recents.mjs	all	取准备版工厂和真实服务，两个桥共享目录，模拟重命名失败、坏文件和解锁恢复。未打开网络服务。
+src/SignalBridge/BridgeAdultGifs.cs	all	本机各账号保留共用文件，LAN 来访按桥内存隔离。提交时重读文件，失败保留原件，使用记录失败不再发送。
+tests/signal-panel-store/AdultGifTests.cs	all	临时目录内两个桥，模拟素材响应，核对本机与局域网记录隔离和只读共享下删除失败重试。
+tests/audit-hardening.test.cjs	all	启动探测前重新读取状态后按账号唯一、目录、两个端口核对复原身份。配合实际 PS 恢复。
+tests/signal-prepared-storage.mjs	all	嵌套目录和同一存储下兄弟目录分别测试，拒绝后核对来源与目标位置无变化。
