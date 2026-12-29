@@ -292,3 +292,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-T2	P1	混元翻译请人帮忙或核对订单时不应提示由我付款，确实请客时保留参考译法	tests/local-translate-accuracy.cjs	Chinese requests keep context without suggesting a promise to pay
 779-M2	P1	网页已接收文件或接管粘贴时，预览未出现不能再次交给其他附件入口	tests/e2e/sites-send-safety.cjs	one media file per gesture even without an immediate blob preview
 779-D10	P0	通道库含坏编码或同名字段时，两种面板读写都要拒绝并保留原文件和正常备份，恢复后可重试	tests/signal-panel-store/BridgeDiffTests.cs	bridge diff: channel storage blocks
+779-C1	P2	无客户跟进模块的翻译页面也能用恢复面板复制译文，拒绝后重试只写一次	tests/e2e/recovery-copy.cjs	each translator can copy after a denied attempt

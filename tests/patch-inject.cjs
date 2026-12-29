@@ -66,6 +66,24 @@ test('every manifest content script is in the right bundle', () => {
   assert.ok(!/beyond-patch|sourceURL|\[bt\]/.test(main.replace(src('contentscript/wbx-main-send-guard.js'), '').replace(src('contentscript/bt-contact-key.js'), '')));
 });
 
+test('shared helpers execute once in the first matching isolated group', () => {
+  for (const bundle of [iso,fs.readFileSync(path.join(tmp,'inject/signal-desktop.js'),'utf8')]) {
+    const start=bundle.indexOf(';(function (R) {'), end=bundle.indexOf('})(globalThis.__btRuntime);',start);
+    assert.ok(start>0 && end>start);
+    const groups=[];
+    let runs=0;
+    const context={location:{hostname:'fixture.invalid'},__btRuntime:{
+      background(){},group(def,files){groups.push({def,files});},start(){}
+    },set btCopyText(fn){assert.equal(typeof fn,'function');runs++;}};
+    vm.runInNewContext(bundle.slice(start,end)+'})(globalThis.__btRuntime);',context);
+    const helpers=groups.flatMap(g=>g.files.filter(([file])=>file==='contentscript/bt-clipboard.js'));
+    assert.equal(helpers.length,2);
+    assert.equal(helpers[1],helpers[0]);
+    for(const [,run] of helpers) run.call(context);
+    assert.equal(runs,1);
+  }
+});
+
 test('Signal scope is stable across simultaneous first opens and failed storage writes', async () => {
   const script = fs.readFileSync(path.join(tmp, 'background/worker.js'), 'utf8');
   const profile = 'bt:chrome:profile-id';

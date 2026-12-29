@@ -150,12 +150,18 @@ const bgFn = (rels, target) => JSON.stringify(rels.join('+')) + ', function () {
   rels.map(rel => read(rel, target) + SOURCE_URL(rel)).join('\n;\n') + '\n}).call(globalThis, globalThis.__btRuntime.bgFetch, function () {}); }';
 
 const isolated = [], main = [];
-const seen = { ISOLATED: new Set(), MAIN: new Set() };
+const mainFiles = new Set();
+const isolatedFiles = new Set(), shared = new Map();
 for (const g of manifest.content_scripts || []) {
   const world = g.world === 'MAIN' ? 'MAIN' : 'ISOLATED';
-  // 同一个文件在同一个环境里只跑一次（bt-clipboard.js 在两组里都有）
-  const files = (g.js || []).filter(f => !seen[world].has(f));
-  files.forEach(f => seen[world].add(f));
+  const files = (g.js || []).filter(f => world !== 'MAIN' || !mainFiles.has(f));
+  for (const file of files) {
+    if (world === 'MAIN') mainFiles.add(file);
+    else {
+      if (isolatedFiles.has(file) && !shared.has(file)) shared.set(file, 'shared' + shared.size);
+      isolatedFiles.add(file);
+    }
+  }
   if (!files.length) continue;
   const def = { matches: g.matches || [], allFrames: !!g.all_frames, background: world === 'ISOLATED' && !g.all_frames };
   (world === 'MAIN' ? main : isolated).push({ def, files });
@@ -182,6 +188,8 @@ const PAGE_SHIM = `if (location.origin === ${JSON.stringify(PAGE_HOST)}) (functi
 })();`;
 function isolatedBundle(target) {
   const runtime = read('inject/bt-runtime.js', target);
+  // CRM 和翻译的匹配范围不同。共用脚本只打包一次，由本页首个实际匹配的组在原位置执行。
+  const entry = file => shared.get(file) || '[' + fileFn(file, target) + ']';
   return [
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   'globalThis.__btManifest = ' + JSON.stringify(manifest) + ';',
@@ -189,7 +197,9 @@ function isolatedBundle(target) {
   ';(function (R) {',
   'if (!R || R.__bundled) return; R.__bundled = true;',
   'R.background([' + [...BG_MODULES.map(rel => '[' + bgFn([rel], target) + ']'), '[' + bgFn(BG_WORKER, target) + ']'].join(',\n') + ']);',
-  ...isolated.map(({ def, files }) => 'R.group(' + JSON.stringify(def) + ', [' + files.map(f => '[' + fileFn(f, target) + ']').join(',\n') + ']);'),
+  'function once(name, run) { let done = false; return [name, function () { if (done) return; done = true; run.call(this); }]; }',
+  ...Array.from(shared, ([file, name]) => 'const ' + name + ' = once(' + fileFn(file, target) + ');'),
+  ...isolated.map(({ def, files }) => 'R.group(' + JSON.stringify(def) + ', [' + files.map(entry).join(',\n') + ']);'),
   'R.start();',
   `if(location.hostname==='127.0.0.1'&&location.protocol==='http:'&&location.pathname==='/'){
     const valid=()=>document.querySelector('#app #thread #messages')&&document.querySelector('#conversationList');
