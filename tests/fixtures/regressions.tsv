@@ -295,3 +295,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-C1	P2	无客户跟进模块的翻译页面也能用恢复面板复制译文，拒绝后重试只写一次	tests/e2e/recovery-copy.cjs	each translator can copy after a denied attempt
 779-W7	P1	后台保存配置等候设备刷盘时仍要响应窗体消息，旧快照不能覆盖新设置或备份	tests/launch/NativeMigration.cs	PASS idle flush leaves UI responsive and preserves newer settings
 779-W8	P1	发送保护与提醒按当前协议域名和路径匹配，地区子域缺少脚本时应报警，恢复后清除，切到无关页面不误报	tests/e2e/badoo.cjs	PASS Badoo missing guard alert and recovery on regional host
+779-H1	P1	自定义快捷入口用本地标记，不能把用户填写的域名交给图标服务	tests/e2e/signal-entry.cjs	Home privacy and stale writes
