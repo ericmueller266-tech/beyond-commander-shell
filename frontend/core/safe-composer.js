@@ -85,6 +85,7 @@ function createSafeComposer(parent) {
         original=null;reviewAttachment=null;
         initialTranslation='';edited=false;
         field.value=preview=notice='';
+        previewScope=null;
         picker=pickerReturn=cleanup=null;ime=returnFocus=false;
         url=location.href;
         layout();
@@ -359,6 +360,14 @@ function createSafeComposer(parent) {
             if(a.width && a.height && ['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<0.5))return;
         }
         const el=sync(),parts=el && btSite.inlineComposer(el);
+        // No replacement may arrive after closing a conversation. Release the
+        // previous footer without waiting for a new visible chat or a send.
+        if(watching && (!watching.isConnected || !area?.isConnected)){
+            restoreHeight();
+            observer.disconnect();
+            mutations.disconnect();
+            watching=area=null;
+        }
         const identity=el && messageRules.threadElement(el);
         if(identity!==threadNode){
             threadObserver.disconnect();
@@ -1112,6 +1121,7 @@ function createSafeComposer(parent) {
         portalObserver.disconnect();
         drafts.clear();parked=null;
         reset();events.abort();measure.disconnect();observer.disconnect();mutations.disconnect();mountObserver.disconnect();warnComposer(null);
+        clearTimeout(recovery);
         restoreHeight();cancelAnimationFrame(frame);host.remove();
     }
     layout();

@@ -21,11 +21,11 @@ jobs:
           node-version: 22
       - run: |
           git fetch --depth=1 --no-tags origin "$BASE"
-          git diff --exit-code "$BASE" HEAD -- frontend src
+          git diff --check "$BASE" HEAD
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Probe original editor references
+      - name: Verify editor release with the packaged injection
         run: |
           set +e
           node --test tests/send-gate.cjs > "$RUNNER_TEMP/unit" 2>&1
@@ -35,22 +35,8 @@ jobs:
           echo "::notice::unit=$a ime_retained=$(grep -c 'Error: IME keeps detached editor alive' "$RUNNER_TEMP/unit") browser=$b $(grep 'detached editor observer count' "$RUNNER_TEMP/ui")"
           grep -oE 'composer-lifetime.cjs:[0-9]+|TimeoutError|AssertionError' "$RUNNER_TEMP/ui" | sed 's/^/::notice::/'
           exit $((a+b))
-      - name: Probe unchecked metrics
-        if: always()
+      - name: Check normal and failure paths
         run: |
-          node - <<'JS'
-          const {checkResult}=require('./tests/e2e/stability-run.cjs');
-          const fake=[1,5,10,20,25,30,50].map(pages=>'LOAD '+JSON.stringify({pages,actionsMs:1,readyMs:1,fillMs:1,sendMs:1,fillP95Ms:1,sendP95Ms:1,heapMiB:1,retainedMiB:1,longTasks:0})).join('\n');
-          checkResult('--load-full',fake);
-          console.log('::notice::weekly accepted zero SAMPLES rows');
-          JS
-      - name: Identify storage, layout and host paths for review
-        if: always()
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import re
-          for f in ['frontend/patch/contentscript/wbx-translate.js.in','src/Core/Core.R2_Inject.cs','frontend/adapters/pof.js']:
-            s=Path(f).read_text().splitlines()
-            print('::notice::',f,[(i+1,re.search(r'\b(?:function|class|void|Task|bool|string) [\w]+',l)[0]) for i,l in enumerate(s) if re.search(r'\b(?:function|class|void|Task|bool|string) [\w]+',l) and re.search(r'context|scan|write|paste|observer|visible|layout|session|disposed?|inject|composer|editor|watch|sync\(|readMessages|release|pending|draft|pump|history|message|settings',l,re.I)])
-          PY
+          node --test tests/write-checks.cjs tests/stability-registry.cjs tests/send-gate.cjs
+          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --fixed
+          node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject

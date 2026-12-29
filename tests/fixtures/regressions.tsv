@@ -316,3 +316,5 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-L3	P2	收起时避免在每个页面提前创建整套设置	tests/e2e/listen-pane.cjs	未打开翻译设置时不创建隐藏控件
 779-L4	P2	历史列表节点增删、属性和文本变化后刷新收集结果	tests/e2e/history-scan-benchmark.cjs	缓存的历史消息列表已失效
 779-L5	P1	监测多页面输入、发送耗时和内存	tests/performance-budget.cjs	rejects sustained load and memory regressions
+794-M1	P1	移除工具栏后释放尺寸观察器并支持恢复	tests/e2e/composer-lifetime.cjs	removed toolbar retains a composer observer
+794-M2	P1	选字后不持有已丢弃编辑器	tests/send-gate.cjs	IME keeps detached editor alive
