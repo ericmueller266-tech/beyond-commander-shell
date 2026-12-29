@@ -357,6 +357,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify account selection across installer resume and rollback
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./tests/upgrade-account-identity.ps1 | ForEach-Object { Write-Host "::notice title=Setup::$_" }
       - name: Exercise rollback when the panel selector cannot be removed
         shell: powershell
         run: |
