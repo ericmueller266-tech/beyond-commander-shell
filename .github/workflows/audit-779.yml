@@ -939,6 +939,7 @@ jobs:
           namespace BeyondShell;
           internal static partial class Core {
               internal static void WindowAudit(bool download, string route) {
+                  if (route=="idle") { IdleConfigSaver.CheckResponsive(); return; }
                   if (route=="close") { CheckNavClose().GetAwaiter().GetResult(); return; }
                   config=new Config { ownBar=true };
                     if (route=="resource") { CheckResourceChoice(); return; }
@@ -961,6 +962,12 @@ jobs:
           dotnet build tests/launch/LaunchSmoke.csproj -p:StartupObject=BeyondShell.AuditEntry -c Release -o proof
           if ($LASTEXITCODE) {throw 'Compilation failed'}
           $bad=0
+          $save = Start-Process dotnet -ArgumentList "proof/LaunchSmoke.dll False idle" -PassThru -WindowStyle Hidden -Wait -RedirectStandardOutput idle.txt
+          Get-Content idle.txt | Where-Object {$_ -match '^(idle flush |window failure |PASS idle flush )'} | ForEach-Object {
+            Add-Content window.txt $_
+            Write-Host "::notice title=Settings::$_"
+          }
+          if ($save.ExitCode -ne 0 -or !(Select-String -LiteralPath idle.txt -SimpleMatch "PASS idle flush leaves UI responsive")) { $bad++ }
           foreach ($mode in 'False theme','True theme','False reveal','True reveal','False rapid','True rapid','False monitor','True monitor','False direct','True direct','False dock','True dock','False park','True park') {
             $proc=Start-Process dotnet -ArgumentList "proof/LaunchSmoke.dll $mode" -PassThru -WindowStyle Hidden -Wait -RedirectStandardOutput "$mode.txt"
             Get-Content "$mode.txt" | Where-Object {$_ -match '^(background tick download=(True|False) route=[a-z]+ elapsed=\d+ watchdog=(True|False) foreground=(True|False)|window failure \w+ line \d+|PASS responsive workspace through paused browser download=(True|False) route=[a-z]+|window state [a-z0-9= ]+)$'} | ForEach-Object {

@@ -80,10 +80,88 @@ internal static partial class DesktopShortcut
     }
 }
 
+internal sealed partial class IdleConfigSaver
+{
+    Action beforeFlush;
+    partial void BeforeFlush() => beforeFlush?.Invoke();
+
+    internal static void CheckResponsive()
+    {
+        Exception failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var context = new WindowsFormsSynchronizationContext();
+                SynchronizationContext.SetSynchronizationContext(context);
+                context.Post(async _ =>
+                {
+                    try { await CheckIdleWrites(context); }
+                    catch (Exception e) { failure = e; }
+                    finally { Application.ExitThread(); }
+                }, null);
+                Application.Run();
+            }
+            catch (Exception e) { failure = e; }
+        }) { IsBackground=true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(15000)) throw new TimeoutException("Idle write message pump stalled");
+        if (failure != null) throw failure;
+    }
+
+    static async Task CheckIdleWrites(SynchronizationContext context)
+    {
+        var folder = Directory.CreateTempSubdirectory("idle-flush-");
+        try
+        {
+            string file = Path.Combine(folder.FullName, "config.json");
+            File.WriteAllText(file,"first");
+            int ui=Environment.CurrentManagedThreadId, completed=0;
+            string data="second";
+            var idle=new IdleConfigSaver(file,()=>data,e=>throw e,()=>{
+                if (Environment.CurrentManagedThreadId==ui) completed++;
+            });
+            foreach(bool cancel in new[]{false,true})
+            {
+                var ack=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                bool responsive=false, onUi=false;
+                idle.beforeFlush=()=>{
+                    // Model a device that cannot finish until the interface can process a message.
+                    onUi=Environment.CurrentManagedThreadId==ui;
+                    var watch=Stopwatch.StartNew();
+                    context.Post(_=>{
+                        try
+                        {
+                            if (cancel)
+                            {
+                                idle.Cancel();
+                                DurableFile.WriteText(file,"newer",keepBak:true);
+                            }
+                            ack.SetResult();
+                        }
+                        catch (Exception e) { ack.SetException(e); }
+                    }, null);
+                    responsive=ack.Task.Wait(1000);
+                    Console.WriteLine($"idle flush cancel={cancel} ui={onUi} responsive={responsive} elapsed={watch.ElapsedMilliseconds}");
+                };
+                await idle.Write();
+                if (onUi || !responsive || completed!=1 || File.ReadAllText(file)!=(cancel?"newer":"second") ||
+                    File.ReadAllText(file+".bak")!=(cancel?"second":"first") || folder.GetFiles().Length!=2)
+                    throw new Exception("Idle flush blocked UI or replaced a newer save");
+                data="obsolete";
+            }
+            Console.WriteLine("PASS idle flush leaves UI responsive and preserves newer settings");
+        }
+        finally { folder.Delete(true); }
+    }
+}
+
 internal static partial class Core
 {
     static void CheckHotPaths()
     {
+        IdleConfigSaver.CheckResponsive();
         if(tabs.Count!=0 || activeId!=null) throw new Exception("test requires empty host");
         var firstTab = new Tab { id=1 };
         var other = new Tab { id=2 };

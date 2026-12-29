@@ -410,8 +410,9 @@ internal static class PinnedTabs
 }
 
 // 后台写 config.json：照 idle-config-save.js。重要设置照旧同步保存，并让还没写完的后台快照作废
-internal sealed class IdleConfigSaver
+internal sealed partial class IdleConfigSaver
 {
+    partial void BeforeFlush();
     readonly string file;
     readonly Func<string> serialize;
     readonly Action<Exception> onError;
@@ -446,6 +447,7 @@ internal sealed class IdleConfigSaver
             {
                 await fs.WriteAsync(bytes);
                 await fs.FlushAsync();
+                BeforeFlush();
                 fs.Flush(true);
             }
             if (token != generation) return;
