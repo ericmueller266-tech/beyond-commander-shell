@@ -103,17 +103,34 @@ async function saveLinks(next) {
   if ($('addLink').disabled || savingLinks) return false;
   savingLinks = true;
   adder.inert = true;
-  const saved = await store.set(LINKS_KEY, next);
-  savingLinks = false;
-  adder.inert = false;
-  linkStatus.hidden = saved;
-  if (!saved) {
-    linkStatus.textContent = '快捷入口保存失败，请检查存储空间后重试。';
+  const save = async () => {
+    const latest = await store.get(LINKS_KEY, [], null);
+    if (!Array.isArray(latest) || !latest.every(validLink)) throw Error();
+    // 列表没有稳定的记录编号。旧页面不能代替用户决定要删除新版里的哪一条。
+    if (JSON.stringify(latest) !== JSON.stringify(links)) {
+      links = latest;
+      render();
+      linkStatus.textContent = '其他页面已更新快捷入口，请核对最新列表后重试。';
+      linkStatus.hidden = false;
+      return false;
+    }
+    if (!await store.set(LINKS_KEY, next)) throw Error();
+    linkStatus.hidden = true;
+    links = next;
+    render();
+    return true;
+  };
+  try {
+    // 同一浏览器中的页面共用锁。旧内核仍在写入前重读。
+    return await (navigator.locks?.request ? navigator.locks.request(LINKS_KEY, save) : save());
+  } catch {
+    linkStatus.textContent = '快捷入口保存失败，请检查存储和可用空间后重试。';
+    linkStatus.hidden = false;
     return false;
+  } finally {
+    savingLinks = false;
+    adder.inert = false;
   }
-  links = next;
-  render();
-  return true;
 }
 const bump = id => { uses[id] = (uses[id] || 0) + 1; store.set('bt:home:uses', uses); };
 const q = () => $('q').value.trim().toLowerCase();

@@ -296,3 +296,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-W7	P1	后台保存配置等候设备刷盘时仍要响应窗体消息，旧快照不能覆盖新设置或备份	tests/launch/NativeMigration.cs	PASS idle flush leaves UI responsive and preserves newer settings
 779-W8	P1	发送保护与提醒按当前协议域名和路径匹配，地区子域缺少脚本时应报警，恢复后清除，切到无关页面不误报	tests/e2e/badoo.cjs	PASS Badoo missing guard alert and recovery on regional host
 779-H1	P1	自定义快捷入口用本地标记，不能把用户填写的域名交给图标服务	tests/e2e/signal-entry.cjs	Home privacy and stale writes
+779-H2	P1	旧工作台删入口前核对最新列表，其他页面刚添加的入口必须保留，可核对后重试	tests/e2e/signal-entry.cjs	const safeExtension=await stale()
