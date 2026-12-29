@@ -8,9 +8,56 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  pof:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/resources/app/patch/
+            !/resources/app/ui/
+            !/resources/app/send-guard/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Record native regression locations in a separate diagnostic run
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build signer/Signer.csproj -c Release -o "$env:RUNNER_TEMP/signer" *> signer-build.txt
+          if($LASTEXITCODE){throw 'signer build'}
+          Write-Host 'Native checks'
+          if($LASTEXITCODE){throw 'diagnostic dependency unavailable'}
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if($LASTEXITCODE){throw 'build'}
+          foreach($project in @('launch/LaunchSmoke')){
+            $name=$project.Split('/')[1]
+            dotnet build "tests/$project.csproj" -c Release -o $name *> "$name-build.txt"
+            if($LASTEXITCODE){throw 'fixture build'}
+          }
+          New-Item -ItemType Directory -Force LaunchSmoke/resources/app | Out-Null
+          Copy-Item payload/resources/app/ui LaunchSmoke/resources/app/ui -Recurse
+          ./LaunchSmoke/LaunchSmoke.exe --notice-tiers *> native.txt
+          $rc=$LASTEXITCODE
+          Select-String 'PASS managed downloads|PASS nonmodal download|\.cs:line|Exception: ' native.txt | ForEach-Object {
+            if($_.Line -match '(PASS managed downloads|PASS nonmodal download|[a-zA-Z]+\.cs:line [0-9]+|[a-zA-Z]+Exception: [a-zA-Z ]{1,65})'){ Write-Host "::notice::$($Matches[1])" }
+          }
+          if($rc){throw 'native downloads'}
+  fonts:
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,36 +65,82 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Compare list membership on both sides of a visibility and recycling change
+      - name: Time cold decoding on separate isolated documents without an external font service
         run: |
           set -eu
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          git fetch --depth=1 --no-tags origin a4c6bd23396e9a0f677dfa28d34ebf808165f09c
-          mkdir before
-          git archive a4c6bd23396e9a0f677dfa28d34ebf808165f09c -- frontend tools | tar -x -C before
-          (cd before && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          mkdir siblings
-          git archive a4c6bd23396e9a0f677dfa28d34ebf808165f09c -- frontend tools | tar -x -C siblings
+          node <<'JS'
+          const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert');
+          const font=fs.readFileSync('frontend/fonts/Pictographs.woff2').toString('base64');
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const times=[];
+              for(let i=0;i<12;i++){
+                const page=await browser.newPage({offline:true});
+                const sample=await page.evaluate(async encoded=>{
+                  const now=()=>performance.now();
+                  const t=now(),raw=atob(encoded),next=now();
+                  const bytes=new Uint8Array(raw.length);
+                  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+                  const decoded=now();
+                  const face=new FontFace('Commander Pictographs',bytes);
+                  const constructed=now();
+                  await face.load();
+                  const loaded=now();
+                  document.fonts.add(face);
+                  if(face.status!=='loaded')throw Error('font');
+                  return [raw.length,next-t,decoded-next,constructed-decoded,loaded-constructed,now()-loaded].map(v=>+v.toFixed(2));
+                },font);
+                times.push(sample);
+                await page.close();
+              }
+              console.log('::notice::font bytes, atob, copy, face, load, document',JSON.stringify(times));
+            }finally{await browser.close();}
+          })().catch(e=>{console.error('::error::font benchmark unavailable');process.exitCode=1});
+          JS
+  reason:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Classify failures using stack locations and counts only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
           python - <<'PY'
-          from pathlib import Path
-          f=Path('siblings/frontend/adapters/pof.js')
-          src=f.read_text().replace('for (const li of list.children) {','const large = list.childElementCount >= 100;\n        for (let li=list.firstElementChild;li;li=li.nextElementSibling) {').replace('if (list.childElementCount >= 100 && !nearScreen(li))','if (large && !nearScreen(li))')
-          f.write_text(src)
+          import io,re,os,subprocess,json,zipfile,statistics as st,math
+          from collections import Counter
+          repo=os.environ['GITHUB_REPOSITORY']
+          def read(path):
+              return subprocess.check_output(['gh','api','repos/'+repo+'/'+path])
+          def rank(x):return round(sorted(x)[math.ceil(len(x)*.95)-1],2)
+          for n in [52552399356,52552412753]:
+              if n==52552399356:
+                  logs=subprocess.check_output(['gh','run','view',str(n),'-R',repo,'--log']).decode('utf8','replace')
+                  print('::notice::error',re.findall(r'(?:HTTP \d+|[35]0 \w+ [\d.]+ -> [\d.]+|(?:30|50) pages[: ,a-zA-Z0-9]+|[a-z0-9-]+\.cjs:\d+)',logs)[-15:])
+              for a in json.loads(read(f'actions/runs/{n}/artifacts'))['artifacts']:
+                  if not a['name'].startswith('replay-'):continue
+                  z=zipfile.ZipFile(io.BytesIO(read(f"actions/artifacts/{a['id']}/zip")))
+                  for f in z.namelist():
+                      if not f.endswith('pairs.json'):continue
+                      pairs=json.loads(z.read(f))['pairs']
+                      for role in 'AB':
+                          allsteps=[];stat=[];first=[];last=[];worst=[];tail=[]
+                          keys=['ready','click','select','insert','read']
+                          for i,p in enumerate(pairs):
+                              file=next(x for x in z.namelist() if x.endswith(p[role+'Log']))
+                              raw=[json.loads(l[8:]) for l in z.read(file).decode().splitlines() if l.startswith('SAMPLES ')][-2]
+                              assert raw['pages']==30
+                              for j,row in enumerate(raw['fillSteps']):
+                                  v=raw['fill'][j]
+                                  steps=[row[k] for k in keys]
+                                  allsteps.append(steps)
+                                  (first if j<10 else last).append(v)
+                                  if v>100:tail.append((i+1,j+1,(7*j)%30%12,keys[steps.index(max(steps))],round(v)))
+                              worst.extend([(round(t),i+1,j+1) for j,t in enumerate(raw['send'])])
+                              b=p[role][-2]
+                              stat.append([*[round(b[k],1) for k in ['fillP95Ms','sendP95Ms','longTasks','layouts','cpuMs']],round(p[role+'Start']['load'][0],2)])
+                          print('::notice::stages',n,role,stat,'parts',[rank(x) for x in zip(*allsteps)],'first+rest',rank(first),rank(last),'tail',len(tail),dict(Counter(t[3] for t in tail)),sorted(tail,key=lambda t:-t[-1])[:5],'peak',sorted(worst,reverse=True)[:3])
           PY
-          (cd siblings && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          rc=0
-          for arg in 'before/payload/resources/app/patch/inject' 'payload/resources/app/patch/inject before/payload/resources/app/patch/inject' 'siblings/payload/resources/app/patch/inject before/payload/resources/app/patch/inject' 'siblings/payload/resources/app/patch/inject payload/resources/app/patch/inject'; do
-            if node tests/e2e/pof-membership.cjs $arg > "$RUNNER_TEMP/res" 2>&1; then
-              [[ $arg != before* ]] || rc=1
-            else
-              grep -Eo '([a-z-]+.cjs:[0-9]+|AssertionError|TimeoutError|TypeError|ReferenceError|SyntaxError|[a-zA-Z]+ is not defined|[a-zA-Z]+ is not a function|stale list)' "$RUNNER_TEMP/res" | head -5 | sed 's/^/::notice::/' || true
-              if [[ $arg != before* ]] || ! grep -q 'stable long POF' "$RUNNER_TEMP/res"; then rc=1; fi
-            fi
-            grep -E '^::notice::POF' "$RUNNER_TEMP/res" || true
-          done
-          if [[ $rc != 0 ]]; then exit $rc; fi
-          node --test tests/adapters.cjs
-          node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject > "$RUNNER_TEMP/sites" 2>&1
-          grep -c '^PASS' "$RUNNER_TEMP/sites" | sed 's/^/::notice::sites /'
