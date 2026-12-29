@@ -20,7 +20,10 @@ test('child process diagnostics never become panel or media errors', () => {
   assert.doesNotMatch(read('src/SignalBridge/BridgeMediaFormat.cs'), /BridgeMediaFormatException\(.*(?:stderr|reason)/);
 });
 test('restore refreshes ports before build probe', () => {
-  assert.match(read('installer/Update-RunningBridge.ps1'), /Send-Panel '\/api\/start'[^]*?\$state = Get-State[^]*?\$account = \$state.accounts[^]*?\$account.webPort[^]*?\/api\/build/);
+  const source = read('installer/Update-RunningBridge.ps1');
+  const lookup = source.slice(source.indexOf('function Get-ResumeAccount('),source.indexOf('function Resume {'));
+  assert.match(lookup,/\$current = @\(\$state\.accounts \| Where-Object { \$_\.name -ceq \$name }\)[^]*?\$current\.Count -ne 1[^]*?\$prior\[0\]\.webPort -ne \[int\]\$current\[0\]\.webPort[^]*?throw [^]*?return \$current\[0\]/);
+  assert.match(source,/Send-Panel '\/api\/start'[^]*?\$state = Get-State\s+\$account = Get-ResumeAccount \$state \$name\s+\$build = \$null\s+if \(\[int\]\$account\.webPort -le 0\)[^]*?Invoke-RestMethod [^\n]*?\[int\]\$account\.webPort \+ '\/api\/build'/);
 });
 test('bounded library jobs drain asynchronously and dispose on exit', () => {
   const s = read('tools/prepare-signal-node.cjs');

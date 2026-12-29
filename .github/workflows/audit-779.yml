@@ -406,6 +406,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./tests/upgrade-account-identity.ps1 | ForEach-Object { Write-Host "::notice title=Setup::$_" }
+      - name: Check prepared frontend and the complete Node suite
+        if: contains(github.event.head_commit.message, '[rollback-779]')
+        shell: pwsh
+        run: |
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) {throw 'bundle'}
+          node --test --test-reporter=tap tests/*.cjs 2>&1 | Tee-Object -FilePath suite.txt
+          $rc=$LASTEXITCODE
+          Get-Content suite.txt | Select-String -Pattern '^not ok|^ok [0-9]+ - restore refreshes|^# (pass|fail|skipped|tests) ' | ForEach-Object { Write-Host "::notice title=Tests::$($_.Line)" }
+          if ($rc) {throw 'Node suite failed'}
       - name: Exercise rollback when the panel selector cannot be removed
         shell: powershell
         run: |

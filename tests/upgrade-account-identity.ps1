@@ -16,7 +16,10 @@ function Get-Process {
     $stub
 }
 function Start-Process { throw 'Unexpected process launch' }
-function Get-State { $script:fixture }
+function Get-State {
+    if ($script:afterStart -and $script:requested.Count -eq 2) { return $script:afterStart }
+    $script:fixture
+}
 function Send-Panel($route, $body) {
     if ($route -eq '/api/start') {
         $script:requested += $body.name
@@ -25,7 +28,10 @@ function Send-Panel($route, $body) {
     }
     elseif ($route -ne '/api/exit') { throw 'Unexpected panel route' }
 }
-function Invoke-RestMethod { [pscustomobject]@{build = 'fixture'} }
+function Invoke-RestMethod {
+    $script:probes++
+    [pscustomobject]@{build = 'fixture'}
+}
 $Directory = Join-Path ([IO.Path]::GetTempPath()) ('upgrade-account-' + [guid]::NewGuid().ToString('N'))
 $settings = Join-Path $Directory 'settings'
 $journal = Join-Path $settings 'commander-upgrade.json'
@@ -70,7 +76,18 @@ try {
             try { Resume } catch { $blocked = $true }
             if (!$blocked -or $requested.Count -ne 0) { throw 'Repeated prepare rebound a replacement account' }
             $second.$field = $old
+            $script:afterStart = $fixture | ConvertTo-Json -Depth 5 | ConvertFrom-Json
+            $script:afterStart.accounts[0].$field = if ($field -eq 'dataDir') { 'D:\Replacement' } else { 9010 }
+            $script:probes = 0
+            $blocked = $false
+            try { Resume } catch { $blocked = $true }
+            if (!$blocked -or $requested.Count -ne 2 -or $probes -ne 0 -or ![IO.File]::Exists($journal)) {
+                throw "Probed a replacement account after launch: $Phase $field"
+            }
+            $script:afterStart = $null
+            $script:requested = @()
             Resume
+            if ($probes -ne 2) { throw 'Missing fresh probes after recovery' }
             if (($requested -join ',') -ne 'Account1,Account2' -or [IO.File]::Exists($journal)) { throw 'Failed to resume verified profiles' }
         }
     }
