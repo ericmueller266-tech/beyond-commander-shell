@@ -8,26 +8,58 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  signal:
+  workspace:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/resources/app/patch/
+            !/resources/app/ui/
+            !/resources/app/send-guard/
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Validate lifetime of Signal observers
+      - name: Prepare identical isolated workspace
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject --desktop
-      - name: Check complete guarded desktop path
+      - name: Check all workspace units against the new runtime
         run: |
-          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject
-          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess,shlex,re
+          line=Path('.github/workflows/build.yml').read_text().split('            workspace)')[1].strip().splitlines()[0]
+          args=shlex.split(line)
+          assert args[:2]==['node','--test']
+          p=subprocess.run(args,capture_output=True,text=True)
+          s=p.stdout+'\n'+p.stderr
+          print('::notice::',re.findall(r'# (pass|fail|cancelled|skipped) (\d+)',s),re.findall(r'not ok \d+ - [^\n]{1,110}',s)[:10],re.findall(r'[a-z0-9-]+\.cjs:\d+|AssertionError|ReferenceError|SyntaxError|TimeoutError',s)[-12:])
+          exit(p.returncode)
+          PY
+      - name: Check queue and reply cleanup in both bundles
+        run: |
+          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject
+          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject --desktop
+      - name: Review retained resources and missing historical locators
+        run: |
+          git grep -nE 'let abort,result|lastIme|lastComposition|lastCommitted|pending\.get\(id\)|queue\.splice\(0\)' -- tests | cut -c1-115 | head -20 || true
+          python - <<'PY'
+          import csv
+          for row in list(csv.reader(open('tests/fixtures/regressions.tsv'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
+            key,level,title,path,anchor=row
+            if anchor=='-' or open(path).read().count(anchor)!=1: print('::notice::',key,level,title,path,anchor)
+          PY
   status:
     runs-on: ubuntu-latest
     steps:
@@ -38,7 +70,7 @@ jobs:
           python - <<'PY'
           import os,re,subprocess,json
           repo=os.environ['GITHUB_REPOSITORY']
-          for n in [52455557386,52456128572,52455560498,52455563228,52455566185]:
+          for n in [52455557386,52456128572,52456446052,52455563228,52455566185]:
             jobs=json.loads(subprocess.check_output(['gh','api',f'repos/{repo}/actions/runs/{n}/jobs?per_page=40']))['jobs']
             print('::notice::',n,[(j['name'],j['conclusion']) for j in jobs])
             if not all(j['status']=='completed' for j in jobs):continue
