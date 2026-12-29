@@ -82,6 +82,11 @@ async function run(browser,seed,count,rounds){
  assert.equal(chatRoutes.length,12,'Review the platform matrix after adding a route');
  assert.equal(tabs.length,count??12);console.log('Open pages',tabs.length);
  const ready=performance.now(), timings=[], fillSteps=[];
+ if(process.argv[3]==='--profile')for(const t of tabs.slice(0,12)){
+   await t.session.send('Profiler.enable');
+   await t.session.send('Profiler.setSamplingInterval',{interval:2000});
+   await t.session.send('Profiler.start');
+ }
  for(const t of tabs)await t.page.evaluate(()=>{
    const n=document.querySelector('#conversation-message-list');
    let i=0,last;
@@ -183,6 +188,11 @@ async function run(browser,seed,count,rounds){
  console.log('PASS',tabs.length,'pages,',tabs.length*5,'selections, independent stale drafts, native clear, isolated edits and simulated submits while scrolling');
  if(count){
    const finished=performance.now();
+   if(process.argv[3]==='--profile')for(const t of tabs.slice(0,12)){
+     const {profile}=await t.session.send('Profiler.stop');
+     const top=profile.nodes.filter(n=>n.hitCount && n.callFrame.functionName!=='(idle)').sort((a,b)=>b.hitCount-a.hitCount).slice(0,12);
+     console.log('PROFILE',t.site,top.map(n=>[n.callFrame.functionName,n.callFrame.lineNumber,n.hitCount].join(':')).join(' '));
+   }
    const samples=await Promise.all(tabs.map(async ({session,page})=>{
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
@@ -211,6 +221,7 @@ async function run(browser,seed,count,rounds){
        over500:sorted.filter(value=>value>500).length};
    }
    const sends=samples.map(s=>s.sendMs);
+   console.log('ROUTES',tabs.map((t,i)=>[t.site,sends[i],samples[i].longTasks,Math.round(samples[i].ScriptDuration*1000)]));
    const latency={fill:distribution(timings),send:distribution(sends),switch:distribution(switches)};
    const parts=Object.fromEntries(['ready','click','select','insert','read'].map(
      k=>[k,distribution(fillSteps.map(s=>s[k]))]));
@@ -242,6 +253,11 @@ function seeds(arg){
   return [...new Set([null,740,741,20261226,...extra])];
 }
 async function main(){
+  if(process.argv[3]==='--profile' && process.env.GITHUB_ACTIONS==='true'){
+    const browser=await chromium.launch();
+    try{await run(browser,null,50);}finally{await browser.close();}
+    return;
+  }
   if(!process.argv[2] || process.argv.length>4)throw Error('Expected the inject directory and optionally one run selection');
   const soak=/^--soak=([1-9]\d{0,4})$/.exec(process.argv[3]||'');
   if((soak || ['--all','--load','--load-full'].includes(process.argv[3])) &&
