@@ -436,11 +436,26 @@ if (!s.includes('BT_PANEL_ENCODING_V1')) {
   once('Get-Content -Raw -Encoding UTF8 -LiteralPath $StoragePointer | ConvertFrom-Json',
     strict('$StoragePointer')+' | ConvertFrom-Json # BT_PANEL_ENCODING_V1');
   once('        $raw = [IO.File]::ReadAllText($path)',
-    `        if ($path -eq $RuntimePath) { $raw = [IO.File]::ReadAllText($path) }
+    `        $splitAccount = $false
+        if ($path -eq $RuntimePath) { $raw = [IO.File]::ReadAllText($path) }
         else {
             try { $raw = ${strict('$path')} }
-            catch [Text.DecoderFallbackException] { throw '账号表编码无效，原文件已保留，请检查备份后重试。' }
+            catch [Text.DecoderFallbackException] {
+                # 只允许没有任何差异的截断前缀进入原有的备份、归属检查和恢复流程。
+                $reason = '账号表编码无效，原文件已保留，请检查备份后重试。'
+                if ($path -ne $ConfigPath -or !(Test-Path -LiteralPath ($path + '.last-good') -PathType Leaf)) { throw $reason }
+                $part = [IO.File]::ReadAllBytes($path)
+                $whole = [IO.File]::ReadAllBytes($path + '.last-good')
+                if (!$part.Length -or $part.Length -ge $whole.Length) { throw $reason }
+                for ($i = 0; $i -lt $part.Length; $i++) {
+                    if ($part[$i] -ne $whole[$i]) { throw $reason }
+                }
+                $splitAccount = $true
+                $raw = ''
+            }
         }`);
+  once('        if (!$why -and $path -ne $RuntimePath',
+    "        if ($splitAccount) { $why = '账号表在字符中间截断' }\n        if (!$why -and $path -ne $RuntimePath");
   once('Get-Content -Raw -Encoding UTF8 -LiteralPath $copy',strict('$copy'));
 }
 if(!s.includes('BT_DESKTOP_REFRESH_V2')){

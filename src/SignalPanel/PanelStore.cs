@@ -95,6 +95,12 @@ internal sealed class PanelStore
         bool isConfig = SamePath(path, ConfigPath), isRuntime = SamePath(path, RuntimePath);
         string raw;
         try { raw = isRuntime ? StripBom(File.ReadAllText(path, Encoding.UTF8)) : PanelPaths.ReadRecordText(path); }
+        catch (PanelStoreException) when (isConfig && IsAccountPrefix(path))
+        {
+            // 截断可能正好落在多字节字符中。仅当现存字节与副本开头完全相同时，
+            // 才按损坏表留存原件并重新核对副本归属，不能用替换字符解析残片。
+            raw = null;
+        }
         catch (FileNotFoundException)
         {
             if (!isConfig) return new JsonArray();
@@ -107,7 +113,8 @@ internal sealed class PanelStore
         string why = "";
         JsonArray list = null;
         // 已存在的账号和已删除账号文件至少应是 []。把空文件或 null 当空列表会让新账号复用旧身份。
-        if (raw.Trim('\0', ' ', '\t', '\r', '\n').Length == 0) why = "文件内容全是空字节（通常是断电或强制关机时没写完）";
+        if (raw == null) why = "账号表在字符中间截断";
+        else if (raw.Trim('\0', ' ', '\t', '\r', '\n').Length == 0) why = "文件内容全是空字节（通常是断电或强制关机时没写完）";
         else
         {
             try { list = AsList(JsonNode.Parse(raw), isConfig); }
@@ -154,6 +161,13 @@ internal sealed class PanelStore
             try { WriteJsonList(ConfigPath + ".last-good", list); } catch (Exception e) { Log("保存账号副本失败：" + e.Message); }
         }
         return list;
+    }
+
+    static bool IsAccountPrefix(string path)
+    {
+        byte[] part = File.ReadAllBytes(path);
+        byte[] copy = File.ReadAllBytes(path + ".last-good");
+        return part.Length > 0 && part.Length < copy.Length && copy.AsSpan().StartsWith(part);
     }
 
     // 托管账号只接受当前数据目录下的路径，导入账号必须仍指向原本独立的 Signal 资料目录。
