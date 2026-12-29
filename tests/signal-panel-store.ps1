@@ -144,6 +144,23 @@ try {
             if (Test-Path -LiteralPath $ConfigPath) { Remove-Item -LiteralPath $ConfigPath }
             [IO.File]::WriteAllBytes($copy,($utf.GetPreamble()+$good))
             Check (@(Get-Accounts)[0].note -eq '备注') "prepared panel encoding valid retry BOM=$bom"
+            $bytes = $utf.GetPreamble() + $utf.GetBytes($json.Replace('sample','备注'))
+            [IO.File]::WriteAllBytes($copy,$bytes)
+            $text = $utf.GetString($bytes)
+            $at = $text.IndexOf('备注')
+            if ($at -lt 1) { throw 'missing split character fixture' }
+            $cut = $utf.GetByteCount($text.Substring(0,$at))
+            [byte[]]$piece = $bytes[0..$cut]
+            [byte[]]$other = $piece.Clone()
+            $other[$cut-1] = 32
+            [IO.File]::WriteAllBytes($ConfigPath,$other)
+            $blocked = $false
+            try { Get-Accounts | Out-Null } catch { $blocked=$true }
+            Check ($blocked -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ConfigPath)) -ceq [Convert]::ToBase64String($other)) "prepared panel encoding rejects different prefix BOM=$bom"
+            [IO.File]::WriteAllBytes($ConfigPath,$piece)
+            $restored = @(Get-Accounts)
+            Check ($restored.Count -eq 2 -and $restored[0].note -eq '备注' -and
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -ceq [Convert]::ToBase64String($bytes)) "prepared panel encoding restores matching split prefix BOM=$bom"
         }
         Save-Accounts @()
         Check (@(Get-Accounts).Count -eq 0) 'intentional empty account list is still readable'

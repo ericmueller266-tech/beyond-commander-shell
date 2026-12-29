@@ -38,6 +38,10 @@ try {
   console.log('PASS LAN recent storage is separate in prepared Node bridge');
   const failure = {...fs, renameSync(){ throw Error('busy'); }};
   const blocked = createAdultGifService({fs:failure,recentFile:file});
+  const unavailable = createAdultGifService({fs,recentFile:path.join(dir,'missing','adult-gif-recent.json')});
+  assert.equal(unavailable.forget(''),true);
+  assert.equal(unavailable.forget('gp-alpha'),false);
+  assert.equal(fs.existsSync(path.join(dir,'missing')),false);
   assert.equal(blocked.forget('gp-alpha'),false);
   assert.equal(blocked.recent().results.length,2);
   assert.equal(fs.readFileSync(file,'utf8'),seed);

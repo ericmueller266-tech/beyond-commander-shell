@@ -173,7 +173,29 @@ internal static class StabilityTests
                 File.WriteAllBytes(backup,new UTF8Encoding(bom).GetPreamble().Concat(good).ToArray());
                 if(!JsonNode.DeepEquals(store.GetAccounts(),rows)) throw new Exception("Valid account encoding recovery failed");
             }
-            Console.WriteLine("PASS account encoding preserves primary and backup on invalid input");
+            rows[0]["note"]="中文";
+            store.SaveAccounts(rows);
+            var complete=File.ReadAllBytes(backup);
+            int cut=complete.AsSpan().IndexOf("中文"u8);
+            if (cut<1) throw new Exception("Missing split character fixture");
+            foreach(int kept in new[]{1,2})
+            {
+                var fragment=complete[..(cut+kept)];
+                var changed=(byte[])fragment.Clone();
+                changed[0]=(byte)' ';
+                File.WriteAllBytes(file,changed);
+                bool stopped=false;
+                try { store.GetAccounts(); } catch(PanelStoreException) { stopped=true; }
+                if(!stopped || !File.ReadAllBytes(file).SequenceEqual(changed) || !File.ReadAllBytes(backup).SequenceEqual(complete))
+                    throw new Exception("Different account prefix must not be overwritten");
+                File.WriteAllBytes(file,fragment);
+                var recovered=store.GetAccounts();
+                if(!JsonNode.DeepEquals(recovered,rows) || !JsonNode.DeepEquals(new PanelStore(store.Root,store.DataRoot).GetAccounts(),rows) ||
+                    !File.ReadAllBytes(backup).SequenceEqual(complete) ||
+                    !Directory.EnumerateFiles(store.Root,"accounts.json.broken-*").Any(p=>File.ReadAllBytes(p).SequenceEqual(fragment)))
+                    throw new Exception("Exact truncated account prefix must be preserved and recovered");
+            }
+            Console.WriteLine("PASS account encoding preserves primary and backup on invalid input and recovers exact split prefixes");
         }
         finally {temp.Delete(true);}
     }

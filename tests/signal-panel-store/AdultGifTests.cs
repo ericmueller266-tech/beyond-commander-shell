@@ -273,6 +273,13 @@ static class AdultGifTests
             var remove = new Uri(route + "?id=SafeClip1");
             string history = Path.Combine(tmp, "adult-gif-recent.json");
             string before = File.ReadAllText(history);
+            using (new FileStream(history+".lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                var localEmpty = svc.Handle(route,"DELETE",false,false,Stream.Null,default).GetAwaiter().GetResult();
+                var remoteEmpty = svc.Handle(route,"DELETE",false,true,Stream.Null,default).GetAwaiter().GetResult();
+                Check(localEmpty.Status == 200 && remoteEmpty.Status == 403 && File.ReadAllText(history) == before,
+                    "recent delete without id preserves data and enforces local access");
+            }
             Check(remote.Recent()["results"] is JsonArray { Count: 1 }, "another local bridge can open shared history");
             remote.Handle(new Uri(route, "search?q=dance"), "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
             using var remoteBody = new MemoryStream("""{"id":"SafeClip1","text":"fixture"}"""u8.ToArray());

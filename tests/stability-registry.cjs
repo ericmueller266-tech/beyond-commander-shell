@@ -28,8 +28,8 @@ test('historical regression references still resolve; P0 entries name an actual 
   const ids = (prefix,count,pad=1)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(pad,'0'));
   for(const id of [
     '775-GV','775-UI','775-EM','779-F1','779-P1','779-U1',
-    ...ids('779-W',8),'779-Z1','779-P2','779-I1','779-I2','779-T2','779-M2','779-C1','779-H1','779-H2','779-K2',
-    '779-D1','779-D2','779-D3','779-D4','779-S1','779-S2','779-M1','779-T1','779-S3','779-S4',
+    ...ids('779-W',8),'779-Z1','779-P2','779-P3','779-I1','779-I2','779-T2','779-M2','779-C1',
+    ...ids('779-H',4),...ids('779-K',4),...ids('779-D',16),...ids('779-S',4),'779-M1','779-T1','779-V1',
     ...ids('746-',87),...ids('749-R',7),...ids('749-H',10),...ids('749-S',5),...ids('749-C',6),
     ...'D1 D2 D3 T1 W2 W1 T2 F1 R8 Q1 Q2 Q3'.split(' ').map(k=>'755-'+k),
     ...ids('761-S',8),...ids('761-D',13,2),...ids('761-W',7),...ids('761-T',4),
@@ -38,7 +38,7 @@ test('historical regression references still resolve; P0 entries name an actual 
     ...'G1 G2 G3 A1 D1 F1 D2 M1 L1 S1 S2 Q1 Q2 W1 R1 H1 I1 Z1 T1 P1 N1 K1 D3 L2 Q3 H2 G4 S3 S4 D4 U1 M2 S5 U2 H3 T2 S6 Q4 U3 T3 D5 P2 U4 U5 S7 U6 U7 U8 U9 U10 U11'.split(' ').map(k=>'769-'+k)
   ]) assert(cases.has(id),id+' missing');
   for(const id of [
-    ...ids('779-D',14),'779-S3','779-V1','779-K1',
+    ...ids('779-D',15),'779-S3','779-V1','779-K1','779-K3',
     '746-23','746-24','746-25','746-33','746-35','749-R1','749-R2',...ids('749-C',3),
     ...ids('755-D',3),...ids('761-S',4),'761-S7','761-S8',...ids('761-D',7,2),'761-D12',
     '761-B1','761-B2','R01','R02','R08','R09','R10','769-G1','769-G2','769-G3','769-A1','769-D1','769-S1','769-S2','769-D4','769-D5'

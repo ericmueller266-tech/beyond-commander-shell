@@ -1431,7 +1431,7 @@ jobs:
               traces=re.findall(r'(?:tests|tools|installer|src)/[a-zA-Z0-9_./-]+\.(?:c?js|mjs|cs|ps1)(?::(?:line )?\d+){0,2}',text)
               failures=re.findall(r'(?:\w*Error|Exception|[a-zA-Z]+\.[a-zA-Z]+): [a-zA-Z0-9_ ./():#=-]{1,120}|not ok \d+ [a-zA-Z0-9_ .,/-]{0,98}|error CS\d+|ERR_[A-Z_]+|Timeout \d+ms exceeded|[+-] (?:true|false|undefined|[0-9]+)',text)
               passes=re.findall(r'PASS [a-zA-Z0-9_ .,/-]{4,80}',text)
-              rejected=re.findall(r'\bFAIL ((?:bridge|storage migrate)[a-zA-Z0-9_\u4e00-\u9fff :,().+>#=-]{2,145})',text)
+              rejected=re.findall(r'\bFAIL ((?:bridge: local-only /api/|storage migrate)[a-zA-Z0-9_\u4e00-\u9fff /:,().+>#=-]{2,145})',text)
               print('::notice title=Panel assertions::',sorted(set(rejected))[:20],re.findall(r'\d+ Signal panel store test\(s\) failed',text)[:1])
               flags=re.findall(r'"(?:hidden|smooth|compat|reduced|hasVideo|blob|paused|ready|error|network|busy|clickable|focused)":(?:true|false|\d+)',text)
               print('::notice title=Fault::job',job['id'],job['name'],[s['name'] for s in job['steps'] if s['conclusion']=='failure'],flush=True)
@@ -1489,7 +1489,7 @@ jobs:
           dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- payload/Signal-web/SignalPanel.ps1 | Tee-Object -FilePath fixture.log
           $rc = $LASTEXITCODE
           Get-Content fixture.log | ForEach-Object {
-            if ($_ -match '^FAIL ([a-zA-Z0-9_\u4e00-\u9fff :,().+>#=-]{2,145})') { Write-Host "::notice title=Failed assertion::$($Matches[1])" }
+            if ($_ -match '^FAIL ([a-zA-Z0-9_\u4e00-\u9fff /:,().+>#=-]{2,145})') { Write-Host "::notice title=Failed assertion::$($Matches[1])" }
           }
           if ($rc -ne 0 -or (Get-Content fixture.log -Tail 1) -ne 'ALL PASS') { throw 'Panel suite failed' }
   recover:
