@@ -1,0 +1,137 @@
+diff --git a/src/server.js b/src/server.js
+--- a/src/server.js
++++ b/src/server.js
+@@ -357,8 +357,10 @@
+ // Only the text typed into the adult GIF search box is translated, never chat messages.
+-const adultGifs = createAdultGifService({
++const gifOptions = {
+   translator: (text) => translate({provider:'local',text,to:'en',mode:'translate'}, fetch,
+     {signal:AbortSignal.timeout(11000)}),
+   giphyKey: () => giphyKey(),
+-  recentFile: path.join(__dirname, '..', 'adult-gif-recent.json'), fs,
+-});
++};
++// The local list spans accounts. The LAN bridge owns a separate temporary list.
++const ownerGifs = createAdultGifService({...gifOptions, recentFile: path.join(__dirname, '..', 'adult-gif-recent.json'), fs});
++const sharedGifs = createAdultGifService(gifOptions);
+ const ADULT_GIF_BUILD = '18gif-r60-20261118';
+@@ -488,1 +490,2 @@
++    const adultGifs = req[LAN_AUTH] ? sharedGifs : ownerGifs;
+     if (pathname.startsWith('/api/picker/')) {
+@@ -1048,3 +1051,7 @@
+     if (pathname === '/api/adult-gif/recent' && req.method === 'GET') return sendJson(res, 200, adultGifs.recent());
+-    if (pathname === '/api/adult-gif/recent' && req.method === 'DELETE') { adultGifs.forget(String(url.searchParams.get('id') || '')); return sendJson(res, 200, {ok:true}); }
++    if (pathname === '/api/adult-gif/recent' && req.method === 'DELETE') {
++      if (req[LAN_AUTH]) return sendJson(res, 403, {error:'local-only'});
++      if (!adultGifs.forget(String(url.searchParams.get('id') || ''))) return sendJson(res, 409, {error:'recent-unavailable'});
++      return sendJson(res, 200, {ok:true});
++    }
+     if (pathname === '/api/adult-gif/suggest' && req.method === 'GET') {
+diff --git a/src/adult-gif-service.js b/src/adult-gif-service.js
+--- a/src/adult-gif-service.js
++++ b/src/adult-gif-service.js
+@@ -506,11 +506,41 @@
+   let recentList = null;
+-  function loadRecent() {
++  function loadRecent(editing = false) {
+-    if (recentList) return recentList;
+-    recentList = [];
+-    try { if (fs && recentFile) { const d = JSON.parse(fs.readFileSync(recentFile, 'utf8')); if (Array.isArray(d)) recentList = d.filter(x => x && validGifId(x.id) && usableUrl(x.full?.url)).slice(0, 120).map(fixPhPreview); } } catch {}
+-    return recentList;
+-  }
+-  function saveRecent() {
+-    if (!fs || !recentFile) return;
+-    try { const tmp = recentFile + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(recentList)); fs.renameSync(tmp, recentFile); } catch {}
++    if (!fs || !recentFile) return recentList || [];
++    try {
++      const bytes = fs.readFileSync(recentFile);
++      const d = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
++      if (!Array.isArray(d) || d.some(x => !x || !validGifId(x.id) || !usableUrl(x.full?.url))) throw Error('recent-unavailable');
++      return d.slice(0,120).map(fixPhPreview);
++    } catch (error) {
++      if (error.code === 'ENOENT') return [];
++      if (editing) throw failure('recent-unavailable');
++      return [];
++    }
++  }
++  function updateRecent(id, item) {
++    const local = fs && recentFile;
++    const lock = recentFile + '.lock';
++    let fd, tmp;
++    try {
++      if (local) fd = fs.openSync(lock, 'wx');
++      const prior = loadRecent(true);
++      const next = prior.filter(x => x.id !== id);
++      if (item) next.unshift({...item, usedAt:Date.now()});
++      else if (prior.length === next.length) return true;
++      next.length = Math.min(next.length,120);
++      if (local) {
++        tmp = recentFile + '.' + process.pid + '.tmp';
++        fs.writeFileSync(tmp, JSON.stringify(next), {flush:true});
++        fs.renameSync(tmp, recentFile);
++        tmp = null;
++      } else recentList = next;
++      return true;
++    } catch { return false; }
++    finally {
++      if (tmp) try { fs.unlinkSync(tmp); } catch {}
++      if (fd !== undefined) {
++        try { fs.closeSync(fd); } catch {}
++        try { fs.unlinkSync(lock); } catch {}
++      }
++    }
+   }
+@@ -524,8 +554,7 @@
+   function remember(id) {
+     const it = items.get(id); if (!it) return false;
+-    const list = loadRecent().filter(x => x.id !== id);
+-    list.unshift({...it, usedAt: Date.now()}); recentList = list.slice(0, 120); saveRecent(); return true;
+-  }
+-  function recent() { return {ok:true, results: loadRecent().filter(x => !blockedAdultText(x.title)).map(x => keep({...x})), more:false, poweredBy:'常用'}; }
+-  function forget(id) { const before = loadRecent().length; recentList = loadRecent().filter(x => x.id !== id); if (recentList.length !== before) saveRecent(); return true; }
++    return updateRecent(id,it);
++  }
++  function recent() { return {ok:true, results: loadRecent().filter(x => !blockedAdultText(x.title)).map(x => keep({...x})), more:false, poweredBy:'常用'}; }
++  function forget(id) { return !id || updateRecent(id,null); }
+   async function mediaAny(id) {
+diff --git a/public/adult-media-picker.js b/public/adult-media-picker.js
+--- a/public/adult-media-picker.js
++++ b/public/adult-media-picker.js
+@@ -357,3 +357,13 @@
+     const forgetBtn = src === 'recent' ? el('button', { type: 'button', class: 'gif-back adult-gif-forget', text: '从常用移除',
+-      onclick: async () => { try { await api(`/api/adult-gif/recent?id=${encodeURIComponent(g.id)}`, { method: 'DELETE' }); } catch {} backToGrid(); search(''); } }) : null;
++      onclick: async () => {
++        if (forgetBtn.disabled || closed || previewing !== g) return;
++        forgetBtn.disabled = true;
++        try { await api(`/api/adult-gif/recent?id=${encodeURIComponent(g.id)}`, { method: 'DELETE' }); }
++        catch {
++          forgetBtn.disabled = false;
++          forgetBtn.textContent = '移除失败，点击重试';
++          return;
++        }
++        if (!closed && previewing === g) { backToGrid(); search(''); }
++      } }) : null;
+     const doSend = async format => {
+diff --git a/test/adult-gif-sources-r6.test.mjs b/test/adult-gif-sources-r6.test.mjs
+--- a/test/adult-gif-sources-r6.test.mjs
++++ b/test/adult-gif-sources-r6.test.mjs
+@@ -7,3 +7,10 @@
+ const memFs = () => { const files = new Map(); return {files,
+-  readFileSync:(p)=>{ if(!files.has(p)) throw new Error('ENOENT'); return files.get(p); },
++  readFileSync:(p)=>{ if(!files.has(p)) throw Object.assign(new Error('ENOENT'),{code:'ENOENT'}); return Buffer.from(files.get(p)); },
++  openSync:(p,mode)=>{
++    assert.equal(mode,'wx');
++    if(files.has(p)) throw Object.assign(new Error('EEXIST'),{code:'EEXIST'});
++    files.set(p,''); return 7;
++  },
++  closeSync:fd=>assert.equal(fd,7),
++  unlinkSync:p=>files.delete(p),
+   writeFileSync:(p,d)=>files.set(p,String(d)), renameSync:(a,b)=>{files.set(b,files.get(a));files.delete(a);} }; };
+@@ -66,2 +73,3 @@
+   assert.deepEqual(JSON.parse(fs.files.get(file)).map(x=>x.id),['gp-a2']);
++  assert.deepEqual([...fs.files.keys()],[file]);
+ });
+@@ -91,2 +99,2 @@
+-  const fs = {readFileSync:p=>files.get(p), writeFileSync(){}, renameSync(){}};
++  const fs = {readFileSync:p=>Buffer.from(files.get(p)), writeFileSync(){}, renameSync(){}};
+   const r = createAdultGifService({fetcher:async()=>{throw new Error('no');}, recentFile:'/r.json', fs}).recent().results;

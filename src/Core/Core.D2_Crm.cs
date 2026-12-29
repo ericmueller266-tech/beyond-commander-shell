@@ -188,6 +188,18 @@ internal static partial class Core
         if (h != null && plain) log("crm hub encrypt legacy");   // 旧版明文：下次保存时改成加密
         h ??= new JsonObject { ["v"] = 1, ["rev"] = 0, ["contacts"] = new JsonObject(), ["bases"] = new JsonObject() };
         if (!crmObj(J.Get(h, "bases"))) h["bases"] = new JsonObject();
+        // 损坏的比对依据经规整后可能恰好等于主表，不能据此确认删除。
+        // 只让受影响的窗口重新做首次合并，保留最新主表及其他窗口的删除语义。
+        var bases = h["bases"].AsObject();
+        foreach (var (key, table) in bases.ToList())
+        {
+            try { ValidateCrmTable(table); }
+            catch (InvalidDataException)
+            {
+                bases.Remove(key);
+                dirty = true;
+            }
+        }
         return h;
     }
 

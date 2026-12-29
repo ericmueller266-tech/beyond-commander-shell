@@ -159,6 +159,13 @@ test('browser accepts translated affirmation only for the matching speaker',()=>
     assert.equal(check("Absolutely! Here's the translation: Hello.",affirmative),true);
     assert.equal(check('Absolutely, this is good.','绝对不能这样做。'),true);
     assert.equal(check('Absolutely!','绝对的 这个没问题。'),true);
+    const confirmed='确实，这里可以。';
+    const {translatedOpener}=require('../tools/translation-opener.cjs');
+    for(const [out,accept] of [['Certainly, this works.',true],['Certainly!',false],
+        ['Certainly, here is the translation: This works.',false],['Certainly, I can help.',false]]){
+        assert.equal(check(out,confirmed),!accept,out);
+        assert.equal(translatedOpener(out,confirmed),accept,out);
+    }
     assert.equal(check('Of course I can help you translate this.',source),true);
     assert.equal(check('Of course I am happy to help.','我当然愿意帮忙。'),false);
     assert.equal(check('Of course I know. Here is my home.','我当然知道。这里是我的家。'),false);
@@ -286,9 +293,17 @@ test('Badoo registration covers all worlds and only admits regional chat callers
         for(const path of ['/messages/','/login','/profile/123'])assert.equal(allowed(host,path),false);
     }
     for(const host of ['evilbadoo.com','badoo.com.evil.com','-x.badoo.com','a..badoo.com'])assert.equal(allowed(host),false);
+    // The shipped manifest supplies both initial registration and recovery on existing tabs.
+    const manifest = JSON.parse(read('manifest.json'));
+    const {groups, loadedKey} = vm.runInNewContext(extract(worker,'const groups = () => (chrome.runtime.getManifest()', 'const checking = new Map()')+';({groups,loadedKey})',
+        {chrome:{runtime:{getManifest:()=>manifest}}});
+    assert.doesNotMatch(worker,/\.registerContentScripts\(/);
     for(const pattern of ['https://badoo.com/*','https://*.badoo.com/*']){
-        assert.equal(worker.split(pattern).length-1,2);
-        const groups=JSON.parse(read('manifest.json')).content_scripts.filter(g=>g.matches.includes('https://pof.com/*'));
-        assert.ok(groups.length && groups.every(g=>g.matches.includes(pattern)));
+        const required = manifest.content_scripts.filter(g=>g.matches.includes('https://pof.com/*'));
+        assert.ok(required.length && required.every(g=>g.matches.includes(pattern)));
+        const active = groups().filter(g=>g.matches.includes(pattern));
+        assert.deepEqual(Array.from(active,loadedKey).filter(Boolean).sort(),['guard','translate']);
+        assert.ok(active.every(g=>g.run_at==='document_start'));
+        assert.ok(active.some(g=>g.world!=='MAIN' && g.js.includes('contentscript/wbx-input-lock.js')));
     }
 });

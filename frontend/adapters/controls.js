@@ -37,6 +37,18 @@ function pauseTextEntry(e,el) {
     // before the first update, without deleting a pre-existing website draft.
     if(e.type==='compositionstart' && el.contains(document.activeElement))el.blur();
 }
+// 登录框可能在切换到聊天后仍留在页面。只豁免同一表单的事件，外置按钮按实际 form 归属判断。
+function passwordForm(target,eligible) {
+    const control=target?.closest?.('input,textarea,button,[role=button],[contenteditable],[role=textbox]');
+    const form=control?.form || target?.closest?.('form');
+    const panel=form || target?.closest?.('[role=form],dialog,[role=dialog]') || control?.parentElement;
+    if(!panel || panel===document.body)return false;
+    for(const field of panel.querySelectorAll('input[type=password]')){
+        if(field.form!==(form||null))continue;
+        if(!eligible||eligible(field))return true;
+    }
+    return false;
+}
 function nonChat(target) {
     const el=target?.closest?.('input,textarea,[contenteditable],[role=textbox],button,[role=button],form');
     if (!el) return false;

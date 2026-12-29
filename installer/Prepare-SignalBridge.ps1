@@ -63,6 +63,8 @@ try {
         # media.44：18禁 GIF 的 Pornhub 搜索（以前搜什么都是 0 条；顶部菜单里的热门动图混进结果）
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-adult-gif-search.patch')
         if ($LASTEXITCODE) { throw 'Signal adult GIF search patch does not match source bundle' }
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-recent.patch')
+        if ($LASTEXITCODE) { throw 'Signal recent selections patch does not match source bundle' }
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-window-input.patch')
         if ($LASTEXITCODE) { throw 'Signal input and unread patch does not match source bundle' }
         # 导出 / 检索全部聊天记录后 Signal 里留着整段历史：聊天页只取最近 150 条（往上翻每次多 100 条），
@@ -91,6 +93,8 @@ try {
         }
         node (Join-Path $PSScriptRoot '../tools/prepare-panel-services.mjs') $app
         if ($LASTEXITCODE) { throw 'Native service routing did not match the bundled bridge' }
+        node (Join-Path $PSScriptRoot '../tests/signal-recents.mjs') $app
+        if ($LASTEXITCODE) { throw 'Signal recent selections regression' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-translation.mjs') $app
         if ($LASTEXITCODE) { throw 'Signal translation opener regression' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-history.mjs') $app

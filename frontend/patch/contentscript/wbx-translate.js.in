@@ -283,7 +283,8 @@ function createProductivityTools({parent=document.body,getValue,setValue,getCont
  for(const [id,title]of [['phrases','常用回复'],['terms','术语库'],...extraTabs.map(t=>[t.id,t.label])])tabs[id]=button(title,nav,()=>{active=id;editor=null;query='';render();});
  const value=()=>normalizeProductivity(getValue()||{}),message=(text,error=false)=>{status.textContent=text;status.style.color=error?'#df785a':'';if(error)notify(text);};
  const exportButton=button('导出回复与术语',foot,()=>{try{const url=URL.createObjectURL(new Blob([exportProductivity(value())],{type:'application/json'})),a=make('a',undefined,root);a.href=url;a.download='出海指挥舱-术语与快捷回复.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);message('备份仅包含回复和术语，不包含密钥或聊天缓存');}catch(e){message(e.message,true);}});
- const file=make('input',undefined,foot);file.type='file';file.hidden=true;file.style.display='none';file.accept='.json,application/json';file.setAttribute('aria-label','导入回复与术语备份');const importButton=button('导入',foot,()=>file.click());file.onchange=async()=>{try{const f=file.files?.[0];if(!f)return;if(f.size>1048576)throw Error('请选择不超过 1 MB 的备份');const r=mergeProductivity(value(),await f.text());if(await persist(r.data)){editor=null;render();message('已合并 '+r.added+' 条，跳过 '+r.skipped+' 条重复项');}}catch(e){message(e.message,true);}finally{file.value='';}};
+ const file=make('input',undefined,foot);file.type='file';file.hidden=true;file.style.display='none';file.accept='.json,application/json';file.setAttribute('aria-label','导入回复与术语备份');const importButton=button('导入',foot,()=>file.click());
+// #include core/reply-import.js
  async function persist(next){if(saving)return false;saving=true;root.setAttribute('aria-busy','true');for(const b of root.querySelectorAll('button'))b.disabled=true;try{if(await setValue(normalizeProductivity(next))===false)throw Error('保存失败，原有数据保留');return true;}catch(e){message(e.message,true);return false;}finally{saving=false;root.removeAttribute('aria-busy');for(const b of root.querySelectorAll('button'))b.disabled=false;}}
  function field(label,where,text='',multi=false,max=8000){const l=make('label',label,where),n=make(multi?'textarea':'input',undefined,l);n.value=text;n.maxLength=max;n.setAttribute('aria-label',label);return n;}
  function render(){body.replaceChildren();status.textContent='';for(const [id,b]of Object.entries(tabs))b.setAttribute('aria-selected',String(active===id));exportButton.hidden=importButton.hidden=!['phrases','terms'].includes(active);body.dataset.extraTab=active;const extra=extraTabs.find(t=>t.id===active);if(extra){void extra.render({body,make,button,field,message,refresh:render,close});return;}
@@ -399,7 +400,6 @@ const BT_WB_LANGUAGES = [
 function createWorkbenchTabs(host){
  let pendingMemory=null;
  function select(make,label,parent,values,value){const l=make('label',label,parent),n=make('select',undefined,l);n.setAttribute('aria-label',label);for(const [id,name]of values)make('option',name,n).value=id;n.value=value;return n;}
- function current({body}){return body.isConnected&&body.dataset.extraTab;}
  const chat={id:'chat',label:'当前聊天',render({body,make,button,field,message,refresh}){
   const prefs=normalizeChatPreferences(host.getState()),label=host.getLabel(),scope=host.getChatScope();
   make('p','语言、通道、语气和上下文跟着当前聊天保存；新聊天使用所在工作区的默认设置。',body).className='bp-small';
@@ -421,18 +421,6 @@ function createWorkbenchTabs(host){
   async function save(asDefault=false){try{if(scope!==host.getChatScope())throw Error('聊天已切换，请重新打开设置');const next={...Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.value])),lang:lang.value,tone:tone.value,translationContext:Number(context.value)};await host.saveSession(next,{asDefault,label:{title:alias.value,color:color.value}});message(asDefault?'已保存，后续新聊天将使用这些默认值':'当前聊天设置已保存');}catch(e){message(e.message,true);}}
 // #endtarget
   button('保存当前聊天设置',actions,()=>save()).className='bp-primary';button('设为新聊天默认',actions,()=>save(true));button('恢复此聊天默认设置',actions,async()=>{try{if(scope!==host.getChatScope())throw Error('聊天已切换');await host.resetSession();refresh();message('已恢复默认值');}catch(e){message(e.message,true);}});
- }};
- const library={id:'library',label:'统一通道',async render(ui){const {body,make,button,message,refresh,close}=ui;const marker=Symbol();body.__renderMarker=marker;const alive=()=>body.isConnected&&body.dataset.extraTab==='library'&&body.__renderMarker===marker;
-  make('p','本机面板统一保存通道的密钥、接口和模型，Signal 与网页共用；检测只发送固定短句 Hello，可能消耗少量额度。',body).className='bp-small';
-  const actions=make('div',undefined,body);actions.className='bp-row';button('刷新统一库',actions,()=>refresh());button('导入本页已有通道',actions,async()=>{try{const profiles=host.importableProfiles();if(!Object.keys(profiles).length)throw Error('本页没有可导入的已配置通道');await host.library.importProfiles(profiles);await host.libraryChanged();if(alive())refresh();}catch(e){message(e.message,true);}});button('新建或编辑通道',actions,()=>{close(false);host.openProvider();});
-  const list=make('div','正在读取本机统一库…',body);
-  try{await host.library.pull();await host.libraryChanged();if(!alive())return;list.replaceChildren();if(!host.library.state.items.length)make('p','统一库暂时为空。可导入本页已有通道，或到密钥设置中保存通道。',list).className='bp-empty';
-   const pendingCount=Object.keys(host.getState().workbench.pendingShared||{}).length;if(pendingCount)make('p','还有 '+pendingCount+' 个本页通道修改未同步。版本冲突时会保留本页配置，请核对后重新保存。',list);
-   for(const row of host.library.state.items){const p=row.profile,card=make('article',undefined,list);card.className='bp-card';make('h4',p.name||host.providerName(row.id),card);make('p',(p.model||'未填写模型')+' · '+p.apiFormat,card);if(p.baseUrl)make('p',p.baseUrl,card).className='bp-small';make('p',p.key?'已保存密钥 · •••• '+p.key.slice(-4):'未保存密钥或无需认证',card).className='bp-small';const buttons=make('div',undefined,card);buttons.className='bp-row';for(const [lane,title]of [['draft','用于输入'],['bubble','用于消息'],['reverse','用于回翻']])button(title,buttons,async()=>{try{if(await host.useProvider(lane,row.id)!==false)message('已应用到当前聊天');}catch(e){message(e.message,true);}});
-    button('编辑',buttons,()=>{close(false);host.openProvider(row.id);});const status=make('p','',card);status.setAttribute('role','status');button('检测',buttons,async e=>{const b=e.currentTarget;b.disabled=true;status.textContent='检测中…';try{const r=await host.diagnose(row.id,p);if(alive())status.textContent=r.message+' · '+(r.elapsedMs/1000).toFixed(2)+' 秒';}catch{if(alive())status.textContent='检测未完成，请稍后重试';}finally{b.disabled=false;}});
-    button('删除统一条目',buttons,async()=>{if(!confirm('删除此统一通道？已绑定的页面更新后会停止使用；旧版未绑定的本地设置保留。'))return;try{await host.library.remove(row.id);await host.libraryChanged(row.id);if(alive())refresh();}catch(e){message(e.message,true);}});
-   }
-  }catch(e){if(alive()){list.textContent='统一库未连接。请更新并重启本机 Signal 面板；本页原有配置继续可用。';message(e.message,true);}}
  }};
  const memory={id:'memory',label:'修订记忆',render({body,make,button,field,message,refresh}){
   const scope=host.getChatScope();make('p','只保存你明确修订的原文和译文。相同聊天、目标语言和翻译设置下优先复用；删除后恢复使用模型缓存。',body).className='bp-small';
@@ -857,8 +845,6 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     await flushPendingProfiles(cfg,sharedLibrary);const result=mergeCommanderProfiles(cfg,sharedLibrary.state);if(!result.changed)return;const old=cfg;cfg=result.next;if(!await saveCfg(result.affectsActive)){cfg=old;throw Error('统一配置已读取，但本页保存失败');}refreshWebSessionControls();}
     function dropPendingWebShared(id){const pending={...cfg.workbench.pendingShared};delete pending[id];cfg={...cfg,workbench:{...cfg.workbench,pendingShared:pending}};}
     async function pullWebLibrary(){try{await sharedLibrary.pull();if(!settings?.isConnected)await mergeWebLibrary();}catch{}}
-    function importableWebProfiles(){const out={};for(const [id,p]of Object.entries(cfg.profiles)){if(!isAIProvider(id)&&id!=='deepl')continue;if(!p.key&&!(isCustomProvider(id)&&p.authMode==='none'))continue;try{out[id]=isCustomProvider(id)?normalizeCustomProfile(id,p):{...p,model:normalizeModel(id,p.model||MODELS[id]||''),apiFormat:normalizeAPIFormat(id,p.apiFormat)};}catch{}}return out;}
-    function diagnoseWeb(id,p){return runChannelDiagnostic(id,{...p,model:p.model||MODELS[id]||''},request=>new Promise((resolve,reject)=>{GM.xmlHttpRequest({...request,onload:r=>resolve({status:r.status,text:r.responseText}),onerror:()=>reject(Error('network')),ontimeout:()=>reject(Object.assign(Error('timeout'),{name:'TimeoutError'})),onabort:()=>reject(Object.assign(Error('aborted'),{name:'AbortError'}))});}));}
     function webInstruction(lane,text,to,mode='translate'){return isAIProvider(cfg[lane])?terminologyPrompt(withAddress(tonePrompt(getCustomPrompt(cfg.prompts,mode==='reply'?'reply':lane),cfg.tone),lane),cfg.productivity,text,to):'';}
     function webVariant(lane,text,to,contextMessages=[],mode='translate'){return JSON.stringify([channelSignature(lane),promptSignature(webInstruction(lane,text,to,mode)),...(contextMessages.length?[contextSignature(contextMessages)]:[])]);}
     function webReviewRecord(){const r=currentReview();return r?{scope:webChatKey(),lane:'draft',to:r.language,source:r.original,text:r.translated,variant:r.memoryVariant||webVariant('draft',r.original,r.language,r.contextMessages||[]),context:r.contextMessages||[],configRevision:r.config}:null;}
@@ -913,10 +899,13 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     }
     let correctionEditId=0;
     function openMessageCorrection(el){const r=records.get(el);if(!r||!r.ready||r.src!==original(el)||!sameBubble(el,r))return notify('请等当前译文完成后再修订');r.editId=++correctionEditId;workbenchUI.seedMemory({scope:webChatKey(),lane:'bubble',to:r.to,source:r.src,text:r.output||r.text.textContent,variant:r.memoryVariant,context:r.contextMessages,configRevision:configRev,editId:r.editId});productivity.open('memory');}
-    const workbenchUI=createWorkbenchTabs({getState:()=>cfg,getChatScope:webChatKey,getLabel:webLabel,providers:()=>[['off','关闭'],...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))],providerName:id=>PROVIDERS.find(([v])=>v===id)?.[1]||id,contextPreview:count=>getRecentContext(editor,count),library:sharedLibrary,libraryChanged:mergeWebLibrary,importableProfiles:importableWebProfiles,diagnose:diagnoseWeb,openProvider:id=>openSettings(id),
+    const workbenchUI=createWorkbenchTabs({
+        getState:()=>cfg,getChatScope:webChatKey,getLabel:webLabel,
+        providers:()=>[['off','关闭'],...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))],
+        contextPreview:count=>getRecentContext(editor,count),
         async saveSession(next,{asDefault,label}){if(!webChatKey())throw Error('请先打开聊天');validateToneBudget(cfg.prompts,next.tone);const old=cfg,nextWB=normalizeWorkbench({...cfg.workbench,labels:{...cfg.workbench.labels,[environmentScope()]:label},...(asDefault?{defaultsByScope:{...cfg.workbench.defaultsByScope,[environmentScope()]:next}}:{})});cfg={...cfg,...next,workbench:rememberChat(nextWB,environmentScope(),webChatKey(),next)};if(!await saveCfg()){cfg=old;throw Error('聊天设置保存失败');}try{const response=await chrome.runtime.sendMessage({channel:'__bt_translation_context_v46',label});if(response?.ok)__btContextInfo=response.value;}catch{}refreshWebSessionControls();scheduleScan();},
         async resetSession(){const old=cfg,nextWB={...cfg.workbench,chats:{...cfg.workbench.chats}};delete nextWB.chats[webChatKey()];cfg={...cfg,...chatPreferences(nextWB,environmentScope(),webChatKey()),workbench:nextWB};lastWebPreference=JSON.stringify(normalizeChatPreferences(cfg));if(!await saveCfg()){cfg=old;throw Error('恢复设置失败');}refreshWebSessionControls();scheduleScan();},
-        async useProvider(lane,id){if(cfg.workbench.pendingShared[id]){if(!confirm('本页有未同步修改。使用统一库版本会替换本页这个通道的配置，是否继续？'))return false;dropPendingWebShared(id);await mergeWebLibrary();}cfg[lane]=id;if(!await saveCfg())throw Error('保存失败');refreshWebSessionControls();scheduleScan();},getReviewRecord:webReviewRecord,saveCorrection:saveWebCorrection,
+        getReviewRecord:webReviewRecord,saveCorrection:saveWebCorrection,
         async forgetCorrection(id){const old=cfg;cfg={...cfg,workbench:{...cfg.workbench,memory:cfg.workbench.memory.filter(r=>r.id!==id)}};if(!await saveCfg()){cfg=old;throw Error('删除修订失败');}refreshCorrection(old.workbench.memory.find(r=>r.id===id),old.workbench);scheduleScan();}
     });
     setInterval(()=>{if(!document.hidden)void pullWebLibrary();},30000);
@@ -2583,10 +2572,10 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
 
 
     function syncBar() {settings?.refreshChannelSummary?.();
+        paintWebRail();
         if (!bar?.isConnected) return;
         for (const w of LANES) { const r = barRefs[w]; if(r){const chosen=Array.from(r.sel.options).some(o=>o.value===cfg[w])?cfg[w]:'off';if(r.sel.value!==chosen)r.sel.value=chosen;} if (r?.dest) r.dest.textContent = laneDestination(cfg[w]); }
         if (barLang && barLang.value !== cfg.lang) barLang.value = cfg.lang;
-        paintWebRail();
         refreshSendMode?.();
         paintMetrics();
     }
@@ -2686,6 +2675,7 @@ function setupShortcut(parent,current,update){
     }
     // ---- 录音转写（右边侧栏「录音」）：录音和转写都在指挥舱主程序里做（Core.W6_Listen.cs），这里只显示和翻译
     const listenResults = [];
+    let listenOwner = null;
     let listenBox = null, listenPoll = 0, listenShownRun = -1, listenBusy = false;
     const listenHost = (op, timeout = 15000) => {
         const rt = globalThis.__btRuntime;
@@ -2725,7 +2715,19 @@ function setupShortcut(parent,current,update){
         if (listenBusy) return;
         listenBusy = true;
         renderListenPane();
-        try { listenApply(await listenHost(op)); }
+        try {
+            // 宿主共享录音进度。只有拿到本页开始回执的那次录音才可自动使用本页通道。
+            let owner = null;
+            if (op === 'listenStart') {
+                sync();
+                listenOwner = null;
+                owner = { chat: webChatKey(), revision: chatRevision, config: configRev };
+            }
+            const result = await listenHost(op);
+            if (owner && result?.state === 'recording' && Number.isSafeInteger(result.run))
+                listenOwner = { ...owner, run: result.run };
+            listenApply(result);
+        }
         catch (e) { notify(e?.message || '录音失败'); }
         finally { listenBusy = false; renderListenPane(); }
     }
@@ -2737,7 +2739,15 @@ function setupShortcut(parent,current,update){
             listenShownRun = st.run;
             const item = { text: st.text, note: st.note || '', at: new Date(), zh: '', zhState: 'idle' };
             listenResults.unshift(item); if (listenResults.length > 10) listenResults.pop();
-            listenTranslate(item);
+            const owner = listenOwner;
+            listenOwner = null;
+            if (owner?.run === st.run) sync();
+            if (TC.isChineseText(item.text) || (owner && owner.run === st.run &&
+                owner.chat === webChatKey() && owner.revision === chatRevision && owner.config === configRev)) {
+                listenTranslate(item);
+            } else {
+                item.zhState = 'manual';
+            }
         }
     }
     function listenSchedule() {
@@ -2792,12 +2802,14 @@ function setupShortcut(parent,current,update){
             const time = item.at.toTimeString().slice(0, 5);
             make('div', time + (item.note ? ' · ' + item.note : ''), card).className = 'bt-listen-meta';
             const orig = make('p', item.text, card); orig.className = 'bt-listen-text';
-            const zh = make('p', item.zhState === 'working' ? '翻译中…' : item.zhState === 'error' ? '翻译失败：' + (item.zhError || '') : item.zhState === 'same' ? '（原文就是中文）' : item.zh, card);
+            const zh = make('p', item.zhState === 'manual' ? '录音来自其他页面，或聊天、设置已变化，未自动翻译' :
+                item.zhState === 'working' ? '翻译中…' : item.zhState === 'error' ? '翻译失败：' + (item.zhError || '') :
+                item.zhState === 'same' ? '（原文就是中文）' : item.zh, card);
             zh.className = 'bt-listen-zh';
             const acts = make('div', null, card); acts.className = 'bt-listen-acts';
             button('复制原文', acts, () => listenCopy(item.text)).className = 'bt-quiet';
             if (item.zh) button('复制中文', acts, () => listenCopy(item.zh)).className = 'bt-quiet';
-            if (item.zhState === 'error') button('重新翻译', acts, () => listenTranslate(item)).className = 'bt-quiet';
+            if (item.zhState === 'error' || item.zhState === 'manual') button('重新翻译', acts, () => listenTranslate(item)).className = 'bt-quiet';
         }
         listenBox.replaceWith(box); listenBox = box;
         listenSchedule();
@@ -2809,6 +2821,7 @@ function setupShortcut(parent,current,update){
     function paintDock() {
         if (!dock) return;
         const on = !!cfg.dockOpen && !cfg.barCollapsed && composerAdapter.active() && conversationVisible();
+        if (on && cfg.dockTab === 'translate' && !bar) buildTranslationPane();
         if (dock.hidden === on) dock.hidden = !on;
         const root = document.documentElement;
         if (root.classList.contains('bt-dock-open') !== on) root.classList.toggle('bt-dock-open', on);
@@ -2976,6 +2989,99 @@ function smallRail(){
         syncAll:data=>globalThis.__btRuntime?.host?.('railLayoutAll',data,8000)});
     delete railBtns.more;
 }
+    // Keep the rail active without allocating every settings control in every tab.
+    function buildTranslationPane() {
+        // ---- translate pane (keeps #ct-bar and barRefs for the existing lane logic) ----
+        bar = make('div', null, dockPanes.translate);
+        bar.id = 'ct-bar'; bar.dataset.trOwned = '1';
+        const ws = make('div', null, bar); ws.className = 'bt-ws'; ws.title = '当前工作区（每个工作区的通道和语言单独记忆）';
+        make('span', null, ws).className = 'bt-ws-dot'; make('span', '', ws).className = 'bt-ws-name';
+        make('h4', '翻译通道', bar);
+// #include core/rail-channels.js
+        for (const [which, label, hint] of RAIL_CHANNELS) {
+            const g = make('label', null, bar); g.className = 'ct-group'; g.title = label + '翻译：' + hint;
+            make('span', label, g).className = 'ct-name';
+            const sel = make('select', null, g); sel.setAttribute('aria-label', label + '翻译通道');
+            for (const [v, tx] of [['off', '关闭'], ...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))]) { const o = make('option', isCustomProvider(v)?tx:shortProvider(tx), sel); o.value = v; o.title = tx; }
+            sel.value=Array.from(sel.options).some(o=>o.value===cfg[which])?cfg[which]:'off';
+            sel.addEventListener('change', () => changeLane(which, sel.value));
+            const st = make('span', '', g); st.className = 'ct-st';
+            make('small', hint, g).className = 'ct-help';
+            const dest = make('small', laneDestination(cfg[which]), g); dest.className = 'ct-help ct-dest';
+            barRefs[which] = { sel, st, dest };
+        }
+        make('h4', '发送', bar);
+        const lg = make('label', null, bar); lg.className = 'ct-group';
+        make('span', '语言', lg).className = 'ct-name';
+        barLang = make('select', null, lg); barLang.setAttribute('aria-label', '发送语言');
+        for (const [v, tx] of LANGS) make('option', tx, barLang).value = v;
+        barLang.value = cfg.lang;
+        barLang.addEventListener('change', () => setLang(barLang.value));
+        make('span', '', lg);
+        const toneGroup = make('label', null, bar); toneGroup.className = 'ct-group'; toneGroup.title = '语气：AI 通道翻译时使用的表达风格';
+        make('span', '语气', toneGroup).className = 'ct-name';
+        barTone = make('select', null, toneGroup); barTone.setAttribute('aria-label', '语气');
+        for (const [id, title] of BT_TONES) make('option', title, barTone).value = id;
+        barTone.value = cfg.tone || 'custom';
+        barTone.onchange = () => { try { validateToneBudget(cfg.prompts, barTone.value); cfg.tone = barTone.value; saveCfg(); paintWebEnvironment(); } catch (e) { barTone.value = cfg.tone; notify(e.message); } };
+        make('span', '', toneGroup);
+        const mg = make('label', null, bar); mg.className = 'ct-group';
+        make('span', '回车', mg).className = 'ct-name';
+        const barMode = make('select', null, mg); barMode.setAttribute('aria-label', '回车发送方式');
+        for (const [id, title, help] of SEND_MODES) { const o = make('option', title, barMode); o.value = id; o.title = help; }
+        barMode.addEventListener('change', () => setSendMode(barMode.value));
+        make('span', '', mg);
+        const modeHelp = make('small', '', mg); modeHelp.className = 'ct-help';
+        const shortcutUI=setupShortcut(bar,()=>cfg.translateShortcut||'F8',v=>{cfg.translateShortcut=v;save();});
+        // 载入另一个会话的设置不会触发原生 change，说明和控件必须跟随实际发送模式。
+        let shownMode;
+        refreshSendMode = () => {
+            if (barMode.value !== cfg.sendMode) barMode.value = cfg.sendMode;
+            if (shownMode === cfg.sendMode) return;
+            shownMode = cfg.sendMode;
+            modeHelp.textContent = SEND_MODES.find(([id]) => id === shownMode)?.[2] || '';
+            shortcutUI.style.display = shownMode === 'shortcut' ? 'flex' : 'none';
+        };
+
+        make('h4', '更顺手', bar);
+        const check = (key, title, help, fallback, onChange) => {
+            const l = make('label', null, bar); l.className = 'bt-check';
+            const c = make('input', null, l); c.type = 'checkbox'; c.checked = fallback ? cfg[key] !== false : cfg[key] === true;
+            const t = make('span', title, l); make('small', help, t);
+            c.addEventListener('change', () => { cfg[key] = c.checked; save(); onChange?.(); });
+        };
+                const addressRow=make('label',null,bar);addressRow.className='ct-group';
+        make('span','聊天称呼',addressRow).className='ct-name';
+        addressField=make('input',null,addressRow);addressField.type='text';addressField.maxLength=32;
+        addressField.placeholder='仅用于 AI 输入翻译';addressField.value=chatAddress();
+        addressField.style.cssText='min-width:0;width:100%;border:1px solid var(--b-line,#ccd6e4);background:var(--b-bg,transparent);color:inherit;padding:6px;border-radius:8px;font:inherit';
+        let editScope='';
+        addressField.onfocus=()=>{editScope=webChatKey();};
+        addressField.onchange=()=>{
+            const key=webChatKey();
+            if(!key||editScope!==key||!editor||context!==stamp(editor)){addressField.value=chatAddress();return notify('聊天已切换，未修改称呼。');}
+            const name=addressField.value.trim().slice(0,32);
+            cfg.chatAddresses=(Array.isArray(cfg.chatAddresses)?cfg.chatAddresses:[]).filter(x=>Array.isArray(x)&&x[0]!==key).slice(-99);
+            if(name)cfg.chatAddresses.push([key,name]);
+            saveCfg();
+        };
+
+        check('livePreview', '边打边翻译', '停止输入约半秒后预览译文，按当前设置的翻译键使用。', true, () => { clearPreview(); schedulePreview(); });
+        check('groupTranslate', '群聊消息翻译', '关掉后，WhatsApp 群聊里的消息不自动翻译（私聊照常），省翻译额度。', true, () => { messageRules.invalidateGroup?.(); scan(); });
+        make('h4', '版本与问题反馈', bar);
+        const about = make('div', null, bar); about.className = 'bt-about';
+        make('b', '出海指挥舱 翻译补丁 ' + BT_UI_VERSION, about);
+        make('small', '遇到问题时点“导出错误日志”，把下载的文件发给客服。日志只在你点导出时才离开电脑，密钥会自动隐藏。', about);
+        const aboutBtns = make('div', null, about); aboutBtns.className = 'bt-about-btns';
+        button('导出错误日志', aboutBtns, () => btExportLog()).className = 'bt-primary';
+        button('导出页面结构', aboutBtns, () => btExportStructure()).title = '消息翻译不工作、网站改版时用：只导出页面结构，不含聊天内容';
+        button('导出翻译失败记录', aboutBtns, () => btExportFailures()).title = '翻译通道显示“失败”时用：每一步为什么没成，只有原因和字数，不含聊天内容';
+        button('清空日志', aboutBtns, () => btClearLog());
+        check('previewPaid', '付费 AI 通道也边打边翻译', '每次停顿都会请求一次，会多消耗额度；默认只对免费通道开启。', false, () => { clearPreview(); schedulePreview(); });
+        syncBar();
+        paintWebEnvironment();
+    }
+
     function buildBar() {
         // ---- rail ----
         rail = make('nav', null, ui);
@@ -3087,94 +3193,6 @@ function webPulse(key,on){
         x.className = 'bt-quiet bt-icon-btn'; x.title = '收起面板（Esc）'; x.setAttribute('aria-label', '收起面板'); btIcon('close', x);
         const body = make('div', null, dock); body.className = 'bt-dock-body';
         for (const id of Object.keys(DOCK_TABS)) { const pane = make('section', null, body); pane.className = 'bt-pane'; pane.dataset.pane = id; pane.hidden = true; dockPanes[id] = pane; }
-
-        // ---- translate pane (keeps #ct-bar and barRefs for the existing lane logic) ----
-        bar = make('div', null, dockPanes.translate);
-        bar.id = 'ct-bar'; bar.dataset.trOwned = '1';
-        const ws = make('div', null, bar); ws.className = 'bt-ws'; ws.title = '当前工作区（每个工作区的通道和语言单独记忆）';
-        make('span', null, ws).className = 'bt-ws-dot'; make('span', '', ws).className = 'bt-ws-name';
-        make('h4', '翻译通道', bar);
-// #include core/rail-channels.js
-        for (const [which, label, hint] of RAIL_CHANNELS) {
-            const g = make('label', null, bar); g.className = 'ct-group'; g.title = label + '翻译：' + hint;
-            make('span', label, g).className = 'ct-name';
-            const sel = make('select', null, g); sel.setAttribute('aria-label', label + '翻译通道');
-            for (const [v, tx] of [['off', '关闭'], ...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))]) { const o = make('option', isCustomProvider(v)?tx:shortProvider(tx), sel); o.value = v; o.title = tx; }
-            sel.value=Array.from(sel.options).some(o=>o.value===cfg[which])?cfg[which]:'off';
-            sel.addEventListener('change', () => changeLane(which, sel.value));
-            const st = make('span', '', g); st.className = 'ct-st';
-            make('small', hint, g).className = 'ct-help';
-            const dest = make('small', laneDestination(cfg[which]), g); dest.className = 'ct-help ct-dest';
-            barRefs[which] = { sel, st, dest };
-        }
-        make('h4', '发送', bar);
-        const lg = make('label', null, bar); lg.className = 'ct-group';
-        make('span', '语言', lg).className = 'ct-name';
-        barLang = make('select', null, lg); barLang.setAttribute('aria-label', '发送语言');
-        for (const [v, tx] of LANGS) make('option', tx, barLang).value = v;
-        barLang.value = cfg.lang;
-        barLang.addEventListener('change', () => setLang(barLang.value));
-        make('span', '', lg);
-        const toneGroup = make('label', null, bar); toneGroup.className = 'ct-group'; toneGroup.title = '语气：AI 通道翻译时使用的表达风格';
-        make('span', '语气', toneGroup).className = 'ct-name';
-        barTone = make('select', null, toneGroup); barTone.setAttribute('aria-label', '语气');
-        for (const [id, title] of BT_TONES) make('option', title, barTone).value = id;
-        barTone.value = cfg.tone || 'custom';
-        barTone.onchange = () => { try { validateToneBudget(cfg.prompts, barTone.value); cfg.tone = barTone.value; saveCfg(); paintWebEnvironment(); } catch (e) { barTone.value = cfg.tone; notify(e.message); } };
-        make('span', '', toneGroup);
-        const mg = make('label', null, bar); mg.className = 'ct-group';
-        make('span', '回车', mg).className = 'ct-name';
-        const barMode = make('select', null, mg); barMode.setAttribute('aria-label', '回车发送方式');
-        for (const [id, title, help] of SEND_MODES) { const o = make('option', title, barMode); o.value = id; o.title = help; }
-        barMode.addEventListener('change', () => setSendMode(barMode.value));
-        make('span', '', mg);
-        const modeHelp = make('small', '', mg); modeHelp.className = 'ct-help';
-        const shortcutUI=setupShortcut(bar,()=>cfg.translateShortcut||'F8',v=>{cfg.translateShortcut=v;save();});
-        // 载入另一个会话的设置不会触发原生 change，说明和控件必须跟随实际发送模式。
-        let shownMode;
-        refreshSendMode = () => {
-            if (barMode.value !== cfg.sendMode) barMode.value = cfg.sendMode;
-            if (shownMode === cfg.sendMode) return;
-            shownMode = cfg.sendMode;
-            modeHelp.textContent = SEND_MODES.find(([id]) => id === shownMode)?.[2] || '';
-            shortcutUI.style.display = shownMode === 'shortcut' ? 'flex' : 'none';
-        };
-
-        make('h4', '更顺手', bar);
-        const check = (key, title, help, fallback, onChange) => {
-            const l = make('label', null, bar); l.className = 'bt-check';
-            const c = make('input', null, l); c.type = 'checkbox'; c.checked = fallback ? cfg[key] !== false : cfg[key] === true;
-            const t = make('span', title, l); make('small', help, t);
-            c.addEventListener('change', () => { cfg[key] = c.checked; save(); onChange?.(); });
-        };
-                const addressRow=make('label',null,bar);addressRow.className='ct-group';
-        make('span','聊天称呼',addressRow).className='ct-name';
-        addressField=make('input',null,addressRow);addressField.type='text';addressField.maxLength=32;
-        addressField.placeholder='仅用于 AI 输入翻译';addressField.value=chatAddress();
-        addressField.style.cssText='min-width:0;width:100%;border:1px solid var(--b-line,#ccd6e4);background:var(--b-bg,transparent);color:inherit;padding:6px;border-radius:8px;font:inherit';
-        let editScope='';
-        addressField.onfocus=()=>{editScope=webChatKey();};
-        addressField.onchange=()=>{
-            const key=webChatKey();
-            if(!key||editScope!==key||!editor||context!==stamp(editor)){addressField.value=chatAddress();return notify('聊天已切换，未修改称呼。');}
-            const name=addressField.value.trim().slice(0,32);
-            cfg.chatAddresses=(Array.isArray(cfg.chatAddresses)?cfg.chatAddresses:[]).filter(x=>Array.isArray(x)&&x[0]!==key).slice(-99);
-            if(name)cfg.chatAddresses.push([key,name]);
-            saveCfg();
-        };
-
-        check('livePreview', '边打边翻译', '停止输入约半秒后预览译文，按当前设置的翻译键使用。', true, () => { clearPreview(); schedulePreview(); });
-        check('groupTranslate', '群聊消息翻译', '关掉后，WhatsApp 群聊里的消息不自动翻译（私聊照常），省翻译额度。', true, () => { messageRules.invalidateGroup?.(); scan(); });
-        make('h4', '版本与问题反馈', bar);
-        const about = make('div', null, bar); about.className = 'bt-about';
-        make('b', '出海指挥舱 翻译补丁 ' + BT_UI_VERSION, about);
-        make('small', '遇到问题时点“导出错误日志”，把下载的文件发给客服。日志只在你点导出时才离开电脑，密钥会自动隐藏。', about);
-        const aboutBtns = make('div', null, about); aboutBtns.className = 'bt-about-btns';
-        button('导出错误日志', aboutBtns, () => btExportLog()).className = 'bt-primary';
-        button('导出页面结构', aboutBtns, () => btExportStructure()).title = '消息翻译不工作、网站改版时用：只导出页面结构，不含聊天内容';
-        button('导出翻译失败记录', aboutBtns, () => btExportFailures()).title = '翻译通道显示“失败”时用：每一步为什么没成，只有原因和字数，不含聊天内容';
-        button('清空日志', aboutBtns, () => btClearLog());
-        check('previewPaid', '付费 AI 通道也边打边翻译', '每次停顿都会请求一次，会多消耗额度；默认只对免费通道开启。', false, () => { clearPreview(); schedulePreview(); });
 
         // ---- collapsed handle ----
         tab = make('button', null, ui);
@@ -3586,8 +3604,16 @@ function webPulse(key,on){
     }
 
 // R48：登录 / 注册页上什么都不装（不加按钮、样式、面板），登录进去以后再装。网站在登录页看不到任何翻译插件的痕迹
-    function btSignInPage() { return document.readyState === 'loading' || /^\/(?:accounts\/(?:login|emailsignup|signup|password)|login|signup|register|checkpoint|recover|reg\/)/i.test(location.pathname) ||
-        !!document.querySelector('input[type="password"]') || !!btSite.signedOut?.(); }
+    function btSignInPage() {
+        if (document.readyState === 'loading' || /^\/(?:accounts\/(?:login|emailsignup|signup|password)|login|signup|register|checkpoint|recover|reg\/)/i.test(location.pathname) ||
+            btSite.signedOut?.()) return true;
+        const passwords = [...document.querySelectorAll('input[type="password"]')];
+        if (!passwords.length) return false;
+        // 站内跳转后旧登录表单可能只被隐藏。须有独立可发送的聊天区，不能凭密码框不可见认定已登录。
+        if (passwords.some(field => !field.form?.hidden || field.getClientRects().length)) return true;
+        return !composerAdapter.editors().some(el => !passwords.some(field => field.form === el.form || field.form.contains(el)) &&
+            (composerAdapter.buttonFor(el) || composerAdapter.isEnterOnly(el)));
+    }
     function btWhenSignedIn(fn) { const go = () => (!document.body || btSignInPage()) ? setTimeout(go, 1500) : fn(); go(); }
     btWhenSignedIn(boot);
 })();

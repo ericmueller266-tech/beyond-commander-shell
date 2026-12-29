@@ -109,6 +109,8 @@ internal static partial class Core
     static void pollOnce()
     {
         if (scanning || hostHwnd == 0) return;
+        // 浮起的浏览器可自行激活，不一定触发工作台的 Activated。
+        if (googleWindow != null) AlignGoogleWindow();
         // 后台且没有窗口等候显示时降频，最小化每秒一次，节能模式每半秒一次，其他模式每 250ms 一次。
         pollTick++;
         if (pollTick % (mainWin?.IsMinimized==true?20:comfortMode=="eco"?10:5) != 0 && mainWin != null && !mainWin.IsDestroyed && pending.Count == 0 && !awaitingHostRect && !(activeTab()?.pendingReveal ?? false) && (away() || !mainWin.IsFocused)) return;

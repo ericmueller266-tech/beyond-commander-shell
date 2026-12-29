@@ -40,6 +40,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
   try {
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
+    await require('./replies-import.cjs')(browser,'http://127.0.0.1:'+server.address().port,read('workspace-tools.js'));
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -87,7 +88,19 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         phrases:[{id:'first',title:'问候',group:'常用',body:'Hello!'}]
       }}));
       const {openMediaPicker}=await import('/adult-media-picker.js');
-      document.getElementById('adultGifBtn').onclick=()=>openMediaPicker({api:async()=>({revision:'18gif-r60-20261118',results:[],sourceQuery:''}),toast(){}});
+      window.recentRemovals=0;
+      document.getElementById('adultGifBtn').onclick=()=>openMediaPicker({api:async(url,options)=>{
+        if(url.startsWith('/api/adult-gif/recent')){
+          if(options?.method==='DELETE'){
+            if(++window.recentRemovals===1)throw Error('conflict');
+            return {ok:true};
+          }
+          const image={url:location.origin+'/fixture.png',w:1,h:1};
+          return {ok:true,results:window.recentRemovals<2?[{id:'gp-test',src:'gp',title:'fixture',
+            preview:image,full:image,previewKind:'image',kind:'image'}]:[]};
+        }
+        return {revision:'18gif-r60-20261118',results:[],sourceQuery:''};
+      },toast(){}});
       const {installWorkspaceTools}=await import('/workspace-tools.js');
       document.getElementById('emptyState').remove();
       document.getElementById('conversationView').classList.remove('hidden');
@@ -127,13 +140,49 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       };
     });
     const source=read('app.js');
-    await page.evaluate(js=>{
+    const voiceHandler=source.match(/async function sendVoiceNote\([^)]*\)\s*\{[\s\S]*?\n\}/)?.[0];
+    assert.ok(voiceHandler,'prepared voice note handler');
+    await page.evaluate(([js,voice])=>{
       const state={activeId:'test',conversations:[{id:'test'}]},recipientMatches=()=>true;
-      const $=selector=>document.querySelector(selector),toast=()=>{},typingReady=true,api=async()=>({ok:true});
+      const $=selector=>document.querySelector(selector),toast=()=>{},typingReady=true;
+      const requireSendTarget=()=>true,composerReadyForSend=()=>true,readFileAsBase64=async()=>'AA==';
+      const updateSendEnabled=()=>{},traceRecipient=()=>{},scheduleRefreshActive=()=>{},maybeMarkActiveRead=()=>{};
+      const api=async url=>{
+        if(url.endsWith('/typing'))return {ok:true};
+        if(url!=='/api/conversations/test/send')throw Error('unexpected voice target');
+        return new Promise(resolve=>{window.voiceReceipt=resolve;});
+      };
       let replyClock;
       eval(js);
-    },source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
-      source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")));
+      const send=eval('('+voice+')');
+      window.queueVoice=()=>{
+        window.voiceReceipt=null;
+        window.voiceResult=send('test',{blob:new Blob(),duration:1}).then(()=>true,()=>false);
+      };
+    },[source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
+      source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")),voiceHandler]);
+    const clockButton=page.locator('#replyClockBtn'),timerPanel=page.locator('#bt-reply-clock');
+    const startClock=async()=>{
+      await clockButton.click();
+      await timerPanel.getByText('开始',{exact:true}).click();
+      assert.equal(await clockButton.getAttribute('aria-pressed'),'true');
+    };
+    await startClock();
+    for(const mode of ['restart','failed','mismatch','confirmed']){
+      await page.evaluate(()=>window.queueVoice());
+      await page.waitForFunction(()=>!!window.voiceReceipt);
+      if(mode==='restart'){
+        await timerPanel.getByText('关闭',{exact:true}).click();
+        await startClock();
+      }
+      const ok=await page.evaluate(mode=>{
+        window.voiceReceipt({ok:mode!=='failed',conversationId:mode==='mismatch'?'other':'test'});
+        return window.voiceResult;
+      },mode);
+      assert.equal(ok,mode==='restart'||mode==='confirmed',mode);
+      assert.equal(await clockButton.getAttribute('aria-pressed'),String(mode!=='confirmed'),mode);
+    }
+    console.log('PASS prepared voice receipts preserve restarted and unconfirmed timers');
     await page.evaluate(async js=>{
       const {el}=await import('/picker-dom.js'),{contactClickMatches}=await import('/recipient-guard.js');
       const state={activeId:'a'},openConversation=id=>window.opened=id,traceRecipient=()=>{};
@@ -383,6 +432,18 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       await media.getByText('暂无可显示的热门动图').waitFor();
       const mediaBox=await media.boundingBox();
       assert.ok(mediaBox.width<=421&&mediaBox.x>=0&&Math.abs(mediaBox.x+mediaBox.width+Math.min(70,width*.1)-width)<2,JSON.stringify(mediaBox));
+      if(width===390){
+        await media.getByText('常用',{exact:true}).click();
+        await media.locator('.gif-cell').click();
+        const remove=media.locator('.adult-gif-forget');
+        await remove.click();
+        await media.getByText('移除失败，点击重试',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>window.recentRemovals),1);
+        await remove.click();
+        await media.getByText(/还没有常用的/).waitFor();
+        assert.equal(await page.evaluate(()=>window.recentRemovals),2);
+        console.log('PASS recent selections retry from narrow Signal picker');
+      }
       await media.locator('.gif-close').click();
 
       console.log('PASS Signal translation panels',width,height);
@@ -685,14 +746,24 @@ async function checkSignalWebSend(browser,origin){
     await waitForResponses(2);
     assert(await focused(input),'Send click should return focus');
     assert.deepEqual(requests.at(-1),['a','a','Next']);
+    const begin=async()=>{
+      await trigger.click();
+      await Promise.all([waitForPulse(true),page.locator('#bt-reply-clock').getByText('开始',{exact:true}).click()]);
+      assert.equal(await trigger.getAttribute('aria-pressed'),'true');
+    };
+    await begin();
     pending=Promise.withResolvers();
     await input.fill('Still here');
     await Promise.all([page.waitForRequest(origin+'/api/conversations/a/send'),send.click()]);
+    await Promise.all([waitForPulse(false),page.locator('#bt-reply-clock').getByText('关闭',{exact:true}).click()]);
+    await begin();
     const search=page.locator('#search');
     await search.click();
     pending.resolve({ok:true,conversationId:'a'});
     await waitForResponses(3);
     assert(await focused(search),'late send completion must leave deliberate search focus alone');
+    assert.equal(await trigger.getAttribute('aria-pressed'),'true','late confirmation stopped the next timer');
+    assert.equal(requests.length,3,'a timer restart cannot replay the message');
     assert.deepEqual(requests.at(-1),['a','a','Still here']);
     console.log('PASS Signal button focus recovery and deliberate focus change during send');
     pending=Promise.withResolvers();
@@ -707,6 +778,8 @@ async function checkSignalWebSend(browser,origin){
     assert.equal(await input.inputValue(),'For B');
     assert.equal(await recover.count(),0);
     await open('a');
+    await page.waitForFunction(()=>document.querySelector('#replyClockBtn').ariaPressed==='true');
+    await Promise.all([waitForPulse(false),page.locator('#bt-reply-clock').getByText('关闭',{exact:true}).click()]);
     await recover.click();
     assert.equal(await input.inputValue(),'Second draft');
     await input.fill('');

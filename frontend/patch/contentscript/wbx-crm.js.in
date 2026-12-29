@@ -7,6 +7,10 @@ if (globalThis.__sdGate || (location.hostname === "web.whatsapp.com" || location
 // #endtarget
 (async () => {
 const __NS = 'crm';
+// 兼容扩展的后台不在当前脚本环境内，注入版则已在隔离环境加载同一模块。
+// #target compat
+// #include patch/beyond-shell-v2/bt-pack.js
+// #endtarget
 // R31：页面里已经有一份在跑就不再跑（后台补装时据此判断）
 // 上次初始化失败（标记为 'failed'）的允许重新跑一遍
 if ((globalThis.__btLoaded ||= {}).crm && globalThis.__btLoaded.crm !== 'failed') return;
@@ -130,9 +134,21 @@ const GM = { xmlHttpRequest: o => {
             __store[__k(KEY)]=r.value;return normalizeContact(r.contact);
         } catch(e){setStatus('保存失败，草稿保留：'+e.message);return null;}
     }
-    async function deleteContact(key) {
-        try {const r=await __btWrite({op:'crm-delete',key,base:normalizeContact(loadAll()[key])});__store[__k(KEY)]=r.value;sessions.delete(key);drafts.delete(key);if(session?.key===key)session=null;return true;}
-        catch(e){btLog('客户资料','删除未完成：'+e.message);alert('删除未完成：'+e.message);return false;}
+    // 用户确认的是列表绘制时那一版。后台会对照实时资料检查这份快照。
+    async function deleteContact(key, base) {
+        if (!canDiscardSession(key)) return false;
+        try {
+            const r=await __btWrite({op:'crm-delete',key,base});
+            __store[__k(KEY)]=r.value;
+            if (!crmSessionBusy(key)) {
+                sessions.delete(key);
+                if (session?.key===key) session=null;
+            }
+            return true;
+        } catch(e) {
+            const message='删除未完成：'+e.message;
+            setStatus(message);btLog('客户资料',message);alert(message);return false;
+        }
     }
 
     function stopTimer() {
@@ -186,9 +202,20 @@ const GM = { xmlHttpRequest: o => {
     function lastActivity(c) { return c.records[0]?.time || 0; }
 
     // 客户跟进防丢：合并（不覆盖，原资料进回收站）、回收站
-    async function crmMerge(from, into) {
-        try {const r=await __btWrite({op:'crm-merge',from,into,fromBase:normalizeContact(loadAll()[from])});__store[__k(KEY)]=r.value;sessions.delete(from);sessions.delete(into);return true;}
-        catch(e){btLog('客户资料','合并未完成：'+e.message);setStatus('合并未完成：'+e.message);return false;}
+    async function crmMerge(from, into, fromBase) {
+        if (!canRecoverInto(into) || !canDiscardSession(from)) return false;
+        try {
+            const r=await __btWrite({op:'crm-merge',from,into,fromBase});
+            __store[__k(KEY)]=r.value;
+            discardIdleSession(from);discardIdleSession(into);
+            return true;
+        }
+        catch(e){
+            const message='合并未完成：'+e.message;
+            btLog('客户资料',message);setStatus(message);
+            if (document.getElementById('crm-recover')) alert(message);
+            return false;
+        }
     }
     // 同名但不是同一个人：点过“不是同一个人”就不再提示
     const CRM_NOT_SAME = 'bt:crm-not-same';
@@ -197,6 +224,23 @@ const GM = { xmlHttpRequest: o => {
     const crmSitePrefix = key => String(key).split(':')[0] + ':';
     const crmNorm = v => str(v).normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
     function crmSessionBusy(key) { const o = sessions.get(key); return !!(o && (o.dirty || o.saving || o.newRecord || Object.keys(o.editing).length)); }
+    // 新增跟进和行内编辑只在本页内存中。保存资料字段不会提交它们。
+    function canDiscardSession(key) {
+        if (!crmSessionBusy(key)) return true;
+        const message='该客户还有未保存的草稿，请先保存或取消编辑，再重新操作。';
+        setStatus(message);alert(message);return false;
+    }
+    function canRecoverInto(key) {
+        if (getCurrentName()!==key) {
+            alert('已切换联系人，请重新打开面板核对。');
+            return false;
+        }
+        return canDiscardSession(key);
+    }
+    function discardIdleSession(key) {
+        // 请求等待期间，用户可能已经开始新一轮编辑。
+        if (!crmSessionBusy(key)) sessions.delete(key);
+    }
     function crmPreview(c) { const r = c.records[0]; return r ? formatTime(r.time) + ' · ' + (r.content.length > 40 ? r.content.slice(0, 40) + '…' : r.content) : '没有跟进记录'; }
     async function showRecover(into) {
         const { overlay, box } = openOverlay('crm-recover', 540);
@@ -226,12 +270,13 @@ const GM = { xmlHttpRequest: o => {
             make('div', '同一网站的其他客户（' + others.length + '）', list).className = 'crm-recover-head';
             for (const { key, c } of others.slice(0, 80)) row(crmListName(key, c), c.records.length + ' 条跟进', crmPreview(c), '合并到当前', async () => {
                 if (!confirm('把 “' + crmListName(key, c) + '” 合并到当前客户 “' + here + '”？\n当前已有的内容不变；原资料会放进回收站，随时可以再找回。')) return false;
-                return crmMerge(key, into);
+                return crmMerge(key, into, c);
             });
             make('div', '已删除 / 已合并（' + gone.length + '）', list).className = 'crm-recover-head';
             for (const { e, c } of gone.slice(0, 80)) row(crmListName(e.key, c), (e.reason === 'merged' ? '已合并' : '已删除') + ' ' + formatTime(e.at) + ' · ' + c.records.length + ' 条跟进', crmPreview(c), '恢复到当前', async () => {
                 if (!confirm('把 “' + crmListName(e.key, c) + '” 恢复并合并到当前客户 “' + here + '”？')) return false;
-                try { const r = await __btWrite({op:'crm-restore',key:e.key,at:e.at,into}); __store[__k(KEY)] = r.value; sessions.delete(into); return true; }
+                if (!canRecoverInto(into)) return false;
+                try { const r = await __btWrite({op:'crm-restore',key:e.key,at:e.at,into}); __store[__k(KEY)] = r.value; discardIdleSession(into); return true; }
                 catch (err) { alert('恢复未完成：' + err.message); return false; }
             });
             if (!others.length && !gone.length) make('div', q ? '没有找到' : '没有可以找回的记录', list).className = 'crm-empty';
@@ -301,7 +346,7 @@ const GM = { xmlHttpRequest: o => {
             delBtn.addEventListener('click', async e => {
                 e.stopPropagation();
                 if (!confirm(`确认删除 "${name}" 的所有数据？\n删除后可以在客户面板的「找回记录」里恢复。`)) return;
-                if (!await deleteContact(key)) return;
+                if (!await deleteContact(key, c)) return;
                 overlay.remove();
                 if (!collapsed && key === currentChat) refresh();
                 showContactList();
@@ -401,7 +446,7 @@ const GM = { xmlHttpRequest: o => {
             const reader = new FileReader();
             reader.onload = async ev => {
                 try {
-                    const imported = JSON.parse(ev.target.result);
+                    const imported = globalThis.BTPack.parseRecords(globalThis.BTPack.decodeRecords(ev.target.result,true));
                     if (!isObj(imported)) throw Error('文件格式错误：应为客户记录对象');
                     const keys = Object.keys(imported);
                     if (!keys.length) throw Error('文件中没有有效的客户记录');
@@ -429,7 +474,8 @@ const GM = { xmlHttpRequest: o => {
                     alert('导入失败：' + err.message);
                 }
             };
-            reader.readAsText(file);
+            reader.onerror = () => alert('导入失败：无法读取文件，请重新选择');
+            reader.readAsArrayBuffer(file);
         };
         input.click();
     }
@@ -1221,7 +1267,7 @@ const btRedact = btPrivacy.summary;
                 const file = input.files[0];
                 if (!file) return;
                 if (file.size > 8 * 1024 * 1024) throw Error('导入文件超过 8 MiB');
-                const data = JSON.parse(await file.text());
+                const data = globalThis.BTPack.parseRecords(globalThis.BTPack.decodeRecords(await file.arrayBuffer()));
                 if (!isObj(data)) throw Error('格式无效');
                 if (!data.fields && !Array.isArray(data.records)) {
                     // 整体备份文件：让你自己选导入哪一位
@@ -1309,7 +1355,8 @@ const btRedact = btPrivacy.summary;
                 if (version!==refreshVersion) return;
                 if (crmSessionBusy(displayName)) break;
                 if (waAliases[l]!==phone || crmSessionBusy('wa:'+l)) continue;
-                if (await crmMerge('wa:'+l, displayName)) merged++;
+                if (getCurrentName()!==displayName) return;
+                if (await crmMerge('wa:'+l, displayName, normalizeContact(all['wa:'+l]))) merged++;
             }
             if (version!==refreshVersion) return;
             if (merged) btLog('客户资料','同一客户换了编号：自动合并旧记录 '+merged+' 份');
@@ -1338,7 +1385,7 @@ const btRedact = btPrivacy.summary;
                 const row = make('div', null, body); row.className = 'crm-same-row';
                 const b = make('button', '发现同名旧记录（' + c.records.length + ' 条跟进）· 合并到这里', row); b.type = 'button'; b.className = 'crm-btn small secondary';
                 b.title = crmPreview(c);
-                b.onclick = async () => { if (!await saveSession(s)) return; if (!confirm('请先核对是不是同一个客户。\n把旧记录 “' + crmListName(k, c) + '” 合并到当前会话？\n当前已有的内容不变；原资料会放进回收站，随时可以再找回。')) return; if (await crmMerge(k, s.key)) refresh(); };
+                b.onclick = async () => { if (!await saveSession(s)) return; if (!confirm('请先核对是不是同一个客户。\n把旧记录 “' + crmListName(k, c) + '” 合并到当前会话？\n当前已有的内容不变；原资料会放进回收站，随时可以再找回。')) return; if (await crmMerge(k, s.key, c)) refresh(); };
                 const no = make('button', '不是同一个人', row); no.type = 'button'; no.className = 'crm-btn small secondary';
                 no.onclick = () => { crmNotSame = { ...crmNotSame, [displayName + '|' + k]: 1 }; chrome.storage.local.set({ [CRM_NOT_SAME]: crmNotSame }).catch(() => {}); row.remove(); };
             }
@@ -1530,7 +1577,7 @@ const btRedact = btPrivacy.summary;
                             conflict.variants.forEach((v,i) => {
                                 make('p', '版本 '+(i+1)+'：'+(v === null ? '删除记录' : v || '（空）'),content);
                                 mk('采用版本 '+(i+1),card,async()=>{
-                                    if (session !== s || !await saveSession(s) || session !== s) return;
+                                    if (session !== s || !await saveSession(s) || session !== s || !canRecoverInto(s.key)) return;
                                     const saved = await mutateContact(s.key,ct=>{
                                         if (field) ct[conflict.field]=v;
                                         else {
@@ -1540,7 +1587,7 @@ const btRedact = btPrivacy.summary;
                                         }
                                         ct.records=ct.records.filter(e=>e.id!==r.id);
                                     },s.base);
-                                    if(saved){sessions.delete(s.key);if(session===s)refresh();}
+                                    if(saved){discardIdleSession(s.key);if(session===s)refresh();}
                                 });
                             });
                             continue;

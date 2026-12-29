@@ -12,7 +12,8 @@ static class BackgroundTests
     {
         int fails=0;
         foreach (string path in new[] { "/api/stop", "/api/bt-workspace" })
-        foreach (string stage in new[] { "before", "waiting", "during-scan", "after-desktop" })
+        foreach (string stage in new[] { "before", "waiting", "during-scan", "after-desktop",
+            "profile-before", "profile-waiting", "identifier-waiting", "profile-after-desktop" })
         {
             var dir=Directory.CreateTempSubdirectory("panel-update-");
             try
@@ -31,7 +32,7 @@ static class BackgroundTests
                 var names=new[]{"Account61","Account62"};
                 string Data(string name)=>Path.Combine(store.DataRoot,name);
                 store.SaveAccounts(new JsonArray(names.Select(name=>(JsonNode)new JsonObject {
-                    ["name"]=name,["dataDir"]=Data(name),["webPort"]=0,["cdpPort"]=0,
+                    ["name"]=name,["dataDir"]=Data(name),["webPort"]=stage=="identifier-waiting" && name==names[0] && path=="/api/bt-workspace" ? 7801 : 0,["cdpPort"]=0,
                     ["btWorkspace"]=name==names[0]?ws.DeepClone():null
                 }).ToArray()));
                 var clock=DateTime.UtcNow;
@@ -59,24 +60,44 @@ static class BackgroundTests
                     if(server.Dispatch(req).GetAwaiter().GetResult().Status!=200)throw new Exception("stop failed");
                 }
                 void Tick(int seconds){clock=clock.AddSeconds(seconds);app.WatchSignalUpdate();}
+                void ReplaceProfile()
+                {
+                    store.MutateAccounts(rows =>
+                    {
+                        if (stage == "identifier-waiting" && path == "/api/bt-workspace") rows[0]["webPort"] = 0;
+                        else if (stage == "identifier-waiting") rows[0]["cdpPort"] = 9461;
+                        else if (path == "/api/stop") rows[0]["dataDir"] = Data("another-profile");
+                        else rows[0]["cdpPort"] = 9462;
+                        rows[1]["note"] = "renamed";
+                    });
+                }
                 Tick(0);
                 live=false;
                 if(stage=="before")Stop();
+                if(stage=="profile-before")ReplaceProfile();
                 File.SetLastWriteTimeUtc(signal,File.GetLastWriteTimeUtc(signal).AddMinutes(1));
                 Tick(4);
                 if(stage=="waiting")Stop();
+                if(stage is "profile-waiting" or "identifier-waiting")ReplaceProfile();
                 if(stage=="during-scan")app.SignalInstallerRunning=()=>{Stop();return false;};
                 Tick(12);
                 app.SignalInstallerRunning=()=>false;
                 if(stage=="after-desktop")Stop();
+                if(stage=="profile-after-desktop")ReplaceProfile();
                 Tick(48);
-                bool ok=started.SequenceEqual(stage=="after-desktop"?names:names.Skip(1)) &&
+                bool ok=started.SequenceEqual(stage.EndsWith("after-desktop")?names:names.Skip(1)) &&
                     app.Queue.Pending.SequenceEqual(names.Skip(1));
-                Console.WriteLine($"{(ok?"PASS":"FAIL")} explicit stop {path} {stage}, restarted={string.Join(",",started)}, queued={string.Join(",",app.Queue.Pending)}");
+                string scenario = stage.Contains("profile") || stage.Contains("identifier") ? "update identity" : "explicit stop";
+                Console.WriteLine($"{(ok?"PASS":"FAIL")} {scenario} {path} {stage}, restarted={string.Join(",",started)}, queued={string.Join(",",app.Queue.Pending)}");
                 if(!ok)fails++;
 
                 // 用户再次打开后，下一次正常升级仍要恢复该账号及其网页桥。
                 foreach(string name in names)app.Queue.Cancel(name);
+                if (scenario == "update identity") store.MutateAccounts(rows =>
+                {
+                    rows[0]["dataDir"] = Data(names[0]);
+                    rows[0]["cdpPort"] = 0;
+                });
                 started.Clear();
                 live=true;
                 Tick(4);
@@ -88,6 +109,66 @@ static class BackgroundTests
                 ok=started.SequenceEqual(names)&&app.Queue.Pending.SequenceEqual(names);
                 Console.WriteLine($"{(ok?"PASS":"FAIL")} subsequent update restores both accounts and bridges after {path} {stage}");
                 if(!ok)fails++;
+                if (stage == "profile-after-desktop" && path == "/api/stop")
+                {
+                    // The bridge can wait behind another start while the account list is restored.
+                    app.Queue.Cancel(names[1]);
+                    ReplaceProfile();
+                    bool finished = SpinWait.SpinUntil(() => { app.Queue.Pump(); return !app.Queue.Busy; }, 5000);
+                    bool refused = finished && app.Queue.AccountErrors.TryGetValue(names[0], out string error)
+                        && error == "账号资料已变化，请重新选择账号。";
+                    Console.WriteLine($"{(refused?"PASS":"FAIL")} queued update rejects changed account before launch");
+                    if (!refused) fails++;
+                }
+                if (stage == "profile-waiting")
+                {
+                    // Hold the first queue slot so the requested account cannot start during dispatch.
+                    foreach (string name in names) app.Queue.Cancel(name);
+                    app.Queue.Enqueue(names[1]);
+                    string route = path == "/api/stop" ? "/api/start" : path;
+                    var json = route == "/api/start" ? new JsonObject { ["name"] = names[0] }
+                        : new JsonObject { ["op"] = "start", ["workspace"] = ws.DeepClone() };
+                    using var body = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()));
+                    var req = new HttpTests.FakeRequest { Method="POST", Path=route, RawUrl=route, Body=body, ContentLength=body.Length };
+                    req.Headers["Authorization"]="Bearer fixture";
+                    req.Headers["X-Signal-Panel"]="1";
+                    if (server.Dispatch(req).GetAwaiter().GetResult().Status != 200 || !app.Queue.Pending.Contains(names[0]))
+                        throw new Exception("Expected manual launch to wait");
+                    ReplaceProfile();
+                    bool done = SpinWait.SpinUntil(() => { app.Queue.Pump(); return !app.Queue.Busy; }, 5000);
+                    bool refused = done && app.Queue.AccountErrors.TryGetValue(names[0], out string error)
+                        && error == "账号资料已变化，请重新选择账号。";
+                    Console.WriteLine($"{(refused?"PASS":"FAIL")} manual queue identity {route}");
+                    if (!refused) fails++;
+                }
+                if (stage == "profile-before")
+                {
+                    foreach (string name in names) app.Queue.Cancel(name);
+                    string target = names[0];
+                    if (path == "/api/stop")
+                    {
+                        store.MutateAccounts(rows => rows[0]["autoStart"] = true);
+                        PanelHost.QueueAutoStart(app, true);
+                        if (app.Queue.Busy) throw new Exception("Installer skip-auto-start was ignored");
+                        PanelHost.QueueAutoStart(app, false);
+                        if (!app.Queue.Pending.SequenceEqual(new[] { target })) throw new Exception("Wrong auto-start list");
+                    }
+                    else
+                    {
+                        app.Queue.Enqueue(names[1]);
+                        var req = new HttpTests.FakeRequest { Method="POST", Path="/api/accounts", RawUrl="/api/accounts" };
+                        req.Headers["Authorization"]="Bearer fixture";
+                        req.Headers["X-Signal-Panel"]="1";
+                        if (server.Dispatch(req).GetAwaiter().GetResult().Status != 200) throw new Exception("Create failed");
+                        target = app.Queue.Pending.Except(names).Single();
+                    }
+                    store.MutateAccounts(rows => rows.OfType<JsonObject>().Single(row => (string)row["name"] == target)["webPort"] = -1);
+                    bool done = SpinWait.SpinUntil(() => { app.Queue.Pump(); return !app.Queue.Busy; }, 5000);
+                    bool refused = done && app.Queue.AccountErrors.TryGetValue(target, out string error)
+                        && error == "账号资料已变化，请重新选择账号。";
+                    Console.WriteLine($"{(refused?"PASS":"FAIL")} startup queue identity {(target == names[0] ? "automatic" : "created")}");
+                    if (!refused) fails++;
+                }
             }
             finally { dir.Delete(true); }
         }

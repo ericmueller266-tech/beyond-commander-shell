@@ -1,12 +1,14 @@
 param([string]$PanelPath)
 # 导入其他方式多开的 Signal（BT_IMPORT_ACCOUNT_V1）：找得到、导入不复制、从列表移除时不删资料
 $ErrorActionPreference='Stop'
+& node (Join-Path $PSScriptRoot 'win/panel-records.mjs') $PanelPath
+if ($LASTEXITCODE) { throw 'Prepared storage tool regression' }
 & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'signal-panel-store.ps1') -PreparedPanel $PanelPath
 if ($LASTEXITCODE) { throw 'Prepared account store regression' }
 $errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $PanelPath).Path,[ref]$null,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-foreach ($name in 'Test-SignalProcess','Test-SignalProfileDir','Get-SignalArgDir','Get-ExternalSignalDir','Get-ExternalOwners','Stop-ExternalSignal','Find-ExternalProfiles','Import-ExternalAccount','New-Account','Remove-Account') {
+foreach ($name in 'Test-SignalProcess','Test-SignalProfileDir','Get-SignalArgDir','Get-ExternalSignalDir','Get-ExternalOwners','Stop-ExternalSignal','Find-ExternalProfiles','Import-ExternalAccount','Test-SignalBridgeData','New-Account','Remove-Account') {
     $fn=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (!$fn) { throw "Missing $name" }
     . ([scriptblock]::Create($fn.Extent.Text))

@@ -504,6 +504,13 @@ function whatsapp() {
                 padding: 0 !important;
                 margin: 0 !important;
             }
+            /* 空白文本会阻止 :empty 匹配。没有子控件的占位层只去掉分界线，
+               不收窄文本，也不改变联系人、资料或附件面板的布局。 */
+            [data-testid="drawer-middle"]:not(:has(> *)),
+            [data-testid="drawer-left"]:not(:has(> *)) {
+                border-inline-start: none !important;
+                border-left: none !important;
+            }
         `;
         resizeHandle = make('div');
         resizeHandle.id = 'ct-resize-handle';

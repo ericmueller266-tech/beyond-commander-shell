@@ -101,6 +101,15 @@ if (!s.includes('BT_DYNAMIC_DEBUG_PORT_V1')) {
   once("        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n",
        "        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n        $psi.EnvironmentVariables['SIGNAL_DEVTOOLS_FILE'] = Join-Path ([string]$account.dataDir) 'DevToolsActivePort'\n");
 }
+// 调试端口可以重选，资料目录编号不能回退到默认账号。
+if (!s.includes('账号资料编号无效，请核对后重试。')) {
+  const start = '    function Start-One($account) {';
+  once(start, start + `
+        $storageId = 0
+        if (![int]::TryParse([string]$account.cdpPort, [ref]$storageId) -or $storageId -lt 1 -or $storageId -gt 65535) { throw '账号资料编号无效，请核对后重试。' }`);
+  once("$psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort",
+       "$psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$storageId");
+}
 // 桌面快捷方式（BT_SHORTCUT_DEBUG_PORT_V1）：照旧直接打开官方 Signal 的多开账号，但带上只听本机的调试端口（Signal 自己挑），
 // 这样之后打开指挥舱或网页端时能直接接上这个已开着的 Signal，不会报“是从别处打开的”。已有的面板快捷方式只补一次。
 if (!s.includes('BT_SHORTCUT_DEBUG_PORT_V1')) {
@@ -266,6 +275,19 @@ if(!s.includes('$retiredImport =')) {
                 }
 `+check);
 }
+// 恢复较早的账号表不能把目录里仍有资料的编号分给新账号。旧面板也可能已补过 LAN 检查。
+if (!s.includes('function Test-SignalBridgeData(')) {
+  const entry = '    function New-Account($workspace = $null, [switch]$DesktopOnly, [string]$ExistingDir = \'\') {';
+  once(entry, String.raw`    function Test-SignalBridgeData([int]$number) {
+        foreach ($folder in 'lan-data','signalwebapp-main\contacts-v1','signalwebapp-main\notes-v2','translation-vault','transcription-data\results') {
+            if (Test-Path -LiteralPath (Join-Path $Root "$folder\$number") -ErrorAction Stop) { return $true }
+        }
+        return $false
+    }
+` + entry);
+  once("while ($cdp -le 65535 -and (($used -contains $cdp) -or (Test-Path -LiteralPath (Join-Path $Root ('lan-data\\' + $cdp))))) { $cdp++ }",
+       "while ($cdp -le 65535 -and (($used -contains $cdp) -or (Test-SignalBridgeData $cdp))) { $cdp++ }");
+}
 prepareStore('storage-migrate.mjs','账户主文件缺失',[
   [`    if (a?.imported === true) continue;`,String.raw`    if (a?.imported === true) {
       const dir = a.dataDir;
@@ -281,6 +303,13 @@ prepareStore('storage-migrate.mjs','账户主文件缺失',[
   for (const a of accounts) {`],
   ["    await atomicJson(path.join(newRoot, 'accounts.json'), moved);",`    await atomicJson(path.join(newRoot, 'accounts.json.last-good'), moved);
     await atomicJson(path.join(newRoot, 'accounts.json'), moved);`]
+]);
+// 旧面板单文件运行，沿用资料包的逐对象重名字段校验。读取异常由原入口统一返回 409。
+require('../frontend/patch/beyond-shell-v2/bt-pack.js');
+prepareStore('bt-channel-library.cjs','function parseRecords(',[
+  ['function read(file){', globalThis.BTPack.parseRecords.toString() + '\nfunction read(file){'],
+  [String.raw`JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''))`,
+    "parseRecords(new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(file)))"]
 ]);
 prepareStore('bt-channel-library.cjs','const diskJson=',[
   [String.raw`fs.writeFileSync(temp,JSON.stringify(normalize(libraryToDisk(next)),null,2)+'\n',`,
@@ -328,6 +357,107 @@ if (!s.includes('BT_ACCOUNT_RECOVERY_V2')) {
         foreach ($row in $items) {
             if (!($row.name -is [string]) -or !$row.name.Trim() -or !($row.dataDir -is [string]) -or !$row.dataDir.Trim()) { throw '账号列表格式无效，原文件已保留。' }
         }`);
+}
+// 同一个编号会打开同一份跟进和备注。结构完整的冲突主表不能被较旧的副本自动替换。
+if (!s.includes('function Assert-AccountPorts(')) {
+  const save = '    function Save-Accounts($items) {';
+  once(save, `    function Assert-AccountPorts($accounts) {
+        $entries = @($accounts)
+        if ($entries.Count -eq 1 -and $entries[0] -is [array]) { $entries = @($entries[0]) }
+        foreach ($field in 'cdpPort','webPort') {
+            $used = [Collections.Generic.HashSet[int]]::new()
+            foreach ($entry in $entries) {
+                $number = [int]$entry.$field
+                if ($number -gt 0 -and !$used.Add($number)) { throw '账号资料编号或网页端口重复，已暂停使用。请核对账号配置。' }
+            }
+        }
+        # 清理会递归处理目录，必须在停账号之前核对全部资料的归属。
+        $dirs = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in $entries) {
+            if (!$entry.dataDir) { throw '账号资料目录无效，已暂停使用。' }
+            $dir = [IO.Path]::GetFullPath([string]$entry.dataDir).TrimEnd([IO.Path]::DirectorySeparatorChar)
+            if (!$dirs.Add($dir)) { throw '账号资料目录重复，已暂停使用。' }
+        }
+        foreach ($dir in $dirs) {
+            $parent = [IO.Path]::GetDirectoryName($dir)
+            while ($parent) {
+                if ($dirs.Contains($parent.TrimEnd([IO.Path]::DirectorySeparatorChar))) { throw '账号资料目录互相包含，已暂停使用。' }
+                $parent = [IO.Path]::GetDirectoryName($parent)
+            }
+        }
+    }
+` + save + '\n        Assert-AccountPorts $items');
+  const fail = "        if ($why) {\n            $leaf = Split-Path -Leaf $path";
+  once(fail, '        if (!$why -and $path -eq $ConfigPath) { Assert-AccountPorts $data }\n' + fail);
+  const read = '            $list = @($raw | ConvertFrom-Json)';
+  once(read, read + '\n            Assert-AccountPorts $list');
+}
+// 旧工具会重写搬迁后的账号表和已删除账号记录。入口拒绝坏字节，避免把替换字符当作真实字段。
+function decodePanelRecord(bytes) {
+  let text;
+  try { text = new TextDecoder('utf-8', {fatal:true}).decode(bytes); }
+  catch { throw Error('账号或存储位置配置编码无效，已停止操作'); }
+  return JSON.parse(text);
+}
+const decoder = decodePanelRecord.toString() + '\n';
+prepareStore('storage-migrate.mjs','function decodePanelRecord(',[
+  [String.raw`const readJson = async p => JSON.parse((await fs.readFile(p, 'utf8')).replace(/^\uFEFF/, ''));`,
+    decoder + 'const readJson = async p => decodePanelRecord(await fs.readFile(p));'],
+  [String.raw`JSON.parse(pointerBefore.toString('utf8').replace(/^\uFEFF/, ''))`, 'decodePanelRecord(pointerBefore)']
+]);
+prepareStore('account-delete.mjs','function decodePanelRecord(',[
+  ['const same =',decoder+'const same ='],
+  ...['config','ledger'].map(k=>[String.raw`JSON.parse((await fs.readFile(${k},'utf8')).replace(/^\uFEFF/,''))`,
+    `decodePanelRecord(await fs.readFile(${k}))`])
+]);
+// 两个独立入口均可直接运行。按完整路径分量检查，Account2 与 Account20 是兄弟目录。
+function checkProfileFolders(accounts) {
+  const dirs = new Set();
+  for (const a of accounts) {
+    if (!a || typeof a.dataDir !== 'string' || !path.isAbsolute(a.dataDir)) throw Error('账号资料目录无效，已停止操作');
+    const dir = path.resolve(a.dataDir).toLowerCase();
+    if (dirs.has(dir)) throw Error('账号资料目录重复，已停止操作');
+    dirs.add(dir);
+  }
+  for (const dir of dirs) {
+    for (let p = dir; p !== path.dirname(p); p = path.dirname(p)) {
+      if (dirs.has(path.dirname(p))) throw Error('账号资料目录互相包含，已停止操作');
+    }
+  }
+}
+for (const [file,anchor] of [['account-delete.mjs','  const rows=accounts.filter('],['storage-migrate.mjs','  for (const a of accounts) {']]) {
+  prepareStore(file,'function checkProfileFolders(',[
+    [anchor,'  checkProfileFolders(accounts);\n'+anchor],
+    ['function decodePanelRecord(',checkProfileFolders.toString()+'\nfunction decodePanelRecord(']
+  ]);
+}
+if (!s.includes('BT_PANEL_ENCODING_V1')) {
+  // 旧版 StreamReader 到达文件末尾时可能丢掉半个字符。一次解码完整字节并仅移除开头的一个 BOM。
+  const strict = bytes => `([Text.UTF8Encoding]::new($false,$true).GetString(${bytes}) -creplace '^\\uFEFF','')`;
+  once('Get-Content -Raw -Encoding UTF8 -LiteralPath $StoragePointer | ConvertFrom-Json',
+    strict('[IO.File]::ReadAllBytes($StoragePointer)')+' | ConvertFrom-Json # BT_PANEL_ENCODING_V1');
+  once('        $raw = [IO.File]::ReadAllText($path)',
+    `        $splitAccount = $false
+        if ($path -eq $RuntimePath) { $raw = [IO.File]::ReadAllText($path) }
+        else {
+            $part = [IO.File]::ReadAllBytes($path)
+            try { $raw = ${strict('$part')} }
+            catch [Text.DecoderFallbackException] {
+                # 只允许没有任何差异的截断前缀进入原有的备份、归属检查和恢复流程。
+                $reason = '账号表编码无效，原文件已保留，请检查备份后重试。'
+                if ($path -ne $ConfigPath -or !(Test-Path -LiteralPath ($path + '.last-good') -PathType Leaf)) { throw $reason }
+                $whole = [IO.File]::ReadAllBytes($path + '.last-good')
+                if (!$part.Length -or $part.Length -ge $whole.Length) { throw $reason }
+                for ($i = 0; $i -lt $part.Length; $i++) {
+                    if ($part[$i] -ne $whole[$i]) { throw $reason }
+                }
+                $splitAccount = $true
+                $raw = ''
+            }
+        }`);
+  once('        if (!$why -and $path -ne $RuntimePath',
+    "        if ($splitAccount) { $why = '账号表在字符中间截断' }\n        if (!$why -and $path -ne $RuntimePath");
+  once('Get-Content -Raw -Encoding UTF8 -LiteralPath $copy',strict('[IO.File]::ReadAllBytes($copy)'));
 }
 if(!s.includes('BT_DESKTOP_REFRESH_V2')){
   once('        Save-Accounts $items\n        return "Account$n"', '        Save-Accounts $items\n        $script:desktopView = $null # BT_DESKTOP_REFRESH_V2\n        return "Account$n"');

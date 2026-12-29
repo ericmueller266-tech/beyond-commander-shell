@@ -31,7 +31,7 @@
     }
     function genericList() {
         const now = Date.now();
-        if (now - genericListAt < 1500 && genericListEl?.isConnected) return genericListEl;
+        if (now - genericListAt < 1500 && genericListEl?.isConnected && genericListEl.ownerDocument===document) return genericListEl;
         genericListAt = now; genericListEl = null;
         const ed = composerAdapter.editors()[0]; if (!ed) return null;
         const er = ed.getBoundingClientRect(), x = er.left + Math.min(er.width / 2, 160);
@@ -73,6 +73,9 @@
         }
         return nodes;
     }
+    // Only direct text rows are independent of computed inline styles. Never
+    // retain their text, position, visibility or message classification.
+    const flatLists = new WeakMap();
     function genericTexts(list, allowButtons = false) {
         const seen = new Set(), inlineParents = new Map();
         // Only inline children can reach this check, so the result is the
@@ -87,10 +90,19 @@
         const skip = ownedSelector + ',' + (allowButtons ? '' : 'button,[role="button"],') + 'time,svg,script,style,h1,h2,h3,header,footer,[aria-hidden="true"],[contenteditable],textarea,input';
         // 直属消息共享列表以上的所有祖先，长列表无需逐行重复向上遍历。
         if (list.closest(skip)) return [];
+        const cached = flatLists.get(list);
+        if (cached && cached.allowButtons === allowButtons && !cached.observer.takeRecords().length)
+            return cached.rows;
+        if (cached) {
+            cached.observer.disconnect();
+            flatLists.delete(list);
+        }
+        let flat = list.childElementCount >= 100 && typeof MutationObserver === 'function';
         const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
             if (clean(n.nodeValue).length < 2) continue;
             let el = n.parentElement;
+            if (el?.parentElement !== list) flat = false;
             if (!el || (el.parentElement === list ? el.matches(skip) : el.closest(skip))) continue;
             // 往上穿过行内的包装（span / b / a …），停在块级元素或带 dir 的文字容器上。
             // 只有外层里全是行内内容（同一段文字被拆成几段）才往上走；外层里还有段落等块级内容时，
@@ -99,7 +111,18 @@
             while (el.parentElement && el.parentElement !== list && !el.hasAttribute('dir') && getComputedStyle(el).display.startsWith('inline') && inlineOnly(el.parentElement)) el = el.parentElement;
             seen.add(el);
         }
-        return [...outermostMessages(seen, list)];
+        const rows = [...outermostMessages(seen, list)];
+        if (flat) {
+            // Virtual lists reuse nodes. A synchronous read above must drain
+            // changes even before the observer callback has run.
+            const observer = new MutationObserver(() => {
+                observer.disconnect();
+                flatLists.delete(list);
+            });
+            observer.observe(list,{subtree:true,childList:true,characterData:true,attributes:true});
+            flatLists.set(list,{rows,allowButtons,observer});
+        }
+        return rows;
     }
 
 
@@ -126,17 +149,20 @@
             Array.prototype.some.call(change.removedNodes,n=>n.nodeType===1))) return;
         ioCleanup=setTimeout(()=>{
             ioCleanup=null;
-            if (genericListEl && !genericListEl.isConnected) genericListEl=null;
+            const retained = el => el.isConnected && el.ownerDocument===document;
+            if (genericListEl && !retained(genericListEl)) genericListEl=null;
             // The TTL is checked on read. A background conversation may not
             // request context again until long after its DOM has been replaced.
-            if (msgListCache?.some(el=>!el.isConnected || el.ownerDocument!==document)) msgListCache=null;
-            for (const el of ioTargets) if (!el.isConnected || el.ownerDocument!==document) {
+            if (msgListCache?.some(el=>!retained(el))) msgListCache=null;
+            for (const el of ioTargets) if (!retained(el)) {
                 io.unobserve(el);
                 ioTargets.delete(el);
                 ioNear.delete(el);
             }
             if (document.hidden) for (const [el,r] of records) {
-                if (el.isConnected || r.row.isConnected) continue;
+                // A sibling translation can outlive its source. Its buttons
+                // retain the detached message until the pair is discarded.
+                if (retained(el) && retained(r.row)) continue;
                 discardRecord(el,r);
             }
         },350);

@@ -21,13 +21,21 @@ internal static class JsCompat
     // - 数字一律是 double；不许注释、尾逗号、单引号、前导 0
     public static JsonNode Parse(string text) => new JsReader(text).ParseDocument();
 
+    // 同一个对象内的重名字段会被 JS 静默合并，磁盘资料不能用合并后的值整表回写。
+    public static JsonNode ParseSnapshot(string text) => new JsReader(text, snapshot: true).ParseDocument();
+
     // 照 V8（Node 22）json-parser.cc 的流程写：出错位置和报错文字都和 JSON.parse 一样（网页桥把 e.message 原样回给网页）
     sealed class JsReader
     {
         enum Tok { Eos, String, Number, LBrace, RBrace, LBrack, RBrack, True, False, Null, Colon, Comma, Ws, Illegal }
         readonly string s; int i;
         const int MaxContext = 10, MinLengthForContext = MaxContext * 2 + 1;
-        public JsReader(string text) { s = text ?? throw new ArgumentNullException(nameof(text)); }
+        readonly bool snapshot;
+        public JsReader(string text, bool snapshot = false)
+        {
+            s = text ?? throw new ArgumentNullException(nameof(text));
+            this.snapshot = snapshot;
+        }
 
         static Tok TokFor(int c) => c switch
         {
@@ -104,10 +112,12 @@ internal static class JsCompat
                         while (true)
                         {
                             string k = Str();
+                            if (snapshot && o.ContainsKey(k)) throw new InvalidDataException("资料字段重复");
                             ExpectNext(Tok.Colon, "Expected ':' after property name");
                             i++;
                             var v = Value(depth + 1);
-                            o.Remove(k); o[k] = v;
+                            if (!snapshot) o.Remove(k);
+                            o[k] = v;
                             SkipWs();
                             if (Peek == Tok.Comma) { i++; ExpectNext(Tok.String, "Expected double-quoted property name"); continue; }
                             if (Peek != Tok.RBrace) throw Unexpected(Peek, "Expected ',' or '}' after property value");

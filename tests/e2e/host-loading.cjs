@@ -16,6 +16,18 @@ async function checkConcurrentWindows(browser, theme, scale) {
   page.on('pageerror', e => errors.push(e.message));
   try {
     await page.addInitScript(theme => {
+      // Capture the first connected splash, even if the runner resumes after it was dismissed.
+      const opening=new MutationObserver(()=>{
+        const splash=document.querySelector('.splash');
+        if(!splash) return;
+        opening.disconnect();
+        window.splashVisible=['h1 span','.sp-sub','.sp-track'].map(selector=>{
+          const items=Array.from(splash.querySelectorAll(selector));
+          return items.length>0 && items.every(el=>getComputedStyle(el).opacity==='1' &&
+            getComputedStyle(el).filter==='none' && el.getBoundingClientRect().width>0);
+        });
+      });
+      opening.observe(document,{childList:true,subtree:true});
       window.data = {engines:{chrome:true,ads:true,bit:true,hy:{}},workspaces:[
         {key:'chrome:a',name:'测试窗口 A',type:'chrome',tabId:1,state:'open'},
         {key:'chrome:b',name:'常用网页',type:'chrome',tabId:2,state:'open'},
@@ -35,6 +47,9 @@ async function checkConcurrentWindows(browser, theme, scale) {
     },theme);
     await page.goto(require('node:url').pathToFileURL(path.join(UI,'index.html')).href);
     await page.locator('.splash').waitFor({state:'detached'});
+    const visible=await page.evaluate(()=>window.splashVisible);
+    console.log('Splash visibility',theme,scale,visible);
+    assert.deepEqual(visible,[true,true,true],'reduced motion preserves title, status and progress');
     await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('#hostWait')).opacity)>.9);
     await page.locator('#list .ws[data-tab="2"]').click();
     assert.deepEqual(await page.evaluate(() => picks), [['select',2]]);

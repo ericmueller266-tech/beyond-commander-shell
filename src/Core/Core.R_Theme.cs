@@ -666,7 +666,8 @@ internal static partial class Core
         sampledThemeColor = null;
         var t = activeTab();
         bool current() => !options.signal.Aborted && activeTab() == t && validThemeWindow(t) && !quitting && !away() && !awaitingHostRect;
-        if (current() && !t.loose && !W.IsHungAppWindow(t.hwnd))
+        if (current() && !t.loose && !W.IsHungAppWindow(t.hwnd) &&
+            (!t.lifted || (responsive(t.hwnd, 25) && current())))
         {
             unparkTab(t);
             var r = targetRect(t);
@@ -708,6 +709,24 @@ internal static partial class Core
         lastThemeTransition = new JsonObject { ["scheme"] = mode, ["stage"] = "complete", ["nativeFailures"] = result["failures"]?.DeepClone(), ["pageFailures"] = result["pageFailures"]?.DeepClone(), ["paintConfirmed"] = result["paintConfirmed"]?.DeepClone(), ["captionConfirmed"] = !J.IsFalse(result["captionConfirmed"]) };
     }
 
+    static void prepareThemeWindow(Tab t)
+    {
+        if (!t.lifted || t.liftBusy || !t.OwnsWindow) return;
+        var h = t.hwnd;
+        bool ready = responsive(h, 25);
+        if (!t.lifted || t.liftBusy || !t.OwnsWindow || t.hwnd != h) return;
+        // 目标停泵时换父窗口也会等待。让原窗口保留归属，恢复后由正常布局接管。
+        if (!ready)
+        {
+            t.wantShown = false;
+            if (W.IsWindowVisible(h)) hideOwnedWindow(t);
+            return;
+        }
+        handoffForegroundToHost(h);
+        if (W.IsWindowVisible(h)) W.ShowWindow(h, W.SW.HIDE);
+        lowerNow(t, "theme");
+    }
+
     static ThemeCurtain themeCurtain;
     static ThemeCoordinator _themeCoordinator;
     static ThemeCoordinator themeCoordinator => _themeCoordinator ??= new ThemeCoordinator(
@@ -721,11 +740,7 @@ internal static partial class Core
             themeCurtain ??= new ThemeCurtain(mainWin);
             await themeCurtain.begin(themeValue(), options);
             options.check();
-            foreach (var t in tabs) if (t.lifted && !t.liftBusy && !W.IsHungAppWindow(t.hwnd)) {
-                handoffForegroundToHost(t.hwnd);
-                if (W.IsWindowVisible(t.hwnd)) W.ShowWindow(t.hwnd, W.SW.HIDE);
-                lowerNow(t, "theme");
-            }
+            foreach (var t in tabs) prepareThemeWindow(t);
             // R25：只有正在看的那个浏览器在遮罩下面换主题，只给它加“不抢焦点”保护
             var front = activeTab();
             foreach (var t in tabs.ToList()) { if ((t.type is "chrome" or "ads" or "bit") && validThemeWindow(t)) { if (t == front) guardThemeActivation(t); showTab(t, false); parkTab(t); } }

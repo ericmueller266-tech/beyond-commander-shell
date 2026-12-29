@@ -58,7 +58,7 @@ internal sealed class PanelStore
         if (File.Exists(pointer))
         {
             JsonNode location;
-            try { location = JsonNode.Parse(StripBom(File.ReadAllText(pointer, Encoding.UTF8))); }
+            try { location = PanelPaths.ReadJson(pointer); }
             catch (JsonException) { throw new PanelStoreException("存储位置配置无效，未回退到旧目录。"); }
             if (Num(location?["version"]) != 1 || Str(location?["root"]) == "" || Str(location?["dataRoot"]) == "")
                 throw new PanelStoreException("存储位置配置无效，未回退到旧目录。");
@@ -94,7 +94,13 @@ internal sealed class PanelStore
     {
         bool isConfig = SamePath(path, ConfigPath), isRuntime = SamePath(path, RuntimePath);
         string raw;
-        try { raw = StripBom(File.ReadAllText(path, Encoding.UTF8)); }
+        try { raw = isRuntime ? StripBom(File.ReadAllText(path, Encoding.UTF8)) : PanelPaths.ReadRecordText(path); }
+        catch (PanelStoreException) when (isConfig && IsAccountPrefix(path))
+        {
+            // 截断可能正好落在多字节字符中。仅当现存字节与副本开头完全相同时，
+            // 才按损坏表留存原件并重新核对副本归属，不能用替换字符解析残片。
+            raw = null;
+        }
         catch (FileNotFoundException)
         {
             if (!isConfig) return new JsonArray();
@@ -107,7 +113,8 @@ internal sealed class PanelStore
         string why = "";
         JsonArray list = null;
         // 已存在的账号和已删除账号文件至少应是 []。把空文件或 null 当空列表会让新账号复用旧身份。
-        if (raw.Trim('\0', ' ', '\t', '\r', '\n').Length == 0) why = "文件内容全是空字节（通常是断电或强制关机时没写完）";
+        if (raw == null) why = "账号表在字符中间截断";
+        else if (raw.Trim('\0', ' ', '\t', '\r', '\n').Length == 0) why = "文件内容全是空字节（通常是断电或强制关机时没写完）";
         else
         {
             try { list = AsList(JsonNode.Parse(raw), isConfig); }
@@ -156,13 +163,20 @@ internal sealed class PanelStore
         return list;
     }
 
+    static bool IsAccountPrefix(string path)
+    {
+        byte[] part = File.ReadAllBytes(path);
+        byte[] copy = File.ReadAllBytes(path + ".last-good");
+        return part.Length > 0 && part.Length < copy.Length && copy.AsSpan().StartsWith(part);
+    }
+
     // 托管账号只接受当前数据目录下的路径，导入账号必须仍指向原本独立的 Signal 资料目录。
     // 仅新面板可以将不存在的副本视为空列表。读不到文件或身份不一致时一律停止恢复。
     JsonArray ReadLastGoodAccounts(bool allowAbsent = false)
     {
         string copy = ConfigPath + ".last-good";
         string raw;
-        try { raw = StripBom(File.ReadAllText(copy, Encoding.UTF8)); }
+        try { raw = PanelPaths.ReadRecordText(copy); }
         catch (FileNotFoundException) { return allowAbsent ? new JsonArray() : null; }
         try
         {
@@ -366,12 +380,22 @@ internal sealed class PanelStore
         return list.All(item => item is JsonObject && HasText(item["name"]) && (!accounts || HasText(item["dataDir"])));
     }
 
-    // 运行记录按账号名索引，进程按资料目录识别。两者都要唯一，导入资料也不能被迁移清理波及。
-    internal static void CheckAccountOwnership(JsonArray rows, string root, string dataRoot)
+    // 同一份旧账号表可能混用数字和字符串，检查身份时须按启动器实际使用的数字比较。
+    internal static int PsInt(JsonNode n)
+    {
+        string s = Str(n).Trim();
+        if (int.TryParse(s, out int i)) return i;
+        return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? (int)Math.Round(d, MidpointRounding.ToEven) : 0;
+    }
+
+    // cdpPort 是资料分区编号，webPort 是访问入口。两者分别唯一，不把未分配的 0 当成共享身份。
+    internal static void CheckAccountOwnership(JsonArray rows, string root, string dataRoot, bool deleting = false)
     {
         if (rows == null || !ValidRows(rows, true)) throw new PanelStoreException("账号列表格式无效，原文件已保留。");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var storageIds = new HashSet<int>();
+        var webPorts = new HashSet<int>();
         foreach (var row in rows)
         {
             string dir;
@@ -382,6 +406,10 @@ internal sealed class PanelStore
             }
             if (!names.Add(Str(row["name"])) || !dirs.Add(dir))
                 throw new PanelStoreException("账号名称或资料目录重复，已暂停使用。请检查账号配置。");
+            int id = PsInt(row["cdpPort"]), port = PsInt(row["webPort"]);
+            if ((id > 0 && !storageIds.Add(id)) || (port > 0 && !webPorts.Add(port)))
+                throw new PanelStoreException(deleting ? "账号目录或端口与其他账号共用，已拒绝删除" :
+                    "账号资料编号或网页端口重复，已暂停使用。请核对账号配置。", userFacing: true);
             if (row["imported"] is JsonValue value && value.TryGetValue(out bool imported) && imported &&
                 (PanelPaths.Inside(dataRoot, dir) || PanelPaths.Inside(dir, dataRoot) ||
                  PanelPaths.Inside(root, dir) || PanelPaths.Inside(dir, root)))

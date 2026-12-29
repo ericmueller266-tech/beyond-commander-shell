@@ -17,6 +17,25 @@ function setup(onWait) {
     checks.waitForPaste(el,'Approved',check,handled,confirm)};
 }
 
+test('fresh writes overlap the host read but cannot finish before the editor settles',async()=>{
+  let release,started=0,finished=false;
+  const wait=new Promise(resolve=>{release=resolve;});
+  const el={value:'Approved'};
+  const checks=create({sleep:ms=>{assert.equal(ms,80);return wait;},same:(n,t)=>n.value===t});
+  const write=checks.verifyWritten(el,'Approved',()=>{},async()=>{started++;return true;})
+    .then(()=>{finished=true;});
+  await Promise.resolve();
+  assert.equal(started,1);
+  assert.equal(finished,false);
+  el.value='stale';
+  release();
+  await assert.rejects(write,/输入内容已变化/);
+  const late=setup();
+  let reads=0;
+  assert(await late.paste(async()=>++reads===2));
+  assert.deepEqual(late.delays,[80]);
+});
+
 test('only a synchronous paste with model evidence avoids the polling delay',async()=>{
   const quick=setup();
   assert.equal(await quick.paste(async()=>true),true);

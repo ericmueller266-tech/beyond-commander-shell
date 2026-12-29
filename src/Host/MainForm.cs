@@ -334,10 +334,10 @@ internal sealed class MainForm : Form
         catch (Exception e) { Log.Write("ui send", ch, e.Message); }
     }
 
-    void Reply(long id, object v)
+    void Reply(long id, string documentId, object v)
     {
         if (IsDestroyed || Web?.CoreWebView2 == null) return;
-        try { Web.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["r"] = id, ["v"] = J.Node(v) }.ToJsonString(J.Opts)); }
+        try { Web.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["r"] = id, ["documentId"] = documentId, ["v"] = J.Node(v) }.ToJsonString(J.Opts)); }
         catch (Exception e) { Log.Write("ui reply", e.Message); }
     }
 
@@ -361,6 +361,7 @@ internal sealed class MainForm : Form
         if (c == "__perf") { Perf.Page(args.N0(0)); return; }
         Perf.Called(c ?? "?");
         long id = (long)J.N0(m, "id");
+        string documentId = J.S(m, "documentId");
         // 卡顿记录：界面发出请求到这里收到用了多久、处理用了多久
         double sent = J.Num(J.Get(m, "t"));
         double waited = double.IsFinite(sent) ? Math.Max(0, Js.Now - sent) : 0;
@@ -368,7 +369,7 @@ internal sealed class MainForm : Form
         object result = null;
         try { result = await Core.HandleIpc(c, args); }
         catch (Exception ex) { Log.Write("ipc", c, ex.Message); }
-        if (ReferenceEquals(capturedSource, messageSource)) Reply(id, result);
+        if (ReferenceEquals(capturedSource, messageSource)) Reply(id, documentId, result);
         Perf.Ipc(c ?? "?", waited, Perf.Ms(t0));
     }
 

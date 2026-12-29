@@ -5,10 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// R67 C#：查“上次为什么突然退出了”。
-//  - 指挥舱开着时，程序目录里有一个 commander.running（正常退出时删掉）。下次打开还在，说明上次不是正常退出的（崩溃 / 卡死后被关掉 / 被结束）。
-//  - 这时去 Windows 的“应用程序”事件日志里找上次指挥舱的崩溃 / 卡死记录（.NET 异常的完整报错、出错的模块、Windows 错误报告），抄进 commander.log。
-//    不用你自己去翻“事件查看器”，把 commander.log 发过来就能看到原因。只读，不改任何东西。
+// commander.running 残留只表示未观察到正常清理，无法据此判断退出原因。
+// 事件记录可能含本机路径和应用数据，调用方经 Log.Write 仅保存脱敏摘要。
 internal static class CrashInfo
 {
     static string MarkerPath => Path.Combine(Paths.ROOT, "commander.running");

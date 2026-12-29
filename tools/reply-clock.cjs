@@ -38,9 +38,20 @@ module.exports=directory=>{
     }
   });
   document.addEventListener('bt-reply-jump',e=>replyClock.jump(e.detail));`);
-    text=text.replace(/(async function send(?:Message|VoiceNote|Gif|AdultGif)\([^)]*\)\s*\{[\s\S]*?)(?=\n(?:async )?function |$)/g,body=>
-      body.replace(/(if \(!r\.ok\) throw new Error\(r\.error \|\| '[^']+'\);)/,'$1\n    replyClock?.sent(id);'));
-    if(text.split('replyClock?.sent(id);').length!==5)throw Error('Signal send hooks changed');
+    // 语音在读取文件前就已选定会话。等接口返回再按会话查找会误停用户新开的计时器。
+    const expected=new Set(['Message','VoiceNote','Gif','AdultGif']);
+    text=text.replace(/(async function send(Message|VoiceNote|Gif|AdultGif)\([^)]*\)\s*\{)([\s\S]*?)(?=\n(?:async )?function |$)/g,(_,head,kind,body)=>{
+      const voice=kind==='VoiceNote';
+      const key=voice?'id':'state.activeId';
+      const anchor=kind.endsWith('Gif') ? /if \(!r\.ok\) throw new Error\(r\.error \|\| '[^']+'\);/ :
+        /if \((?:r\.conversationId && )?r\.conversationId !== id\) throw new Error\('[^']+'\);/;
+      if(!expected.delete(kind)||!anchor.test(body))throw Error('Signal send receipt changed: '+kind);
+      // 旧版动图接口只回 ok。若附带会话编号，仍要求它与请求一致。
+      const confirm=kind.endsWith('Gif')?'if (r.conversationId == null || r.conversationId === id) ':'';
+      return head+'\n  const confirmClock = replyClock?.captureSend('+key+');'+
+        body.replace(anchor,'$&\n    '+confirm+'confirmClock?.();');
+    });
+    if(expected.size)throw Error('Signal send hooks changed');
   }
   fs.writeFileSync(file,text);
 };

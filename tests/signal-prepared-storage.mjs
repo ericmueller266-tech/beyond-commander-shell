@@ -33,8 +33,14 @@ try {
   const migrate = () => migrateStorage({root,dataRoot,target,pointer,launcherDir,cleanup:true});
   await assert.rejects(migrate,/主文件缺失/);
   fs.writeFileSync(config,JSON.stringify([rows[0],{...rows[1],dataDir:dataRoot}]));
+  // A profile containing another profile is rejected before the storage-root check.
+  await assert.rejects(migrate,/账号资料目录互相包含/);
+  assert.equal(fs.existsSync(pointer),false);
+  assert.equal(fs.existsSync(target),false);
+  fs.writeFileSync(config,JSON.stringify([rows[0],{...rows[1],dataDir:path.join(dataRoot,'Other')}]));
   await assert.rejects(migrate,/重叠/);
   assert.equal(fs.existsSync(pointer),false);
+  assert.equal(fs.existsSync(target),false);
   fs.writeFileSync(config,JSON.stringify(rows));
   const moved = await migrate();
   assert.ok(moved.cleaned);

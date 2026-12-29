@@ -503,8 +503,9 @@ console.log('PASS Signal Web explicit review, cancellation and native outgoing c
     const input={value:change==='edited'?' first draft\n':''},tray={classList:{add(){},remove(){}},replaceChildren(fragment){this.children=fragment?.items||[];}};
     const state={activeId:'a',composerId:'a',pendingAttachments:change==='edited'?[]:[original]};
     const requests=[],errors=[];
-    let reject,finishReading;
+    let reject,finishReading,confirmed=0;
     const ctx=vm.createContext({MAX_PENDING_FILES:5,MAX_PENDING_FILE_BYTES:1024,attachSeq:1,kindForType:()=> 'file',
+      replyClock:{captureSend(id){assert.equal(id,'a');return ()=>{confirmed++;};}},
       readFileAsBase64:()=>new Promise(done=>{finishReading=done;}),state,crypto,recipientMatches:()=>true,$:id=>id==='#composerInput'?input:id==='#attachTray'?tray:{appendChild(){}},
       workspaceTools:{beforeSend:()=>false,restoredDraft(){}},sendBridgeReady:()=>true,requireSendTarget:()=>true,
       validateOutgoingDraft:()=>true,blockChinese:()=>false,closeEmojiPop(){},tryGifCommand:()=>false,
@@ -521,6 +522,7 @@ console.log('PASS Signal Web explicit review, cancellation and native outgoing c
       const pending=ctx.sendMessage();
       assert.equal(requests.length,0,'cannot send view-once as regular media');
       await pending;
+      assert.equal(confirmed,0,'rejected media must keep its timer');
       assert.equal(original.viewOnce,true);
       continue;
     }
@@ -558,6 +560,7 @@ console.log('PASS Signal Web explicit review, cancellation and native outgoing c
     else assert.deepEqual([...state.pendingAttachments],[original]);
     assert.equal(state.replyTo,null);
     assert.equal(requests.length,1,'recovery never sends');
+    assert.equal(confirmed,0,'failed send and recovery must keep the timer');
   }
   console.log('PASS Signal failed draft and next text, quote or attachment isolated, view-once retained');
 }

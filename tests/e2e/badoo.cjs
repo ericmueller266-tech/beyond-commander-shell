@@ -37,6 +37,26 @@ function row(side,text){
    assert.equal(await page.locator('.ct-row').count(),0,path);
  }
  assert.deepEqual(errors,[]);
+ const ready=()=>page.evaluate(()=>!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true})));
+ await page.goto('https://example.test/region.badoo.com/');
+ const other=await ready();
+ await page.goto(origin+':8443/pt/messages/test-thread');
+ const regional=await ready();
+ console.log('guard on unrelated path and regional port',other,regional);
+ assert.deepEqual([other,regional],[false,true]);
+ const degraded=await b.newPage();
+ await degraded.route('**/*',r=>r.request().isNavigationRequest()
+   ?r.fulfill({contentType:'text/html',body:'<main>fixture</main>'}):r.abort());
+ const session=await degraded.context().newCDPSession(degraded);
+ await attach(session,[],{main:false});
+ await degraded.goto(origin+'/pt/messages/test-thread');
+ const warning=degraded.locator('#bt-guard-missing');
+ await warning.waitFor({state:'visible',timeout:6000});
+ assert.equal(await warning.count(),1);
+ const source=require('node:fs').readFileSync(require('node:path').resolve(process.argv[2],'bundle-main.js'),'utf8');
+ await session.send('Runtime.evaluate',{expression:source});
+ await warning.waitFor({state:'detached',timeout:8000});
+ console.log('PASS Badoo missing guard alert and recovery on regional host');
  console.log('PASS Badoo chat rows, reverse, send protection, attachment controls');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

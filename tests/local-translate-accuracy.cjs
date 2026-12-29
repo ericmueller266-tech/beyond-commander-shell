@@ -42,6 +42,25 @@ test('Chinese sayings get the local wording of the target language, without fals
   assert.deepEqual(C.idiomRefs('这个 666 元', 'en'), []);
 });
 
+test('Chinese requests keep context without suggesting a promise to pay', async () => {
+  for (const [text, pay] of [
+    ['我请你帮我确认一下金额。', false], ['我请你不要付款。', false],
+    ['我请你提供订单号。', false], ['我请客户再确认一次。', false],
+    ['今天我请客。', true], ['今天我请你！', true], ['我请你吃饭。', true], ['我请你喝咖啡。', true],
+  ]) {
+    const prompts = [];
+    const result = await C.hymtTranslate({ text, to: 'en', context: ['Them: earlier'], post: async (_, body) => {
+      prompts.push(body.messages[0].content);
+      return reply('Synthetic response');
+    } });
+    assert.ok(result.ok);
+    assert.equal(prompts.length, 1);
+    assert.ok(prompts[0].endsWith(text));
+    assert.equal(prompts[0].includes("it's on me"), pay, text);
+    assert.equal(prompts[0].includes('Them: earlier'), !pay, text);
+  }
+});
+
 test('term library comes first, at most 8 references', () => {
   const refs = C.hymtRefs('lol tbh btw idk imo brb ngl lmk nvm', 'zh-CN', [['ACME', 'ACME']]);
   assert.deepEqual(refs[0], ['ACME', 'ACME']);

@@ -142,6 +142,14 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   await page.getByText('first page',{exact:true}).waitFor();
   check(otherRows()===1 && versions().filter(x=>x==='first page').length===1,'读新表后重试，两个客户各保留一条新记录');
 
+  const fixtureBytes=data=>Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));
+  const invalidBytes=data=>{
+    const bytes=fixtureBytes(data);
+    const index=bytes.indexOf('sample');
+    if(index<0)throw Error('fixture label missing');
+    bytes[index]=255;
+    return bytes;
+  };
   const importAll=async (mode, table)=>{
     importMode=mode;
     const backup=page.locator('#wa-crm-body .crm-backup');
@@ -149,10 +157,17 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
     const chooser=page.waitForEvent('filechooser');
     await backup.getByText('导入全部备份',{exact:true}).click();
     const result=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
-    await (await chooser).setFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(table))});
+    await (await chooser).setFiles({name:'fixture.json',mimeType:'application/json',buffer:fixtureBytes(table)});
     return (await result).message();
   };
   const intact=structuredClone(store[CRM]);
+  for (const mode of ['1','2']) {
+    const previous=JSON.stringify(store['bt:crm:before-replace']);
+    const message=await importAll(mode,invalidBytes({'msgr:1234':{name:'sample'}}));
+    check(message.includes('编码') && JSON.stringify(store[CRM])===JSON.stringify(intact) &&
+      previous===JSON.stringify(store['bt:crm:before-replace']),'CRM invalid bytes preserve table and rollback '+mode);
+    store[CRM]=structuredClone(intact);
+  }
   for(const [mode,bad] of [['1',{records:[null]}],['2',null],['2',{records:[{id:'one',content:'a'},{id:'one',content:'b'}]}]]){
     store[CRM]=structuredClone(intact);
     const message=await importAll(mode,{'msgr:11':{name:'new'},'msgr:12':bad});
@@ -161,6 +176,13 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   }
   store[CRM]=structuredClone(intact);
   const good={'msgr:11':{name:'new',records:[{time:1,content:'old version'}]}};
+  const legacyTable=JSON.stringify({'msgr:1234':{name:'示例'}});
+  for(const swap of [false,true]){
+    const utf16=Buffer.from('\uFEFF'+legacyTable,'utf16le');
+    const result=await importAll('1',swap?utf16.swap16():utf16);
+    check(result.includes('成功') && store[CRM]['msgr:1234']?.name==='示例','CRM legacy UTF-16 with BOM '+swap);
+  }
+  store[CRM]=structuredClone(intact);
   hooks.legacyStorage=true;
   check((await importAll('1',good)).includes('成功') && store[CRM]['msgr:11'].records.length===1 &&
     !!store[CRM]['msgr:777'],'旧宿主仍可合并无编号的旧版跟进');
@@ -229,8 +251,14 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   const singleFile=async data=>{
     const chooser=page.waitForEvent('filechooser');
     await page.getByRole('button',{name:'导入到当前联系人',exact:true}).click();
-    await (await chooser).setFiles({name:'contact.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+    await (await chooser).setFiles({name:'contact.json',mimeType:'application/json',buffer:fixtureBytes(data)});
   };
+  const originalContact=JSON.stringify(store[CRM]);
+  const firstDialog=page.waitForEvent('dialog');
+  await singleFile(invalidBytes({fields:{job:'sample'}}));
+  const alert=await firstDialog;
+  check(alert.type()==='alert' && alert.message().includes('编码') && JSON.stringify(store[CRM])===originalContact,
+    'CRM invalid bytes refused before contact merge');
   await singleFile({fields:{name:'',city:'Paris'},note:'fixture',records:[{id:'imported',time:1,content:'from file'}]});
   await page.getByText('from file',{exact:true}).waitFor();
   const merged=store[CRM]['msgr:777'];
@@ -269,6 +297,7 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   check(store[CRM]['msgr:777'].city==='remote city' && await city.inputValue()==='local city' &&
     (await page.locator('#wa-crm-status').innerText()).includes('保存失败'),'添加跟进后旧字段不能覆盖并发修改');
   check(!errors.length, '页面没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
+  await require('./crm-review.cjs')(browser);
   await browser.close();
   if (failures.length) { console.error(failures.length + ' failed'); process.exit(1); }
   console.log('PASS CRM no-loss on pages');

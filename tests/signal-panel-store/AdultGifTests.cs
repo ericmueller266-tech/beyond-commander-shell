@@ -265,9 +265,48 @@ static class AdultGifTests
             var recent = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent"), "GET", false, false, Stream.Null, default).GetAwaiter().GetResult();
             Check(recent.Status == 200 && (recent.Body["results"] as JsonArray)?.Count == 1, "adult-gif: sent clip appears in recent list");
 
+            var remote = new BridgeAdultGifs(tmp, new FakeSend(), _ => {}, () => "", () => new JsonObject(),
+                null, _ => Task.FromResult<string>(null), http);
+            var route = new Uri("http://127.0.0.1:7803/api/adult-gif/recent");
+            var shared = remote.Handle(route, "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            Check(shared.Status == 200 && shared.Body["results"] is JsonArray { Count: 0 }, "LAN account cannot read local recent selections");
+            var remove = new Uri(route + "?id=SafeClip1");
+            string history = Path.Combine(tmp, "adult-gif-recent.json");
+            string before = File.ReadAllText(history);
+            using (new FileStream(history+".lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose))
+            {
+                var localEmpty = svc.Handle(route,"DELETE",false,false,Stream.Null,default).GetAwaiter().GetResult();
+                var remoteEmpty = svc.Handle(route,"DELETE",false,true,Stream.Null,default).GetAwaiter().GetResult();
+                Check(localEmpty.Status == 200 && remoteEmpty.Status == 403 && File.ReadAllText(history) == before,
+                    "recent delete without id preserves data and enforces local access");
+            }
+            Check(remote.Recent()["results"] is JsonArray { Count: 1 }, "another local bridge can open shared history");
+            remote.Handle(new Uri(route, "search?q=dance"), "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            using var remoteBody = new MemoryStream("""{"id":"SafeClip1","text":"fixture"}"""u8.ToArray());
+            var posted = remote.Handle(new Uri("http://127.0.0.1:7803/api/conversations/c2/send-adult-gif"), "POST", false, true, remoteBody, default).GetAwaiter().GetResult();
+            var recalled = remote.Handle(route, "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            var other = svc.Handle(route, "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            Check(posted.Status == 200 && recalled.Body["results"] is JsonArray { Count: 1 } &&
+                other.Body["results"] is JsonArray { Count: 0 } && File.ReadAllText(history) == before,
+                "LAN account keeps its own temporary selections without sharing disk");
+            using (File.Open(history, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var busy = svc.Handle(remove, "DELETE", false, false, Stream.Null, default).GetAwaiter().GetResult();
+                Check(busy.Status == 409 && svc.Recent()["results"] is JsonArray { Count: 1 },
+                    "recent delete failure preserves local list and reports conflict");
+            }
+
             var del = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent?id=SafeClip1"), "DELETE", false, false, Stream.Null, default).GetAwaiter().GetResult();
             var recentAfter = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent"), "GET", false, false, Stream.Null, default).GetAwaiter().GetResult();
             Check(del.Status == 200 && (recentAfter.Body["results"] as JsonArray)?.Count == 0, "adult-gif: DELETE /api/adult-gif/recent removes entry");
+            Check(JsonNode.Parse(File.ReadAllText(history)) is JsonArray { Count: 0 }, "recent delete retry reaches disk");
+            Check(remote.Recent()["results"] is JsonArray { Count: 0 }, "second bridge refreshes after delete");
+            File.WriteAllText(history, "{");
+            Check(!remote.Forget("SafeClip1") && !svc.Remember("SafeClip1") && File.ReadAllText(history) == "{",
+                "bad recent file is not replaced by recording or deletion");
+            File.WriteAllText(history, before);
+            Check(remote.Forget("SafeClip1") && JsonNode.Parse(File.ReadAllText(history)) is JsonArray { Count: 0 },
+                "recent delete retries after file recovery");
         }
         finally { try { Directory.Delete(tmp, true); } catch { } }
 

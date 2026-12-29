@@ -169,13 +169,22 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     for(const [token,item] of pending)if(item.key===id)clear(token);
     tick();
   }
-  // 网站处理发送时可能同步切换会话或重建输入框，先记住本次发送对应的提醒。
-  function captureSend(){
+  // 回执可能晚于会话切换、到期和重新计时。到期会把同一个任务对象移入 pending。
+  function captureSend(id){
     if(!tasks.size&&!pending.size)return;
-    const key=current();
+    const key=id??current();
     if(!key)return;
     const task=tasks.get(key);
-    return ()=>{if(tasks.get(key)===task)sent(key);};
+    const due=new Set();
+    for(const item of pending.values())if(item.key===key)due.add(item);
+    if(!task&&!due.size)return;
+    return ()=>{
+      const running=task&&tasks.get(key)===task;
+      if(running)finish(key);
+      let cleared=false;
+      for(const [token,item] of pending)if(item===task||due.has(item)){clear(token);cleared=true;}
+      if(running||cleared)tick();
+    };
   }
   return {sent,captureSend,jump,target:token=>pending.get(token)?.key||'',dispose};
 }

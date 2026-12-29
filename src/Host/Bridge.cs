@@ -59,12 +59,15 @@ internal static class Bridge
   if (window !== window.top || location.origin !== 'https://beyond.ui' || location.pathname !== '/index.html') return;
   const wv = window.chrome && window.chrome.webview;
   if (!wv || window.bt) return;
+  // Reload can reuse the native WebView and restart the sequence at one.
+  const documentId = crypto.getRandomValues(new Uint32Array(4)).join('-');
   let seq = 0;
   const waiting = new Map(), listeners = new Map();
   wv.addEventListener('message', e => {
     const m = e.data;
     if (!m || typeof m !== 'object') return;
     if (m.r !== undefined) {
+      if (m.documentId !== documentId) return;
       const w = waiting.get(m.r); if (!w) return;
       waiting.delete(m.r);
       w(m.v === null ? null : m.v);
@@ -76,7 +79,7 @@ internal static class Bridge
   const call = (name, ...a) => new Promise(resolve => {
     const id = ++seq;
     waiting.set(id, resolve);
-    if (!post({ c: name, id, a: a.map(v => v === undefined ? null : v), t: Date.now() })) {
+    if (!post({ c: name, id, documentId, a: a.map(v => v === undefined ? null : v), t: Date.now() })) {
       waiting.delete(id);
       resolve(null);
     }

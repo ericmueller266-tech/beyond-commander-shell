@@ -1,4 +1,4 @@
-// 本机测试用：用 Node 模拟指挥舱的注入和桥接（和 C# 里 PatchInject 的做法一致），在 Chromium 里跑假 WhatsApp 页面
+// 合成页面用 CDP 模拟宿主桥接。已打开的聊天页按 EnsureDocumentScripts 分别探测两个世界。
 const {chromium}=require('playwright');
 const fs=require('fs'),path=require('path');
 const inj=path.resolve(process.argv[2]);
@@ -9,7 +9,7 @@ const crmFields=['gm:crm:wa-crm-data','bt:crm:trash','bt:data:before-import'];
 const hooks={};
 const readEditor=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.R2_Inject.cs'),'utf8')
   .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
-async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false,editorContext}={}){
+async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false,editorContext,openChat=false}={}){
   await s.send('Page.enable');
   await s.send('Fetch.enable',{patterns:[{urlPattern:'https://beyond-commander.invalid/*',requestStage:'Request'}]});
   s.on('Fetch.requestPaused',async e=>{const rel=new URL(e.request.url).pathname.slice(1)||'home.html';const f=path.join(inj,'..',rel);
@@ -22,8 +22,19 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
     await s.send('Page.addScriptToEvaluateOnNewDocument',{source:ISO.slice(0,end),worldName:'bt_patch',runImmediately:true});
     return;
   }
-  if(isolated)await s.send('Page.addScriptToEvaluateOnNewDocument',{source:ISO,worldName:'bt_patch',runImmediately:true});
-  if(main)await s.send('Page.addScriptToEvaluateOnNewDocument',{source:MAIN,runImmediately:true});
+  if(isolated)await s.send('Page.addScriptToEvaluateOnNewDocument',{source:ISO,worldName:'bt_patch',runImmediately:!openChat});
+  if(main)await s.send('Page.addScriptToEvaluateOnNewDocument',{source:MAIN,runImmediately:!openChat});
+  if(openChat){
+    const {frameTree}=await s.send('Page.getFrameTree');
+    const {executionContextId}=await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+    const evaluate=async (expression,contextId)=>{
+      const r=await s.send('Runtime.evaluate',{expression,contextId,returnByValue:true});
+      if(r.exceptionDetails)throw Error('Current document injection failed');
+      return r.result.value;
+    };
+    if(isolated && await evaluate('typeof __btPump',executionContextId)!=='function')await evaluate(ISO,executionContextId);
+    if(main && !await evaluate("!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))"))await evaluate(MAIN);
+  }
   if(!isolated)return;
   const contexts=new Set();
   (async function pump(){
@@ -69,7 +80,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
         case 'hello': return;
         case 'composerFont':
           if(Object.keys(m.data).length)throw Error('font request may not include chat content');
-          v=fs.readFileSync(path.resolve(__dirname,'../../frontend/fonts/Pictographs.woff2'),'base64');
+          v=hooks.composerFont?await hooks.composerFont():fs.readFileSync(path.resolve(__dirname,'../../frontend/fonts/Pictographs.woff2'),'base64');
           break;
         case 'verifyDraft': {
           if(m.data.text.length>12000){v='block';break;}

@@ -34,6 +34,30 @@ if ($setup.ExitCode -ne 0) {
 $program = Join-Path $dest '出海指挥舱.exe'
 if (!(Test-Path -LiteralPath (Join-Path $dest 'BeyondGuard.dll') -PathType Leaf)) { throw 'Missing offline guard in installation' }
 if (!(Test-Path -LiteralPath $program)) { throw 'Default per-user install location missing.' }
+$manifest = Join-Path $PSScriptRoot 'expected-files.json'
+if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+    # 启动前核对，避免把运行时新建的配置误作安装内容。
+    $expected = Get-Content -Raw -Encoding utf8 -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
+    $verified = $expected.Count
+    $inventory = @(Get-ChildItem -LiteralPath $dest -Recurse -File -Force)
+    $names = foreach ($item in $inventory) {
+        $rel = [IO.Path]::GetRelativePath($dest, $item.FullName)
+        if ($expected.ContainsKey($rel)) {
+            if ((Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash -ne $expected[$rel]) {
+                throw "Installed bytes differ from staging for $rel"
+            }
+            $null = $expected.Remove($rel)
+        }
+        $rel
+    }
+    if ($expected.Count) { throw "Missing $($expected.Count) installed files" }
+    if ($names -match '^Signal-web\\(bundled\\(node|repair|prerequisites)\\|update-and-check\.ps1$|更新并检查\.bat$)') { throw 'Excluded files installed' }
+    $patch = @($names -like 'resources\app\patch\*').Count
+    $inject = @($names -like 'resources\app\patch\inject\*').Count
+    $ui = @($names -like 'resources\app\ui\*').Count
+    $bridge = @($names -like 'Signal-web\*').Count
+    Write-Output "PASS installed total=$($inventory.Count) verified=$verified extra=$($inventory.Count-$verified) patch=$patch inject=$inject ui=$ui bridge=$bridge"
+}
 $child = Start-Process -FilePath $program -WorkingDirectory $dest -PassThru
 try {
     $expires = (Get-Date).AddSeconds(60)

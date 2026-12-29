@@ -8,6 +8,7 @@
 #  3. Uninstall (-Phase Stop): every node.exe started from this folder stops (runtime record or not), nothing is
 #     recorded for a later resume, and node.exe from anywhere else is left alone.
 $ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'upgrade-account-identity.ps1')
 $script = (Resolve-Path 'installer/Update-RunningBridge.ps1').Path
 $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $node = (Get-Command node -ErrorAction Stop).Source

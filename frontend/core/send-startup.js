@@ -2,7 +2,7 @@
 function chatPage(target) {
         const path = location.pathname;
         if (/^\/(?:login|accounts\/login|signup|register|checkpoint)(?:\/|$)/i.test(path)) return false;
-        if (document.querySelector('input[type="password"]') && !target?.closest?.('footer,[data-testid*=compose],[class*=composer i]')) return false;
+        if (!target?.closest?.('footer,[data-testid*=compose],[class*=composer i]') && passwordForm(target)) return false;
         return btSite.chatPage(target, false);
     }
     // 输入和提交分别判断。页面已有草稿时，禁止输入仍不足以防止发送。

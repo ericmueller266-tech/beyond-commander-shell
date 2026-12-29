@@ -22,9 +22,10 @@ $out = $child.StandardOutput.ReadToEndAsync(); $err = $child.StandardError.ReadT
 if (-not $child.WaitForExit(180000)) { $child.Kill(); throw 'Collector took longer than 3 minutes' }
 $report = $out.Result.TrimEnd()
 Write-Host ("Collector finished in {0:n1}s, {1} characters" -f $timer.Elapsed.TotalSeconds, $report.Length)
-if ($err.Result.Trim()) { Write-Host '--- stderr ---'; Write-Host $err.Result.Substring(0, [Math]::Min(3000, $err.Result.Length)) }
+# 公共作业只记录长度和校验结果，避免输出系统路径、命令行和连接详情。
+if ($err.Result.Trim()) { Write-Host ("Collector stderr length: "+$err.Result.Length) }
 $lines = $report -split '\r?\n'
-if ($lines[-1] -ne 'end') { Write-Host ($report.Substring([Math]::Max(0, $report.Length - 3000))); throw 'Collector did not reach the end' }
+if ($lines[-1] -ne 'end') { throw 'Collector did not reach the end' }
 foreach ($section in '## 系统', '## 连接外网的程序', '## 远程控制类软件', '## 开机启动项', '## 计划任务', '## 自动启动的服务', '## 最近 14 天新出现', '## 正在运行但没有有效签名的程序', '## 最近 7 天的安全相关系统记录') {
     if (-not ($lines | Where-Object { $_.StartsWith($section) })) { throw "Missing section: $section" }
 }
@@ -32,8 +33,7 @@ if ($report -match '读取失败：.*(无法识别|is not recognized|ParserError
 $recent = $report.Substring($report.IndexOf('## 最近 14 天新出现'))
 $recent = $recent.Substring(0, $recent.IndexOf('## 正在运行但没有有效签名的程序'))
 foreach ($line in ($recent -split '\r?\n' | Where-Object { $_ -match ' \| ' })) {
-    if ($line -notmatch '\.(exe|dll|scr|ps1|vbs|js|bat|cmd|hta|lnk) \| ') { throw "Recent-files section lists a non-program file: $line" }
+    if ($line -notmatch '\.(exe|dll|scr|ps1|vbs|js|bat|cmd|hta|lnk) \| ') { throw "Recent-files section lists a non-program file" }
 }
 if ($report.Length -gt 400000) { throw "Report too large: $($report.Length)" }
-Write-Host ($report.Substring(0, [Math]::Min(4000, $report.Length)))
 'PASS AI scan collector runs read-only to the end under Windows PowerShell 5.1'

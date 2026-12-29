@@ -51,12 +51,7 @@ internal sealed partial class PanelApp
         return true;
     }
 
-    static int PsInt(JsonNode n)
-    {
-        string s = S(n).Trim();
-        if (int.TryParse(s, out int i)) return i;
-        return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) ? (int)Math.Round(d, MidpointRounding.ToEven) : 0;
-    }
+    static int PsInt(JsonNode n) => PanelStore.PsInt(n);
 
     public static string AccountNumber(JsonObject account)
     {
@@ -333,12 +328,18 @@ internal sealed partial class PanelApp
         server.Map("POST", "/api/start", (req, res) =>
         {
             var body = PanelSecurity.ReadBody(req);
+            var targets = Targets(body).ToList();
+            // The installer may have read the account list before a restore replaced it.
+            if (body is JsonObject request && request.TryGetPropertyValue("expectedProfile", out var expected) &&
+                (expected is not JsonObject profile || string.IsNullOrEmpty(S(request["name"])) ||
+                 targets.Count != 1 || AccountProfile.From(profile) != AccountProfile.From(targets[0])))
+                return Done(new JsonObject { ["error"] = "账号资料已变化，请重新选择账号。" }, 409);
             Queue.LastError = "";
-            foreach (var a in Targets(body))
+            foreach (var a in targets)
             {
                 string name = S(a["name"]);
                 Queue.AccountErrors[name] = "";
-                Queue.Enqueue(name);
+                Queue.Enqueue(name, AccountProfile.From(a));
             }
             Queue.Pump();
             return Done(View());

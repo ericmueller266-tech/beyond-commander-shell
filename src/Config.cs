@@ -169,7 +169,8 @@ internal sealed class Config
         foreach (var a in ads)
             if (a is JsonObject && J.Truthy(J.Get(a, "userId")))
                 cfg.adsWorkspaces.Add(new AdsWs { userId = J.Str(J.Get(a, "userId")), name = J.S(a, "name"), serial = J.Get(a, "serial") == null ? "" : J.Str(J.Get(a, "serial")) });
-        cfg.embedMode = Str(c, "embedMode") == "dock" ? "dock" : "child";   // 停靠方式窗口浮在上面、能被拖走：不用了，固定嵌成子窗口
+        // 兼容已保存的停靠选项，缺失或未识别的值按子窗口方式读取。
+        cfg.embedMode = Str(c, "embedMode") == "dock" ? "dock" : "child";
         cfg.theme = Str(c, "theme") == "dark" ? "dark" : "light";
         cfg.windowWidthDip = J.N0(J.Get(c, "windowWidthDip"));
         cfg.windowHeightDip = J.N0(J.Get(c, "windowHeightDip"));
@@ -410,8 +411,9 @@ internal static class PinnedTabs
 }
 
 // 后台写 config.json：照 idle-config-save.js。重要设置照旧同步保存，并让还没写完的后台快照作废
-internal sealed class IdleConfigSaver
+internal sealed partial class IdleConfigSaver
 {
+    partial void BeforeFlush();
     readonly string file;
     readonly Func<string> serialize;
     readonly Action<Exception> onError;
@@ -434,21 +436,23 @@ internal sealed class IdleConfigSaver
         string temp = file + suffix + ".tmp", backup = file + suffix + ".bak"; bool hasBackup = false;
         try
         {
-            var bytes = Encoding.UTF8.GetBytes(data);
             bool same = await Task.Run(() =>
             {
-                try { return new FileInfo(file).Length == bytes.Length && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes); }
-                catch (IOException) { return false; }
+                // 只把不可变快照带到后台。同步刷盘可能长时间等待设备，不能占用界面消息循环。
+                var bytes = Encoding.UTF8.GetBytes(data);
+                try
+                {
+                    if (new FileInfo(file).Length == bytes.Length && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) return true;
+                }
+                catch (IOException) { }
+                using var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None);
+                fs.Write(bytes);
+                BeforeFlush();
+                fs.Flush(true);
+                return false;
             });
             if (token != generation) return;
             if (same) { try { onWritten(); } catch { } return; }
-            await using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true))
-            {
-                await fs.WriteAsync(bytes);
-                await fs.FlushAsync();
-                fs.Flush(true);
-            }
-            if (token != generation) return;
             try { await Task.Run(() => File.Copy(file, backup, true)); hasBackup = true; }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }

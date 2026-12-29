@@ -188,7 +188,7 @@ internal static partial class Core
         if (resized) { clearTimeout(repaintTimer); var current=activeTab();long epoch=selectionEpoch;repaintTimer = setTimeout(() => {if(epoch==selectionEpoch && current==activeTab())repaint(current);}, 240); }
     }
 
-    // R59：拖动 / 缩放指挥舱时用截图代替浏览器；R59e：鼠标一按住标题栏 / 边框就盖上
+    // 标题栏或边框按下时开始遮挡，结束时统一恢复布局。
     public static void OnWillMoveOrResize() { try { if (!hostGesture) hostGestureStart(); } catch (Exception e) { log("ime lift gesture", e.Message); } }
     public static void OnEnterSizeMove() { try { sizeMove=true; BeginResizeMode(); hostGestureStart("press"); } catch (Exception e) { log("ime lift gesture", e.Message); } }
     public static void OnExitSizeMove() { try { sizeMove=false; if(hostGesture)hostGestureEnd(); else FinishResizeMode(); if (mainWin?.Visible == true) rememberWindow(); } catch { } }
@@ -284,11 +284,20 @@ internal static partial class Core
         Environment.Exit(0);
     }
 
+    // 正常退出只隐藏主窗并等待浏览器收尾，不保证触发 FormClosed。
+    // 独立翻译页此时结束，最小化和收进托盘仍可继续使用。
+    static void beginWindowShutdown()
+    {
+        quitting = true;
+        try { googleWindow?.Close(); }
+        catch (Exception e) { log("translation window close", e.GetType().Name); }
+    }
+
     // 退出：先把窗口藏起来，关浏览器、关 ADS 环境、关 AdsPower 在后台做；最多 45 秒，到点直接退出
     static async Task shutdown(bool restoring = false)
     {
         if (BackupProtected && !restoring) return;
-        if (quitting) return; StartupReady(); markClosing(); quitting = true;
+        if (quitting) return; StartupReady(); markClosing(); beginWindowShutdown();
         WarnCard.Dismiss();
         UnreadCard.Dismiss();
         PatchStore.FlushAll();   // R80：补丁数据马上写盘

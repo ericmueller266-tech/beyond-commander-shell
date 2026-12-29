@@ -30,9 +30,9 @@ internal sealed class GoogleTranslateWindow : Form
     }
     readonly StatusButton status = new() { Dock = DockStyle.Fill, Text = "正在打开谷歌翻译…", FlatStyle = FlatStyle.Flat, Enabled = false };
     readonly Button close = new() { FlatStyle = FlatStyle.Flat, AccessibleName = "关闭谷歌翻译", TabStop = true, BackColor = Color.Transparent };
+    readonly Button minimize = new() { FlatStyle = FlatStyle.Flat, AccessibleName = "最小化谷歌翻译", TabStop = true, BackColor = Color.Transparent };
     readonly Form workspace;
     WebView2 view;
-    bool suspended;
 
     internal GoogleTranslateWindow(Form owner)
     {
@@ -41,10 +41,10 @@ internal sealed class GoogleTranslateWindow : Form
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = ResizeRedraw = true;
         StartPosition = FormStartPosition.Manual;
-        ShowInTaskbar = MaximizeBox = MinimizeBox = false;
-        // 停靠页激活时会立即升到普通从属窗口上方，等轮询纠正会短暂遮住翻译框。
-        TopMost = true;
-        workspace = Owner = owner;
+        // 独立任务栏窗口不随工作台最小化。只共享主题、应用锁和退出生命周期。
+        ShowInTaskbar = MinimizeBox = true;
+        MaximizeBox = false;
+        workspace = owner;
         var work = Screen.FromControl(owner).WorkingArea;
         int ScalePx(int n) => (int)Math.Round(n * owner.DeviceDpi / 96.0);
         ClientSize = new Size(ScalePx(414), Math.Min(ScalePx(391),work.Height));
@@ -53,7 +53,15 @@ internal sealed class GoogleTranslateWindow : Form
         Location = new Point(
             Math.Clamp(bounds.Right - Width - ScalePx(86), work.Left, Math.Max(work.Left, work.Right - Width)),
             Math.Clamp(bounds.Top + ScalePx(94), work.Top, Math.Max(work.Top, work.Bottom - Height)));
-        status.FlatAppearance.BorderSize = close.FlatAppearance.BorderSize = 0;
+        status.FlatAppearance.BorderSize = close.FlatAppearance.BorderSize = minimize.FlatAppearance.BorderSize = 0;
+        minimize.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        minimize.Bounds = new Rectangle(Width - ScalePx(68), ScalePx(6), ScalePx(28), ScalePx(28));
+        minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        minimize.Paint += (_, e) => {
+            float c = minimize.Width / 2f;
+            using var pen = new Pen(minimize.ForeColor, c / 9f);
+            e.Graphics.DrawLine(pen, c * .6f, c, c * 1.4f, c);
+        };
         close.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         close.Bounds = new Rectangle(Width - ScalePx(36), ScalePx(6), ScalePx(28), ScalePx(28));
         close.Click += (_, _) => Close();
@@ -67,20 +75,21 @@ internal sealed class GoogleTranslateWindow : Form
         };
         status.Click += (_, _) => LoadPage();
         Controls.Add(close);
+        Controls.Add(minimize);
         Controls.Add(status);
         ApplyTheme(null, EventArgs.Empty);
         owner.BackColorChanged += ApplyTheme;
-        owner.VisibleChanged += SyncVisibility;
-        owner.Resize += SyncVisibility;
+        owner.FormClosed += CloseWithWorkspace;
+        owner.Disposed += CloseWithWorkspace;
     }
 
     void ApplyTheme(object sender, EventArgs e)
     {
         var p = BrandTheme.P;
         BackColor = p.Top;
-        close.ForeColor = status.ForeColor = p.Text;
-        close.FlatAppearance.MouseOverBackColor = p.SecondaryBg;
-        close.FlatAppearance.MouseDownBackColor = p.Edge;
+        close.ForeColor = minimize.ForeColor = status.ForeColor = p.Text;
+        close.FlatAppearance.MouseOverBackColor = minimize.FlatAppearance.MouseOverBackColor = p.SecondaryBg;
+        close.FlatAppearance.MouseDownBackColor = minimize.FlatAppearance.MouseDownBackColor = p.Edge;
         Invalidate(true);
     }
 
@@ -113,7 +122,7 @@ internal sealed class GoogleTranslateWindow : Form
         if (m.Msg == 0x0084 && close != null) // WM_NCHITTEST
         {
             var p = PointToClient(new Point(unchecked((short)(long)m.LParam), unchecked((short)((long)m.LParam >> 16))));
-            if (p.Y >= 0 && p.Y < Padding.Top && !close.Bounds.Contains(p))
+            if (p.Y >= 0 && p.Y < Padding.Top && !close.Bounds.Contains(p) && !minimize.Bounds.Contains(p))
             {
                 m.Result = W.HTCAPTION;
                 return;
@@ -122,16 +131,14 @@ internal sealed class GoogleTranslateWindow : Form
         base.WndProc(ref m);
     }
 
-    internal void Suspend(bool value)
+    void CloseWithWorkspace(object sender, EventArgs e)
     {
-        suspended = value;
-        SyncVisibility(null, EventArgs.Empty);
+        if (!IsDisposed && !Disposing) Close();
     }
 
-    void SyncVisibility(object sender, EventArgs e)
+    internal void Suspend(bool value)
     {
-        if (IsDisposed || Disposing || Owner is not { IsDisposed:false } owner) return;
-        Visible = !suspended && owner.Visible && owner.WindowState != FormWindowState.Minimized;
+        if (!IsDisposed && !Disposing && !workspace.IsDisposed) Visible = !value;
     }
 
     // 恢复工作台或解锁时不能把正在打字的焦点切到翻译页。
@@ -148,8 +155,8 @@ internal sealed class GoogleTranslateWindow : Form
     {
         if (disposing && workspace != null)
         {
-            workspace.VisibleChanged -= SyncVisibility;
-            workspace.Resize -= SyncVisibility;
+            workspace.FormClosed -= CloseWithWorkspace;
+            workspace.Disposed -= CloseWithWorkspace;
             workspace.BackColorChanged -= ApplyTheme;
         }
         base.Dispose(disposing);

@@ -56,6 +56,43 @@ const panel=require('../fixtures/safe-panel.cjs');
     });
     await ui.checkNativeResidue(host.hooks,'#entry','😍');
     await fill('Just this');await enter();await expectSent('Just this');
+    // Hold the site's accepted paste past every poll. Release it explicitly
+    // after the operation, so no timer can make the failure disappear.
+    for(const method of ['Enter','button']){
+      await load();
+      await page.evaluate(()=>{
+        const box=document.querySelector('#entry');
+        box.addEventListener('paste',event=>{
+          const value=event.clipboardData.getData('text/plain');
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          window.completePaste=()=>draft(bodyText()+value);
+        },{capture:true,once:true});
+      });
+      await fill('Delayed paste');
+      if(method==='Enter')await enter();else await ui.click('send');
+      await page.waitForFunction(()=>typeof window.completePaste==='function');
+      const settled=await ui.until(s=>!s.field.busy);
+      const before=await page.evaluate(()=>({submits:sent.length,writes:edits.filter(Boolean).length}));
+      console.log('accepted paste before release',method,JSON.stringify(before));
+      assert.deepEqual(before,{submits:0,writes:0},'an accepted, unresolved paste must not be retried or sent');
+      assert.equal(settled.field.value,'Delayed paste');
+      // deliver clears aria-busy synchronously. The status belongs to the
+      // next paint, so require both the completed operation and visible notice.
+      const painted=await ui.until(s=>!s.field.busy && s.status.visible && /未发送/.test(s.status.value));
+      assert.match(painted.status.value,/未发送/);
+      assert.equal(painted.field.value,'Delayed paste');
+      assert.deepEqual(await page.evaluate(()=>({submits:sent.length,writes:edits.filter(Boolean).length})),before);
+      await page.evaluate(()=>window.completePaste());
+      assert.equal(await native(),'Delayed paste');
+      assert.deepEqual(await sent(),[]);
+      await ui.until(s=>s.field.value==='Delayed paste' && !s.field.busy);
+      await ui.click('field');
+      await enter();
+      await expectSent('Delayed paste');
+      assert.equal(await native(),'');
+    }
+    console.log('PASS accepted paste times out without a second write, explicit retry submits once');
     // The message menu owns the keyboard until it closes. Closing it may
     // focus Lexical before the portal has been removed from the document.
     await load();
@@ -438,6 +475,7 @@ const panel=require('../fixtures/safe-panel.cjs');
     const paused=page.locator('#bt-safe-paused[role=alert]');
     host.store['bt:hanMode:v1']={'web.whatsapp.com':true};
     await load();
+    await require('../fixtures/translation-pane.cjs')(page);
     const language=page.locator('select[aria-label="发送语言"]');
     await language.waitFor({state:'attached'});
     const badge=page.locator('#bt-rail .bt-rail-brand');
@@ -480,6 +518,7 @@ const panel=require('../fixtures/safe-panel.cjs');
     await enter();await expectSent(output);assert.equal(attempts,1);
     output='Hello';
     await load('direct');
+    await require('../fixtures/translation-pane.cjs')(page);
     await fill('切换前的中文');
     let releaseEnglish;
     hold=new Promise(resolve=>{releaseEnglish=resolve;});

@@ -77,7 +77,7 @@ internal static partial class Core
         }
     }
 
-    static void CheckGestureWhenBusy()
+    static void CheckGestureWhenBusy(Cdp background = null, string route = null)
     {
         var prior = (mainWin, hostHwnd, activeId, Js.UiSched, SynchronizationContext.Current);
         using var resume = new ManualResetEvent(false);
@@ -92,7 +92,7 @@ internal static partial class Core
                 using var page = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
                     Bounds = new Rectangle(-30000, -30000, 320, 240) };
                 W.SetOwner(page.Handle, hostHwnd);
-                W.ShowWindow(page.Handle, W.SW.SHOWNA);
+                if (route != "reveal") W.ShowWindow(page.Handle, W.SW.SHOWNA);
                 ready.SetResult(page.Handle);
                 if (WaitWithoutPumping(resume.SafeWaitHandle, 4000) != 0)
                     resumed.TrySetException(new Exception("拖动主窗同步等待了无响应的浏览器"));
@@ -112,8 +112,111 @@ internal static partial class Core
             tabs.Add(tab);
             activeId = tab.id;
             bool Floating() => tab.OwnsWindow && tab.lifted && W.IsWindowVisible(tab.hwnd) && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
+            if (route is "reveal" or "rapid")
+            {
+                // 首次显示没有先前的隐藏请求。快速切回则要等相同队列里的最后一次显示。
+                tab.mode = "dock"; tab.lifted = false; tab.pipe = background;
+                bool Docked() => tab.OwnsWindow && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
+                if (!Docked() || W.IsWindowVisible(tab.hwnd) != (route == "rapid") || responsive(tab.hwnd, 50))
+                    throw new Exception("未建立停泵的停靠窗口");
+                var before = W.GetForegroundWindow();
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                if (route == "rapid")
+                {
+                    showTab(tab, false);
+                    showTab(tab, true);
+                    showTab(tab, false);
+                }
+                showTab(tab, true);
+                elapsed.Stop();
+                Console.WriteLine($"background tick download={background.newDownload} route={route} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==before}");
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != before)
+                    throw new Exception("停靠窗口恢复显示阻塞工作台或抢占前台");
+                resume.Set();
+                if (!SpinWait.SpinUntil(() => {
+                    Application.DoEvents();
+                    return resumed.Task.IsCompletedSuccessfully && W.IsWindowVisible(tab.hwnd) && responsive(tab.hwnd, 25);
+                }, 3000) || !Docked() || W.GetForegroundWindow() != before || tab.wantShown != true)
+                    throw new Exception("恢复后停靠窗口的最终状态、归属或前台不符");
+                return;
+            }
             if (!Floating() || responsive(tab.hwnd, 50)) throw new Exception("未建立停泵的浮起窗口");
             nint foreground = W.GetForegroundWindow();
+            if (route == "theme")
+            {
+                tab.pipe = background;
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                prepareThemeWindow(tab);
+                elapsed.Stop();
+                Console.WriteLine($"background tick download={background.newDownload} route={route} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || !DockOwner() ||
+                    W.GetForegroundWindow() != foreground) throw new Exception("切换主题时等待了停泵的浏览器");
+                bool DockOwner() => tab.OwnsWindow && tab.lifted && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
+                resume.Set();
+                if (!SpinWait.SpinUntil(() => {
+                    Application.DoEvents();
+                    return resumed.Task.IsCompletedSuccessfully && !W.IsWindowVisible(tab.hwnd);
+                }, 3000) || !DockOwner()) throw new Exception("恢复后没有隐藏主题遮罩下的窗口");
+                showTab(tab, true);
+                if (!SpinWait.SpinUntil(() => { Application.DoEvents(); return Floating(); }, 1000))
+                    throw new Exception("主题窗口没有重新显示");
+                prepareThemeWindow(tab);
+                if (!tab.OwnsWindow || tab.lifted || W.IsWindowVisible(tab.hwnd) || W.GetParent(tab.hwnd) != hostHwnd ||
+                    W.GetForegroundWindow() != foreground) throw new Exception("恢复后主题切换未正常收回窗口");
+                return;
+            }
+            if (background != null)
+            {
+                // The workspace switched away while this browser was still visible.
+                // A blocked UI thread would never get to release the test worker.
+                tab.pipe = background;
+                activeId = null;
+                if (route == "dock") { tab.mode = "dock"; tab.lifted = false; }
+                void Hide()
+                {
+                    switch (route)
+                    {
+                        case "direct": case "dock": showTab(tab, false); break;
+                        case "monitor": imeLiftTick(); break;
+                        case "park": parkTab(tab); break;
+                        default: throw new ArgumentOutOfRangeException(nameof(route));
+                    }
+                }
+                void State(string stage) => Console.WriteLine($"window state {stage} visible={Convert.ToInt32(W.IsWindowVisible(tab.hwnd))} owner={Convert.ToInt32(W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd)} foreground={Convert.ToInt32(W.GetForegroundWindow()==foreground)} own={Convert.ToInt32(tab.OwnsWindow)}");
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                Hide();
+                elapsed.Stop();
+                Console.WriteLine($"background tick download={background.newDownload} route={route} elapsed={elapsed.ElapsedMilliseconds} watchdog={resumed.Task.IsCompleted} foreground={W.GetForegroundWindow()==foreground}");
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Background browser blocked workspace or changed foreground");
+                // Consecutive monitor ticks must not pile up work on a stalled queue.
+                elapsed.Restart();
+                for (int i = 0; i < 8; i++) imeLiftTick();
+                if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Repeated maintenance blocked the workspace");
+                resume.Set();
+                resumed.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Hide();
+                bool hidden = SpinWait.SpinUntil(() => !W.IsWindowVisible(tab.hwnd), 1000);
+                State("hidden");
+                if (!hidden || !tab.OwnsWindow ||
+                    W.GetWindow(tab.hwnd, GW_OWNER) != hostHwnd || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Background browser lost ownership or remained visible after recovery");
+                activeId = tab.id;
+                showTab(tab, true);
+                // 异步显示期间目标窗口会向 owner 发消息。让宿主照常派发，
+                // 停泵期间的计时及前台断言不使用这个循环。
+                bool shown = SpinWait.SpinUntil(() => {
+                    Application.DoEvents();
+                    return route == "dock"
+                        ? tab.OwnsWindow && tab.mode == "dock" && W.IsWindowVisible(tab.hwnd) && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd
+                        : Floating();
+                }, 1000);
+                State("reopen");
+                if (!shown || W.GetForegroundWindow() != foreground)
+                    throw new Exception("Reopening the recovered browser failed or stole foreground");
+                return;
+            }
             var timer = System.Diagnostics.Stopwatch.StartNew();
             hostGestureStart("guard");
             timer.Stop();
@@ -143,12 +246,159 @@ internal static partial class Core
         }
     }
 
+    static void CheckBackgroundAfterDownload(bool completed, string route)
+    {
+        var dir = Directory.CreateTempSubdirectory("workspace-download-");
+        var connection = new Cdp(_ => throw new Exception("Unexpected transport")) { downloadFolder = dir.FullName };
+        try
+        {
+            if (completed)
+            {
+                string guid = Guid.NewGuid().ToString("D"), name = "sample download";
+                string path = Path.Combine(dir.FullName, guid);
+                File.WriteAllText(path, "fixture");
+                // Complete the background save before attaching the paused window to this connection.
+                Task.Run(async () =>
+                {
+                    await DownloadEvent(connection, "Browser.downloadWillBegin", J.Node(new { guid, suggestedFilename = name }));
+                    await DownloadEvent(connection, "Browser.downloadProgress", J.Node(new { guid, state = "completed", filePath = path }));
+                }).GetAwaiter().GetResult();
+                var item = connection.recentDownloads.Single();
+                if (!connection.newDownload || item.State != "completed" || item.Path != Path.Combine(dir.FullName, name) ||
+                    File.ReadAllText(item.Path) != "fixture") throw new Exception("Temporary download not ready");
+            }
+            CheckGestureWhenBusy(connection, route);
+            Console.WriteLine($"PASS responsive workspace through paused browser download={completed} route={route}");
+        }
+        finally { connection.Close(); dir.Delete(true); }
+    }
+
+    static async Task CheckNavClose()
+    {
+        var prior = (config, activeId, activeSlot, navTimer, Js.UiSched);
+        var t = new Tab { id = 8654, type = "chrome", key = "chrome:close" };
+        var ids = new List<string> { "A", "B" };
+        var sent = new List<string>();
+        int held = 0;
+        bool reject = false, switchAway = false;
+        Task<object> Close(string id) => navAction("close", new JsonObject { ["tabId"] = t.id, ["value"] = id });
+        t.pipe = new Cdp(raw => {
+            var msg = JsonNode.Parse(raw);
+            int id = (int)msg["id"];
+            if (J.S(msg, "method") == "Target.getTargets")
+            {
+                if (switchAway) activeId = null;
+                var targetInfos = ids.Select(targetId => new { type = "page", targetId, url = "about:blank" }).ToArray();
+                t.pipe.Receive(J.Stringify(new { id, result = new { targetInfos } }));
+                return;
+            }
+            if (J.S(msg, "method") != "Target.closeTarget") throw new Exception("unexpected tab command");
+            sent.Add(J.S(msg["params"], "targetId"));
+            if (sent.Count == 1) { held = id; return; }
+            t.pipe.Receive(J.Stringify(new { id, result = new { success = !reject } }));
+        });
+        config = new Config { ownBar = true };
+        Js.UiSched = TaskScheduler.Default;
+        navTimer = null;
+        tabs.Add(t);
+        activeId = t.id;
+        try
+        {
+            // 指挥舱的关闭按钮和鼠标中键可以在第一条关闭回执送达之前分别触发。
+            var first = Close("A");
+            var last = Close("B");
+            var duplicate = Close("A");
+            Console.WriteLine($"tab close attempts={sent.Count} firstHeld={held != 0}");
+            if (held == 0 || !sent.SequenceEqual(new[] { "A" })) throw new Exception("所有标签均收到关闭命令或重复关闭");
+            t.pipe.Receive(J.Stringify(new { id = held, result = new { success = true } }));
+            if (await first is not true || await last is not false || await duplicate is not false)
+                throw new Exception("并发关闭返回状态错误");
+            if (await Close("B") is not false || sent.Count != 1) throw new Exception("尚未消失的标签被当作保留页");
+            ids.Remove("A");
+            if (await Close("B") is not false || sent.Count != 1) throw new Exception("最后一页被关");
+            ids.Add("C");
+            switchAway = true;
+            if (await Close("B") is not false || sent.Count != 1) throw new Exception("切走后仍关闭旧窗口标签");
+            switchAway = false; activeId = t.id;
+            reject = true;
+            try { await Close("B"); throw new InvalidOperationException("没有报告关闭失败"); }
+            catch (Exception e) when (e.Message == "浏览器未能关闭这个标签页。") { }
+            reject = false;
+            if (await Close("B") is not true || !sent.SequenceEqual(new[] { "A", "B", "B" }))
+                throw new Exception("明确拒绝后未能手动重试");
+            Console.WriteLine("PASS concurrent tab close keeps the last page and retries rejected commands");
+        }
+        finally
+        {
+            clearTimeout(navTimer);
+            t.pipe.Close(); tabs.Remove(t);
+            (config, activeId, activeSlot, navTimer, Js.UiSched) = prior;
+        }
+    }
+
+    static void CheckResourceChoice()
+    {
+        var prior = (healthNow.cpu, healthNow.at, healthCpuHigh, resourceApprovedAt, resourceAsking, SynchronizationContext.Current);
+        using var reply = new System.Windows.Forms.Timer { Interval = 20 };
+        var answer = DialogResult.No;
+        int shown = 0;
+        bool reentered = false, wrongDefault = false;
+        reply.Tick += (_, _) =>
+        {
+            var dialog = Application.OpenForms.OfType<BrandDialog>().FirstOrDefault(d =>
+                d.Visible && d.Text.StartsWith("电脑资源紧张", StringComparison.Ordinal));
+            if (dialog == null) return;
+            reply.Stop();
+            shown++;
+            wrongDefault |= dialog.AcceptButton is not BrandButton { DialogResult: DialogResult.No };
+            reentered |= resourceOkToOpen("chrome:nested");
+            dialog.ButtonsUi.Single(b => b.DialogResult == answer).PerformClick();
+        };
+        bool Request(string key)
+        {
+            healthNow.cpu = 95;
+            healthNow.at = Now;
+            healthCpuHigh = 3;
+            reply.Start();
+            try { return resourceOkToOpen(key); }
+            finally { reply.Stop(); }
+        }
+        try
+        {
+            resourceApprovedAt = 0;
+            bool first = Request("chrome:one");
+            bool second = Request("chrome:two");
+            Console.WriteLine($"resource declined first={first} second={second} dialogs={shown}");
+            if (first || second || shown != 2) throw new Exception("拒绝打开后另一请求未再次确认");
+            answer = DialogResult.Yes;
+            if (!Request("chrome:two") || shown != 3 || !Request("chrome:three") || shown != 3)
+                throw new Exception("明确同意后未沿用一分钟内的选择");
+            resourceApprovedAt -= 61000;
+            answer = DialogResult.No;
+            if (Request("chrome:four") || shown != 4 || reentered || wrongDefault)
+                throw new Exception("提示到期、重入或默认选择异常");
+            Console.WriteLine("PASS resource decline never grants another open");
+        }
+        finally
+        {
+            (healthNow.cpu, healthNow.at, healthCpuHigh, resourceApprovedAt, resourceAsking) =
+                (prior.cpu, prior.at, prior.healthCpuHigh, prior.resourceApprovedAt, prior.resourceAsking);
+            SynchronizationContext.SetSynchronizationContext(prior.Current);
+        }
+    }
+
     static async Task CheckWindowReady()
     {
         var prior = (Js.UiSched, config);
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
+        CheckResourceChoice();
         CheckGestureWhenBusy();
+        foreach (string route in new[] { "monitor", "direct", "park", "dock", "reveal", "rapid", "theme" })
+        {
+            CheckBackgroundAfterDownload(false, route);
+            CheckBackgroundAfterDownload(true, route);
+        }
         var t = new Tab { id = 1, type = "chrome", navReady = true, navActive = "selected" };
         var seen = new List<string>();
         bool switchDuringRead = false;
@@ -205,6 +455,7 @@ internal static partial class Core
                 await CheckExternalRelease(hidden: false, embedded);
                 await CheckExternalRelease(hidden: true, embedded);
             }
+            await CheckNavClose();
         }
         finally
         {

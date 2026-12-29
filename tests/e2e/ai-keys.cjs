@@ -22,7 +22,10 @@ const UI = path.resolve(process.argv[2]);
         aiKeysImport: async () => { window.__imports++; return { ok: true, added: 0 }; },
         aiKeySave: async r => {
           window.__saves.push(JSON.parse(JSON.stringify(r)));
-          if (r.id) { const k = window.__keys.find(x => x.id === r.id); Object.assign(k, { name: r.name, model: r.model }, r.key ? { key: r.key } : {}); return { ok: true, id: r.id }; }
+          const existing=window.__keys.find(x=>x.id===r.id);
+          if (existing?.provider==='custom' && !r.key && new URL(existing.baseUrl).origin!==new URL(r.baseUrl).origin)
+            return {ok:false,error:'更换服务、域名或端口后，请重新填写 API Key'};
+          if (r.id) { Object.assign(existing, { name: r.name, model: r.model, baseUrl:r.baseUrl }, r.key ? { key: r.key } : {}); return { ok: true, id: r.id }; }
           const k = { ...r, id: 'commander-' + window.__keys.length }; window.__keys.push(k); return { ok: true, id: k.id };
         },
         aiKeyRemove: async id => { window.__keys = window.__keys.filter(k => k.id !== id); return true; },
@@ -132,6 +135,25 @@ const UI = path.resolve(process.argv[2]);
     await page.waitForFunction(()=>window.__saves.at(-1)?.provider==='deepl');
     const d=await page.evaluate(()=>window.__saves.at(-1));
     assert.deepEqual([d.name,d.key,d.model],['DeepL','demo:fx','']);
+    await page.getByText('已保存，所有分身马上就能用。').waitFor();
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.evaluate(()=>{window.__keys=[{id:'fixture',name:'接口',provider:'custom',apiFormat:'chat',
+      baseUrl:'https://one.invalid/v1',model:'m',key:'fixture-only'}];});
+    await chip.click();
+    await page.getByRole('button',{name:'修改'}).click();
+    const secret=page.getByRole('textbox',{name:'API Key'});
+    assert.match(await secret.getAttribute('placeholder'),/域名或端口/);
+    const endpoint=page.getByRole('textbox',{name:/接口地址/});
+    await endpoint.fill('https://two.invalid/v1');
+    await page.getByRole('button',{name:'保存',exact:true}).click();
+    await page.getByText(/请重新填写 API Key/).waitFor();
+    assert.equal(await endpoint.inputValue(),'https://two.invalid/v1');
+    assert.equal(await secret.inputValue(),'');
+    await secret.fill('fixture-new');
+    await page.getByRole('button',{name:'保存',exact:true}).click();
+    await page.getByText('已保存，所有分身马上就能用。').waitFor();
+    assert.equal(await page.evaluate(()=>window.__saves.at(-1).key),'fixture-new');
+    assert.equal(await page.evaluate(()=>window.__keys[0].baseUrl),'https://two.invalid/v1');
     assert.deepEqual(errors, []);
     console.log('PASS AI keys: entry, import, add, edit without showing the key, delete, and the computer check shortcut');
   } finally { await browser.close(); }

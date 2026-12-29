@@ -135,6 +135,12 @@ static class AppTests
             Check(Call("DELETE", "/api/accounts/Account999", """{"confirmName":"wrong","detachOnly":123}""").code == 400,
                 "invalid detachOnly does not cause a server error");
             Check(Call("POST", "/api/start", "{\"name\":\"Account2\"}", auth: false).code == 401, "start: needs panel token");
+            var expectedProfile = new JsonObject {
+                ["name"] = "Account2", ["dataDir"] = Path.Combine(dataRoot, "Other"), ["cdpPort"] = 9302, ["webPort"] = web2
+            };
+            var resume = new JsonObject { ["name"]="Account2", ["expectedProfile"]=expectedProfile };
+            Check(Call("POST", "/api/start", resume.ToJsonString()).code == 409 && !app.Queue.Busy,
+                "installer: changed account rejected before enqueue");
             (code, view) = Call("POST", "/api/start", "{\"name\":\"account2\"}");
             if (code != 200 || view?["pending"] == null) Console.WriteLine("  start reply " + code + ": " + view?.ToJsonString());
             Check(code == 200 && view["pending"].AsArray().Select(n => (string)n).SequenceEqual(new[] { "Account2" }) && (bool)AccountRow(view, "Account2")["starting"], "start: account queued and starting (name not case-sensitive)");
@@ -143,6 +149,11 @@ static class AppTests
             app.Queue.Pump();
             view = Call("GET", "/api/state").body;
             Check((string)AccountRow(view, "Account2")["status"] == "ready" && (bool)AccountRow(view, "Account2")["running"] && view["pending"].AsArray().Count == 0, "start: account ready");
+            expectedProfile["dataDir"] = Path.Combine(dataRoot, "Account2");
+            Check(Call("POST", "/api/start", resume.ToJsonString()).code == 200, "installer: matching profile accepted");
+            until = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < until && app.Queue.Busy) { app.Queue.Pump(); Thread.Sleep(100); }
+            Check(!app.Queue.Busy && app.Queue.AccountErrors["Account2"] == "", "installer: verified restart completed");
             health = Call("GET", "/api/cockpit-health").body;
             Check(health["accounts"].AsArray().OfType<JsonObject>().Any(a => (int)a["webPort"] == web2 && (bool)a["managed"] && !(bool)a["failed"]), "cockpit health: started account managed");
 

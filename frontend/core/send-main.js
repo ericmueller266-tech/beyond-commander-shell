@@ -134,13 +134,13 @@ function guardExtraEvents(e) {
         route?.editors?.length?route.editors:popupRoute(target);
     // Authentication forms can contain an unlabeled account or phone input.
     // Keep hidden chat fields and external send controls in the submit check.
-    if (submit && !route && fields.length && scLoginPage() && fields.every(n=>n.matches('input') && !chatEditor(n))) return;
+    if (submit && !route && fields.length && scLoginPage(target) && fields.every(n=>n.matches('input') && !chatEditor(n))) return;
     const el=fields[0];
     if (!el) {
         if (submit && readSendEditor(target,'form')!=='') return block(e);
         const area=target.closest?.('footer,[class*="composer" i],[data-testid*="compose"],[data-testid*="caption"],[role=dialog]');
         const b=route?.button || scSendLike(target);
-        if (area && (b||submit) && !scLoginPage() && !area.closest('[data-testid^="drawer-"]') &&
+        if (area && (b||submit) && !scLoginPage(target) && !area.closest('[data-testid^="drawer-"]') &&
             !area.querySelector('[data-testid*="ptt-"],[data-icon*="ptt-"],[data-testid*="attachment-preview"],[data-testid*="media-preview"]') &&
             !/voice|audio|语音|語音/i.test(b?.getAttribute('aria-label')||'') &&
             ![...area.querySelectorAll(FB_EDIT)].some(nonChat)) {
@@ -307,16 +307,12 @@ try {
 const SC_EDIT = '[contenteditable]:not([contenteditable="false"]),textarea,[role="textbox"],input:not([type]),input[type="text"]';
 const SC_MSG = '已禁止发送：翻译没有识别到这个聊天输入框，可能是网站改版了。为防止中文原文直接发给客户，请先更新翻译器到最新版本。';
 const scHint = el => ['aria-label', 'aria-placeholder', 'placeholder', 'data-placeholder', 'title', 'data-testid', 'name'].map(k => el.getAttribute(k) || '').join(' ');
-// 登录 / 验证 / 关联设备的页面（扫码、输入手机号、输入验证码）上没有聊天，只有手机号、验证码这种框。以前把这种框当成
-// “认不出的聊天输入框”整个锁住：WhatsApp 手机号打不进去、Next 点不了，还弹“可能改版了”“聊天保护尚未就绪”。
-// 所有接入的网站一样认（和单独的发送保护扩展同一套规则）：登录 / 注册 / 验证相关的网址，或页面上露着密码框；
-// WhatsApp 还有：页面上聊天界面一样都没有（聊天列表、打开的聊天、可编辑的输入区；指挥舱自己的面板不算）。
-// 网站改版、聊天页上认不出聊天输入框时照样拦：聊天页上总有聊天列表或可编辑的输入区，也不会露着密码框。
+// 登录和关联设备页面允许正常输入。独立的密码表单不改变其他聊天区的保护状态。
 const SC_AUTH_PATH = /^\/(?:login|accounts\/login|signup|register|checkpoint|two_factor|recover|link|landing|code)(?:[/?#]|$)/i;
 
-function scLoginPage() {
+function scLoginPage(target) {
     if (SC_AUTH_PATH.test(location.pathname)) return true;
-    for (const el of document.querySelectorAll('input[type="password"]')) if (el.getClientRects().length && !adapter.owned(el)) return true;
+    if (passwordForm(target,el=>el.getClientRects().length && !adapter.owned(el))) return true;
     return !!btSite.loginPage?.(adapter.owned);
 }
 // 手机号、验证码这种框（任何网站）：聊天输入框不会是这样
@@ -337,7 +333,7 @@ function scBox(target) {
     if (adapter.editors().length && !el.closest('[role="dialog"]') && !chatInputArea(el)) return null;
     if (!el.isConnected || !el.getClientRects().length) return null;
     if (el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"],nav')) return null;
-    if (scAuthField(el) || scLoginPage()) return null;
+    if (scAuthField(el) || scLoginPage(el)) return null;
     const h = scHint(el);
     if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人|subject|主题|e-?mail|password|密码/i.test(h)) return null;
     if (popupSurface() && !el.closest('[role="dialog"]')) return null;
@@ -424,7 +420,7 @@ function lockUnready(e) {
     if (window !== window.top && window.frameElement && !eventTarget(e).closest?.('footer,form,[role=dialog],[data-testid*=compose],[class*=composer i]') && !adapter.editorAt(eventTarget(e)) && !scSendLike(eventTarget(e))) return;
     if (!inserting && e.type.startsWith('key') && e.key !== 'Enter') return;
     const target = eventTarget(e);
-    if (nonChat(target) || contactControl(target) || adapter.owned(target) || translatorReady() || (!adapter.active() && !popupSurface()) || scLoginPage()) return;
+    if (nonChat(target) || contactControl(target) || adapter.owned(target) || translatorReady() || (!adapter.active() && !popupSurface()) || scLoginPage(target)) return;
     const field = chatEditor(target);
     const send = !field && (adapter.sendButton(target) || popupRoute(target).length || (adapter.active() && scSendLike(target)));
     const form = e.type === 'submit' && target?.querySelectorAll &&
@@ -452,7 +448,7 @@ function fbEditorAt(target) {
     let el = n?.closest(FB_EDIT);
     while (el?.parentElement?.closest(FB_EDIT)) el = el.parentElement.closest(FB_EDIT);
     if (!el || nonChat(el) || contactControl(el) || adapter.owned(el) || el.disabled || el.readOnly || !fbVisible(el)) return null;
-    if (el.closest(FB_SKIP_AREA) || FB_SKIP_HINT.test(fbHint(el)) || scAuthField(el) || scLoginPage()) return null;
+    if (el.closest(FB_SKIP_AREA) || FB_SKIP_HINT.test(fbHint(el)) || scAuthField(el) || scLoginPage(el)) return null;
     if (!adapter.active() && !el.closest(FB_POPUP_AREA)) return null;
     return el;
 }

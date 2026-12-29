@@ -134,7 +134,6 @@ internal static partial class Core
         try
         {
             bool visible = W.IsWindowVisible(t.hwnd);
-            const bool covered = false;   // R59e：只有拖动 / 缩放指挥舱时才显示加载动画，其他时候直接换
             if (up && (activeTab() != t || overlay || themeSyncBusy || hostGesture || away())) return;
             bool focusWasIn = focusInsideBrowser(t, W.ForegroundFocus());
             if (up && (composingInPage(t) || !focusWasIn || W.GetForegroundWindow()!=hostHwnd || t.shellEditing || t.addressEditing)) return;
@@ -143,7 +142,6 @@ internal static partial class Core
             if (visible)
             {
                 if (t.lifted) placeLiftedNow(t);
-                if (covered) W.ShowWindow(t.hwnd, W.SW.SHOWNA);
                 if (t.lifted && focusWasIn && W.GetForegroundWindow() == hostHwnd) W.SetForegroundWindow(t.hwnd);
             }
         }
@@ -203,11 +201,12 @@ internal static partial class Core
                 {
                     if (x.hideAfterSwitch && x != t && t != null && !overlay && !away() && now - x.hideAfterSwitchAt < 1000 &&
                         !(W.IsWindowVisible(t.hwnd) && !t.pendingReveal && now - t.revealedAt >= 180)) continue;   // 新窗口还没露出来 / 刚露出来：旧的再挡一会儿
-                    handoffForegroundToHost(x.hwnd);
-                    W.ShowWindow(x.hwnd, W.SW.HIDE);
+                    hideOwnedWindow(x);
                     if (!x.hideAfterSwitch && !x.hideLogged) { x.hideLogged = true; log("ime lift", "hide stray", x.type); }
                 }
-                if (x == t || !W.IsWindowVisible(x.hwnd)) x.hideAfterSwitch = false;
+                bool hidden = !W.IsWindowVisible(x.hwnd);
+                if (hidden) x.pendingHideWindow = 0;
+                if (x == t || hidden) x.hideAfterSwitch = false;
             }
         if (t == null || !t.OwnsWindow) return;
         if (t.lifted)

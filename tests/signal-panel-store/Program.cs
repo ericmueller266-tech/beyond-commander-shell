@@ -305,7 +305,7 @@ static string RunPs(string ps1, string root, string dataRoot, string command)
 {
     string script = Path.Combine(Path.GetTempPath(), "bt-panel-interop-" + Guid.NewGuid().ToString("N") + ".ps1");
     File.WriteAllText(script, @"$ErrorActionPreference = 'Stop'
-$names = 'Write-Log','Read-JsonList','Read-LastGoodAccounts','Restore-Accounts','Write-AtomicText','Write-JsonList','Acquire-AccountsLock','Save-Accounts','Get-Accounts','Test-SignalProfileDir'
+$names = 'Write-Log','Read-JsonList','Read-LastGoodAccounts','Restore-Accounts','Write-AtomicText','Write-JsonList','Acquire-AccountsLock','Save-Accounts','Get-Accounts','Test-SignalProfileDir','Assert-AccountPorts'
 $t = $null; $e = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile('" + ps1.Replace("'", "''") + @"', [ref]$t, [ref]$e)
 foreach ($d in @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $n.Name }, $true))) { . ([scriptblock]::Create($d.Extent.Text)) }

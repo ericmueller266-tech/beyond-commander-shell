@@ -44,9 +44,12 @@ internal static class AiKeys
                     if (JsonNode.Parse(SecureFile.Decode(bytes, out _)) is not JsonArray rows)
                         throw new InvalidDataException();
                     var list = new List<JsonObject>();
+                    // 编辑、删除和覆盖配置都按编号定位。编号不唯一时不能决定哪条属于当前选择。
+                    var ids = new HashSet<string>(StringComparer.Ordinal);
                     foreach (var row in rows)
                     {
-                        if (row is not JsonObject record || !Valid(record)) throw new InvalidDataException();
+                        if (row is not JsonObject record || !Valid(record) || !ids.Add(J.S(record, "id")))
+                            throw new InvalidDataException();
                         list.Add(record);
                     }
                     cache = list;
@@ -109,16 +112,31 @@ internal static class AiKeys
         var old = id == "" ? null : list.FirstOrDefault(r => J.S(r, "id") == id);
         if (id != "" && old == null) throw new Exception("这个密钥已经不在了，请刷新后再试");
         string key = J.S(input, "key").Trim();
-        if (key == "") key = old == null ? "" : J.S(old, "key");
+        if (key == "" && old != null)
+        {
+            // 留空仅代表沿用原服务的密钥。表单显示的是掩码，改站时必须明确提供新凭据。
+            if (provider != J.S(old, "provider") || (provider == "custom" &&
+                (!Uri.TryCreate(J.S(old, "baseUrl"), UriKind.Absolute, out var previous) ||
+                 !Uri.TryCreate(J.S(input, "baseUrl").Trim(), UriKind.Absolute, out var next) ||
+                 previous.Scheme != next.Scheme || previous.Port != next.Port ||
+                 !previous.IdnHost.Equals(next.IdnHost, StringComparison.OrdinalIgnoreCase))))
+                throw new Exception("更换服务、域名或端口后，请重新填写 API Key");
+            key = J.S(old, "key");
+        }
         if (key.Length is 0 or > 4096 || key.Any(char.IsControl)) throw new Exception("请填写有效的 API Key");
         string name = J.S(input, "name").Trim();
         if (name.Length > 60) throw new Exception("名称最多 60 个字");
         if (provider == "deepl" && name == "") name = "DeepL";
         string model = provider == "deepl" ? "" : J.S(input, "model").Trim();
         if (model.Length > 200 || Regex.IsMatch(model, @"[\s\u0000-\u001f]") || model.Contains("://")) throw new Exception("模型名称无效");
+        if (old == null)
+        {
+            do { id = IdPrefix + Guid.NewGuid().ToString("N")[..12]; }
+            while (list.Any(r => J.S(r, "id") == id));
+        }
         var record = new JsonObject
         {
-            ["id"] = old != null ? id : IdPrefix + Guid.NewGuid().ToString("N")[..12],
+            ["id"] = id,
             ["provider"] = provider, ["name"] = name == "" ? "常用密钥" : name, ["key"] = key, ["model"] = model,
             ["apiFormat"] = "chat", ["baseUrl"] = "", ["addressMode"] = "auto", ["authMode"] = "auto",
         };

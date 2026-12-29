@@ -35,6 +35,22 @@
             $exe = $script:updExe
             if (-not $exe) { return }
             $accounts = @(Get-Accounts | Where-Object { [string]$_.name -cmatch '^Account[0-9]+$' })
+            # Restoring a list can replace the profile behind an existing name.
+            # Keep independent values, not references to mutable account rows.
+            $profiles = @{}
+            foreach ($a in $accounts) {
+                $profiles[[string]$a.name] = [string]$a.dataDir + '|' + [string]$a.cdpPort + '|' + [string]$a.webPort
+            }
+            foreach ($name in $script:updProfiles.Keys) {
+                if ($profiles[$name] -ceq $script:updProfiles[$name]) { continue }
+                $script:updLive.Remove($name)
+                $script:updBridge.Remove($name)
+                if ($script:updPending) {
+                    $script:updPending.names = @($script:updPending.names | Where-Object { $_ -cne $name })
+                    $script:updPending.bridges = @($script:updPending.bridges | Where-Object { $_ -cne $name })
+                }
+            }
+            $script:updProfiles = $profiles
             $procs = @(Get-CimInstance Win32_Process -Filter "Name='Signal.exe' OR Name='node.exe'" -ErrorAction SilentlyContinue)
             $mains = @($procs | Where-Object { $_.Name -eq 'Signal.exe' -and $_.CommandLine -and $_.CommandLine -notmatch '(?:^|\s)--type(?:=|\s)' })
             if ('BeyondUpdateIndex' -as [type]) {

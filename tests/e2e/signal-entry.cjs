@@ -51,13 +51,16 @@ async function checkDataImport(browser) {
   console.log('PASS data import, previous worker and refresh failure');
 }
 async function checkHomeLinks(browser) {
-  const page=await browser.newPage();
+  const context=await browser.newContext();
+  const page=await context.newPage();
   page.setDefaultTimeout(4000);
   const base='https://beyond-commander.invalid/';
   const errors=[];
+  let customRequests=0;
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
     const url=new URL(route.request().url());
+    if(url.origin+'/'!==base && url.href.includes('.test'))customRequests++;
     if(url.origin+'/'!==base || !['/home.html','/home.css','/home.js'].includes(url.pathname))return route.abort();
     return route.fulfill({path:path.resolve(process.argv[2],'..',url.pathname.slice(1))});
   });
@@ -109,6 +112,17 @@ async function checkHomeLinks(browser) {
     const choice=page.locator('#chat .tile').filter({hasText:'信号网页端'});
     await choice.click();await choice.click();
     assert.equal(await listeners(),start+2);
+    for (const reducedMotion of ['no-preference','reduce','no-preference']) {
+      await page.emulateMedia({reducedMotion});
+      const motion=await choice.evaluate(tile=>{
+        const style=selector=>getComputedStyle(document.querySelector(selector));
+        return [getComputedStyle(tile).transitionDuration,style('.sg-choice').animationDuration,
+                style('.sg-go').transitionDuration].map(s=>s.split(',').some(t=>parseFloat(t)>0));
+      });
+      console.log('Home motion',reducedMotion,motion.join(','));
+      assert.deepEqual(motion,Array(3).fill(reducedMotion!=='reduce'),'home respects reduced motion');
+    }
+    console.log('PASS home reduced motion and restored normal effects');
     for(const colorScheme of ['dark','light']){
       await page.emulateMedia({colorScheme});
       const contrast=await page.locator('.sg-choice').evaluate(menu=>{
@@ -124,6 +138,31 @@ async function checkHomeLinks(browser) {
     }
     await page.keyboard.press('Escape');
     assert.equal(await listeners(),start);
+    assert.equal(await page.locator('#mine .mark .t').last().textContent(),'EX');
+    const stale=async()=>{
+      const first={name:'First',url:'https://first.test'},newer={name:'Newer',url:'https://newer.test'};
+      await seed([first]);
+      // Another page finishes a write while the first still displays the old list.
+      const second=await page.context().newPage();
+      try {
+        await second.route('**/*',r=>r.request().url()===base?r.fulfill({body:'fixture',contentType:'text/html'}):r.abort());
+        await second.goto(base);
+        await second.evaluate(([key,data])=>localStorage.setItem(key,JSON.stringify(data)),[key,[first,newer]]);
+      } finally {await second.close();}
+      await page.locator('#mine a').first().hover();
+      await page.locator('#mine button').first().click();
+      await page.waitForFunction(()=>document.querySelector('#mine a')===null || document.querySelectorAll('#mine a').length===2);
+      const safe=JSON.stringify(await saved())===JSON.stringify([first,newer]);
+      if(safe) {
+        await page.getByRole('alert').filter({hasText:'更新'}).waitFor();
+        await page.locator('#mine a').first().hover();
+        await page.locator('#mine button').first().click();
+        await page.waitForFunction(()=>document.querySelectorAll('#mine a').length===1);
+        assert.deepEqual(await saved(),[newer]);
+      }
+      return safe;
+    };
+    const safeLocal=await stale();
     await page.addInitScript(()=>{
       (window.chrome ||= {}).storage={local:{
         get:async key=>({[key]:JSON.parse(localStorage.getItem(key))}),
@@ -138,9 +177,12 @@ async function checkHomeLinks(browser) {
     await page.locator('#mine a').filter({hasText:'Saved'}).waitFor();
     assert.equal(await page.evaluate(()=>window.extensionWrite),true);
     assert.deepEqual(await saved(),[{name:'Saved',url:'https://saved.test'}]);
+    const safeExtension=await stale();
+    console.log('Home privacy and stale writes',customRequests,safeLocal,safeExtension);
+    assert.deepEqual([customRequests,safeLocal,safeExtension],[0,true,true]);
     assert.deepEqual(errors,[]);
     console.log('PASS home launchers survive malformed shortcuts, capacity and failed saves');
-  } finally {await page.close();}
+  } finally {await context.close();}
 }
 (async () => {
   // 假的 Signal 面板（7790 那个）：发 bt-signal.html，接 /api/bt-workspace

@@ -13,6 +13,20 @@ async function run(browser,seed,count,rounds){
    try{
      const {processInfo}=await cdp.send('SystemInfo.getProcessInfo');
      const result={processes:processInfo.length,cpuMs:Math.round(processInfo.reduce((sum,p)=>sum+p.cpuTime,0)*1000)};
+     if(process.platform==='linux'){
+       // Sum process RSS at the sampling point. Shared pages may be counted
+       // more than once. Omit the sum if a child has already exited.
+       const rows=processInfo.map(({id})=>{
+         try{
+           const status=require('node:fs').readFileSync('/proc/'+Number(id)+'/status','utf8');
+           return ['VmRSS','RssAnon'].map(key=>Number(new RegExp('^'+key+':\\s+(\\d+) kB$','m').exec(status)?.[1]));
+         }catch{return [NaN,NaN];}
+       });
+       // Anonymous RSS excludes file-backed mappings but can still include shared pages.
+       for(const [i,name] of ['rssMiB','anonymousMiB'].entries()){
+         if(rows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(rows.reduce((s,row)=>s+row[i],0)/1024);
+       }
+     }
      if(process.platform==='win32'){
        const ids=processInfo.map(p=>Number(p.id));
        const script='Get-Process -Id '+ids.join(',')+' -ErrorAction Stop | Select-Object WorkingSet64,HandleCount | ConvertTo-Json -Compress';
@@ -34,6 +48,7 @@ async function run(browser,seed,count,rounds){
    const url='https://'+site;
    store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={draft:'edge',reverse:'off',bubble:'off',lang:'en',sendMode:'quick',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
    const session=await page.context().newCDPSession(page);
+   if(rounds)await session.send('Performance.enable');
    if(count){
      await session.send('Performance.enable');
      await page.addInitScript(()=>{
@@ -69,11 +84,19 @@ async function run(browser,seed,count,rounds){
  }
  assert.equal(chatRoutes.length,12,'Review the platform matrix after adding a route');
  assert.equal(tabs.length,count??12);console.log('Open pages',tabs.length);
- const ready=performance.now(), timings=[];
+ const ready=performance.now(), timings=[], fillSteps=[];
  for(const t of tabs)await t.page.evaluate(()=>{
    const n=document.querySelector('#conversation-message-list');
-   let i=0;
-   function move(){if(window.loadFinished)return;n.scrollTop=(i*17)%16000;if(++i<900)requestAnimationFrame(move)}
+   let i=0,last;
+   // Measure frame spacing during synthetic scrolling, separately from input latency.
+   window.scrollFrames=[];
+   function move(now){
+     if(window.loadFinished)return;
+     if(last!=null)window.scrollFrames.push(now-last);
+     last=now;
+     n.scrollTop=(i*17)%16000;
+     if(++i<900)requestAnimationFrame(move);
+   }
    requestAnimationFrame(move);
  });
  if(seed!==null)return stress(tabs,errors,seed);
@@ -101,8 +124,17 @@ async function run(browser,seed,count,rounds){
        assert.deepEqual(await t.page.evaluate(()=>sent),t.expected,t.site+' after approval '+round);
      }
      assert.deepEqual(errors,[]);
-     if(round===0 || round===rounds-1 || (round+1)%50===0)
-       console.log('RESOURCES',round+1,JSON.stringify(await resourceSample()));
+     if(round===0 || round===rounds-1 || (round+1)%50===0){
+       // Measure the running pages without forcing collection between rounds.
+       const stats=await Promise.all(tabs.map(async ({session})=>{
+         const {metrics}=await session.send('Performance.getMetrics');
+         return Object.fromEntries(metrics.map(m=>[m.name,m.value]));
+       }));
+       const sum=k=>stats.reduce((n,s)=>n+s[k],0);
+       const live={heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),listeners:sum('JSEventListeners'),nodes:sum('Nodes')};
+       assert(Object.values(live).every(Number.isFinite));
+       console.log('RESOURCES',round+1,JSON.stringify({...await resourceSample(),...live}));
+     }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
    return;
@@ -121,9 +153,13 @@ async function run(browser,seed,count,rounds){
    switches.push(performance.now()-switching);
    const read=async()=>page.evaluate(()=>[sent,draft]);
    if(pass===0){
+     const marks=count?{}:null;
      const start=performance.now();
-     await ui.fill('field',body);
-     timings.push(performance.now()-start);
+     await ui.fill('field',body,marks);
+     const finish=performance.now();
+     timings.push(finish-start);
+     if(marks)fillSteps.push({route:site,ready:marks.ready-start,click:marks.clicked-marks.ready,
+       select:marks.selected-marks.clicked,insert:marks.inserted-marks.selected,read:finish-marks.inserted});
    }
    if(pass===1){
      assert.equal((await ui.snapshot()).field.value,body,site);
@@ -154,7 +190,7 @@ async function run(browser,seed,count,rounds){
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
        window.loadFinished=true;
-       return {longTasks,sendMs};
+       return {longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
      })};
    }));
    const resources=await resourceSample();
@@ -168,14 +204,31 @@ async function run(browser,seed,count,rounds){
      }));
      retained+=batch.reduce((a,b)=>a+b,0);
    }
-   const p95=values=>+values.sort((a,b)=>a-b)[Math.ceil(values.length*.95)-1].toFixed(2);
+   function distribution(values){
+     assert(values.length && values.every(n=>Number.isFinite(n) && n>=0));
+     const sorted=values.slice().sort((a,b)=>a-b),n=sorted.length;
+     const round=x=>+x.toFixed(2);
+     return {n,mean:round(sorted.reduce((a,b)=>a+b,0)/n),
+       median:round((sorted[(n-1)>>1]+sorted[n>>1])/2),
+       p95:round(sorted[Math.ceil(n*.95)-1]),max:round(sorted[n-1]),
+       over500:sorted.filter(value=>value>500).length};
+   }
+   const sends=samples.map(s=>s.sendMs);
+   const latency={fill:distribution(timings),send:distribution(sends),switch:distribution(switches)};
+   const parts=Object.fromEntries(['ready','click','select','insert','read'].map(
+     k=>[k,distribution(fillSteps.map(s=>s[k]))]));
+   const frames=samples.flatMap(s=>s.scrollFrames);
+   if(frames.length)latency.scrollFrame=distribution(frames);
+   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,fillSteps,send:sends,switch:switches,
+     scrollFrame:samples.map(s=>s.scrollFrames.map(t=>+t.toFixed(3)))}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
-     fillP95Ms:p95(timings),sendP95Ms:p95(samples.map(s=>s.sendMs)),
+     latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
      switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
      fillMs:Math.round(timings.reduce((a,b)=>a+b,0)/timings.length),maxFillMs:Math.round(Math.max(...timings)),
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
-     heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners')}));
+     heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners'),
+     hiddenControls:sum('hiddenControls')}));
  }
 }
 

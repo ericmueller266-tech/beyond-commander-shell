@@ -50,7 +50,7 @@ function Signal($id,$dir,[datetime]$at) {
 function Bridge($name) { [pscustomobject]@{Name='node.exe';ProcessId=700;CommandLine="node.exe server.js --signal-panel-account=$name";CreationDate=$t0} }
 function Tick([int]$sec) { $script:updClock=$t0.AddSeconds($sec); Watch-SignalUpdate }
 function Reset {
-    foreach ($v in 'updLive','updBridge','updNext','updExe','updExeAt','updStamp','updPending','updDefaultAt','updClock') { Set-Variable -Scope script -Name $v -Value $null }
+    foreach ($v in 'updLive','updBridge','updProfiles','updNext','updExe','updExeAt','updStamp','updPending','updDefaultAt','updClock') { Set-Variable -Scope script -Name $v -Value $null }
     $script:started=@(); $script:killed=@(); $script:logs=@(); $script:startQueue=@(); $script:startWorker=$null; $script:accountErrors=@{}; $script:installing=$false
 }
 $WorkerAccount=$null
@@ -127,5 +127,25 @@ if ($standalone) {
     $stamp='8.40.0|2'; $procs=@((Signal 41 $null $t0.AddSeconds(3)))
     Tick 4
     if (!$updPending -or $updPending.keepDefault) { throw 'default first seen on update tick must not be kept' }
+}
+# A restored account list can refer to different data under the same display name.
+foreach ($stage in 'before','waiting','after-desktop','identifier') {
+    Reset
+    $stamp='8.37.0|1'
+    $accounts[0].dataDir='D:\signaldata\Account1'
+    $accounts[0].webPort=7801
+    $procs=@((Signal 11 $accounts[0].dataDir $t0),(Signal 12 $accounts[1].dataDir $t0),(Bridge 'Account1'))
+    Tick 0
+    $procs=@(); $stamp='8.40.0|2'
+    if ($stage -eq 'before') { $accounts[0].dataDir='D:\signaldata\Changed' }
+    Tick 4
+    if ($stage -eq 'waiting') { $accounts[0].dataDir='D:\signaldata\Changed' }
+    if ($stage -eq 'identifier') { $accounts[0].webPort=7811 }
+    Tick 20
+    if ($stage -eq 'after-desktop') { $accounts[0].dataDir='D:\signaldata\Changed' }
+    Tick 70
+    $expected = if ($stage -eq 'after-desktop') { 'Account1,Account2' } else { 'Account2' }
+    Write-Output "update identity $stage restarted=$($started -join ',') queued=$($startQueue -join ',')"
+    if (($started -join ',') -ne $expected -or $startQueue.Count) { throw 'Restored a replacement account' }
 }
 'PASS signal update watch'

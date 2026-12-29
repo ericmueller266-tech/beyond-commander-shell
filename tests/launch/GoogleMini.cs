@@ -20,7 +20,7 @@ internal static partial class Core
         using var second = new Form { Owner = host };
         try
         {
-            // WebView2 需要真实的窗口生命周期。由显示中的宿主拥有小窗，避免隐藏宿主在创建句柄时收起它。
+            // 创建真实的工作台句柄供初始定位，翻译页由独立顶层窗口承载。
             if (offscreen)
             {
                 host.ShowInTaskbar = false;
@@ -36,7 +36,6 @@ internal static partial class Core
             }
             using var mini = windows ? googleWindow : new GoogleTranslateWindow(host);
             if (offscreen) mini.Location = host.Location;
-            Require(mini.Owner == host && mini.FormBorderStyle == FormBorderStyle.None, "modeless ownership");
             // Intercept before the first navigation, including favicon loads. No Google requests in CI.
             WebView2 view = null;
             int loads = 0;
@@ -82,29 +81,46 @@ internal static partial class Core
             };
             if (windows)
             {
+                static bool Pinned(Form form) => (W.ExStyle(form.Handle) & W.WS_EX_TOPMOST) != 0;
+                static bool Above(Form higher, Form lower)
+                {
+                    nint above = lower.Handle;
+                    for (int n = 0; n < 512 && above != 0 && above != higher.Handle; n++)
+                        above = W.GetWindow(above, W.GW_HWNDPREV);
+                    return above == higher.Handle;
+                }
+                using var outside = new Form { WindowState = FormWindowState.Maximized };
+                outside.Show();
+                outside.Activate();
+                bool covered = Above(mini, outside);
+                host.WindowState = FormWindowState.Minimized;
+                bool available = mini.Visible && W.IsWindowVisible(mini.Handle) && !W.IsIconic(mini.Handle);
+                Console.WriteLine($"::notice title=Window::Google externalCovered={covered} minimizedUsable={available} topmost={Pinned(mini)} owned={mini.Owner!=null} taskbar={mini.ShowInTaskbar}");
+                Require(outside.WindowState==FormWindowState.Maximized && !covered, "external maximized window must cover translation");
+                Require(available && !Pinned(mini) && mini.Owner==null && mini.ShowInTaskbar &&
+                    W.GetWindow(mini.Handle,W.GW_OWNER)==0, "independent taskbar window");
+                host.WindowState = FormWindowState.Normal;
+                outside.Hide();
                 var close = mini.Controls.OfType<Button>().Single(b=>b.AccessibleName=="关闭谷歌翻译");
+                var minimize = mini.Controls.OfType<Button>().Single(b=>b.AccessibleName=="最小化谷歌翻译");
                 nint Hit(int x, int y)
                 {
                     var pt = mini.PointToScreen(new Point(x,y));
                     return W.SendMessageW(mini.Handle,0x0084,0,(ushort)pt.X | ((int)(ushort)pt.Y << 16));
                 }
-                Require(Hit(mini.Width/2,15)==W.HTCAPTION && Hit(close.Left+4,close.Top+4)!=W.HTCAPTION && Hit(30,100)!=W.HTCAPTION, "drag target");
+                Require(Hit(mini.Width/2,15)==W.HTCAPTION && Hit(close.Left+4,close.Top+4)!=W.HTCAPTION &&
+                    Hit(minimize.Left+4,minimize.Top+4)!=W.HTCAPTION && Hit(30,100)!=W.HTCAPTION, "drag target");
                 var position = mini.Location = new Point(host.Right+12,65);
                 Require(!host.Bounds.IntersectsWith(mini.Bounds), "place outside the workspace");
                 mini.Location = new Point(-mini.Width - 25, -mini.Height - 10);
                 Require(Hit(mini.Width/2, 15) == W.HTCAPTION && Hit(close.Left+4, close.Top+4) != W.HTCAPTION,
                     "negative-screen title and close target");
-                // 停靠页和从子窗口提升的浏览器都是工作台的从属弹窗。模拟点击时同步置前，
-                // 必须在下一次消息泵或工作台轮询之前就保持层级。
-                static bool Pinned(Form form) => (W.ExStyle(form.Handle) & W.WS_EX_TOPMOST) != 0;
+                // 工作台放置停靠页时必须同步排在翻译页下，浏览器自行置前再验证维护路径。
                 void CheckOrder(Form page)
                 {
-                    nint above = page.Handle;
-                    for (int n = 0; n < 512 && above != 0 && above != mini.Handle; n++)
-                        above = W.GetWindow(above, W.GW_HWNDPREV);
-                    Require(above == mini.Handle, "browser covered the tool during activation");
-                    Require(mini.TopMost && Pinned(mini), "tool lost native topmost style");
-                    Require(!Pinned(host) && !Pinned(page) && WorkspaceAnchor() != mini.Handle, "browser inherited topmost");
+                    Require(Above(mini,page) && Above(mini,host), "browser covered the tool during activation");
+                    Require(!mini.TopMost && !Pinned(mini), "tool entered global topmost band");
+                    Require(!Pinned(host) && !Pinned(page), "browser inherited topmost");
                 }
                 position = mini.Location = new Point(host.Left + 10,host.Top + 10);
                 foreach (var page in new[] { chat, second })
@@ -114,38 +130,61 @@ internal static partial class Core
                     page.Controls.Add(new TextBox());
                 }
                 second.Show();
+                var selected = new Tab { id = 900, windowPid = (uint)Environment.ProcessId };
+                tabs.Add(selected);
+                activeId = selected.id;
                 for(int i=0; i<12; ++i)
                 {
                     var current = i%2==0 ? second : chat;
+                    selected.hwnd=current.Handle;
+                    selected.mode=i%2==0 ? "dock" : "child";
+                    selected.lifted=i%2!=0;
                     Require(current.Bounds.IntersectsWith(mini.Bounds), "missing overlap");
                     host.Activate();
                     current.Activate();
-                    Require(W.SetWindowPos(current.Handle, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOOWNERZORDER), "raise browser");
+                    Require(W.SetWindowPos(current.Handle, WorkspaceAnchor(), 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOOWNERZORDER), "raise browser");
                     CheckOrder(current);
                     Require(current.Controls[0].Focus(), "focus browser input");
                     var focus = W.GetForegroundWindow();
+                    Require(W.SetWindowPos(current.Handle,0,0,0,0,0,W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOOWNERZORDER), "autonomous browser raise");
+                    AlignGoogleWindow();
+                    CheckOrder(current);
                     Application.DoEvents();
                     Require(focus == W.GetForegroundWindow(), "tool took foreground");
                     Require(W.GetFocus() == current.Controls[0].Handle, "tool took input");
                     CheckOrder(current);
-                    Require(mini.Visible && googleWindow == mini && host.OwnedForms.OfType<GoogleTranslateWindow>().Count()==1, "tool lifetime");
+                    Require(mini.Visible && googleWindow == mini && !host.OwnedForms.OfType<GoogleTranslateWindow>().Any(), "tool lifetime");
                     Require(mini.Location == position, "tool moved to " + mini.Location);
-                    Require(W.GetWindow(mini.Handle, W.GW_OWNER) == host.Handle && W.IsWindowVisible(mini.Handle), "tool owner or visibility");
+                    Require(W.GetWindow(mini.Handle, W.GW_OWNER) == 0 && W.IsWindowVisible(mini.Handle), "tool owner or visibility");
                 }
+                outside.Show();
+                outside.Activate();
+                for(int i=0;i<12;++i) AlignGoogleWindow();
+                Require(Above(outside,mini) && !Pinned(mini), "translation covered a different foreground window");
+                outside.Hide();
+                host.Activate();
+                AlignGoogleWindow();
+                CheckOrder(chat);
+                minimize.PerformClick();
+                AlignGoogleWindow();
+                Require(W.IsIconic(mini.Handle) && !W.IsIconic(host.Handle), "independent minimize");
+                Require(ToggleGoogleTranslate(host) && googleWindow==mini && !W.IsIconic(mini.Handle), "restore existing window");
                 mini.Location = position = new Point(host.Right+12,65);
                 host.Hide();
-                Require(!mini.Visible, "tray");
+                Require(mini.Visible && W.IsWindowVisible(mini.Handle), "translation usable while workspace hidden");
                 host.Show();
+                host.Activate();
+                AlignGoogleWindow();
                 Require(mini.Visible && mini.Location==position, "tray restore");
                 CheckOrder(chat);
                 mini.Suspend(true);
                 Require(!mini.Visible, "lock");
                 mini.Suspend(false);
                 Require(mini.Visible && googleWindow == mini, "unlock preserves window");
-                CheckOrder(second);
+                CheckOrder(chat);
                 Require(!ToggleGoogleTranslate(host) && googleWindow == null && mini.IsDisposed, "toggle close");
                 Require(ToggleGoogleTranslate(host), "reopen");
-                Require(Pinned(googleWindow), "reopen lost pin");
+                Require(!Pinned(googleWindow) && googleWindow.Owner==null, "reopen globally pinned");
                 googleWindow.Controls.OfType<Button>().Single(b=>b.AccessibleName=="关闭谷歌翻译").PerformClick();
                 Require(googleWindow == null, "title bar close");
                 using var process = System.Diagnostics.Process.GetCurrentProcess();
@@ -161,10 +200,26 @@ internal static partial class Core
                         Console.WriteLine($"Toggle {i} handles={process.HandleCount} workingSet={process.WorkingSet64}");
                     }
                 }
-                Console.WriteLine("PASS Google mini title hit test, external placement, 12 synchronous browser activations, topmost, input, tray, lock and both close paths");
+                Require(ToggleGoogleTranslate(host), "open before browser cleanup");
+                var whileClosing = googleWindow;
+                bool wasQuitting = quitting;
+                try
+                {
+                    beginWindowShutdown();
+                    Require(quitting && !host.IsDisposed && whileClosing.IsDisposed && googleWindow==null,
+                        "translation still open while waiting for browser cleanup");
+                    Require(!ToggleGoogleTranslate(host) && googleWindow==null, "late request after shutdown");
+                }
+                finally { quitting = wasQuitting; }
+                Require(ToggleGoogleTranslate(host), "open for shutdown");
+                var onExit = googleWindow;
+                host.Close();
+                Require(onExit.IsDisposed && googleWindow==null, "workspace exit left a window behind");
+                Console.WriteLine("PASS Google mini independent taskbar window, maximized external window, 12 browser activations, focus, tray, lock and shutdown");
                 return;
             }
-            Require(mini.TopMost, "modeless tool must be pinned before showing");
+            Require(!mini.TopMost && mini.Owner==null && mini.ShowInTaskbar && mini.FormBorderStyle==FormBorderStyle.None,
+                "ordinary independent window before showing");
             // 使用与主程序一致的消息循环，让初始化、网址拦截和页面脚本回调在 STA 线程依次完成。
             Js.Init();
             Exception error = null;
@@ -197,6 +252,13 @@ internal static partial class Core
                         Require(failure == null, failure);
                     }
                     var first = view;
+                    host.WindowState = FormWindowState.Minimized;
+                    Require(mini.Visible && view.Visible && !W.IsIconic(mini.Handle) &&
+                        await first.CoreWebView2.ExecuteScriptAsync("document.querySelector('textarea').value='independent'")=="\"independent\"",
+                        "input while workspace minimized");
+                    host.WindowState = FormWindowState.Normal;
+                    Require(loads==1 && await first.CoreWebView2.ExecuteScriptAsync("document.querySelector('textarea').value")=="\"independent\"",
+                        "restore replaced translation text");
                     var before = completions;
                     response = 302;
                     first.CoreWebView2.Navigate(GoogleTranslateWindow.StartUrl + "&blocked=1");
@@ -227,8 +289,10 @@ internal static partial class Core
                         await Task.Delay(10);
                     }
                     Require(blocked.IsDisposed && loads == 5 && !retry.Enabled && view.Visible, "replacement browser");
+                    var env = view.CoreWebView2.Environment;
                     mini.Close();
                     Require(view.IsDisposed, "browser disposal");
+                    await CheckWorkspaceReplies(env);
                 }
                 catch (Exception ex) { error = ex; }
                 finally { Application.ExitThread(); }
@@ -240,6 +304,8 @@ internal static partial class Core
         finally
         {
             googleWindow?.Close();
+            tabs.RemoveAll(t=>t.id==900);
+            activeId=null;
             hostHwnd = 0;
         }
     }

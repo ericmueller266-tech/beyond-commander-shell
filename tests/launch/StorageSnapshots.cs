@@ -4,8 +4,86 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    internal static void CheckCrmWindowBases()
+    {
+        var root = Directory.CreateTempSubdirectory("crm-base-").FullName;
+        try
+        {
+            string file = Path.Combine(root, "crm-hub.json");
+            const string live = """{"u":{"name":"Keep","records":[]}}""";
+            const string older = """{"contacts":{"other":{}}}""";
+            foreach (var bad in new[] {
+                """{"u":{"name":"Keep","records":[null]}}""",
+                """{"u":{"records":[{"id":"r","content":"a"},{"id":"r","content":"b"}]}}""",
+                """{"u":null}""", "[]", "null"
+            })
+            {
+                var source = new JsonObject {
+                    ["contacts"] = JsonNode.Parse(live),
+                    ["bases"] = new JsonObject { ["damaged"] = JsonNode.Parse(bad), ["valid"] = JsonNode.Parse(live) }
+                };
+                var bytes = SecureFile.Protect(source.ToJsonString());
+                DurableFile.WriteText(file + ".bak", older);
+                DurableFile.Write(file, bytes);
+                var hub = ReadCrmHub(file, out bool dirty);
+                var contacts = hub["contacts"].AsObject();
+                var bases = hub["bases"].AsObject();
+                var empty = CrmBrowserTable(new JsonObject { [CRM_DATA_KEY] = new JsonObject() }, out bool missing);
+                bool first = missing || !J.Truthy(bases["damaged"]);
+                crmMergeBrowser(contacts, bases["damaged"] as JsonObject ?? new JsonObject(), empty, first);
+                if (contacts.Count == 0) throw new Exception("Damaged CRM baseline deleted the live customer");
+                if (!dirty || !first || bases.ContainsKey("damaged") || !JsonNode.DeepEquals(contacts, JsonNode.Parse(live)) ||
+                    !JsonNode.DeepEquals(bases["valid"], contacts) || !File.ReadAllBytes(file).SequenceEqual(bytes) ||
+                    File.ReadAllText(file + ".bak") != older)
+                    throw new Exception("Baseline recovery replaced live data or a healthy window");
+
+                DurableFile.Write(file, SecureFile.Protect(hub.ToJsonString()), keepBak: true);
+                var again = ReadCrmHub(file, out dirty);
+                if (dirty || !JsonNode.DeepEquals(again, hub)) throw new Exception("Unstable CRM baseline repair");
+                var valid = bases["valid"].AsObject();
+                var absent = CrmBrowserTable(new JsonObject(), out bool absentKey);
+                if (!absentKey || crmMergeBrowser(contacts, valid, absent, absentKey) || contacts.Count != 1 ||
+                    missing || !crmMergeBrowser(contacts, valid, empty, missing) || contacts.Count != 0)
+                    throw new Exception("Healthy window lost the distinction between absent and empty");
+                DurableFile.WriteText(file, """{"contacts":{"u":false}}""");
+                var fallback = ReadCrmHub(file, out dirty);
+                if (!dirty || !JsonNode.DeepEquals(fallback["contacts"], JsonNode.Parse(live)) ||
+                    !JsonNode.DeepEquals(fallback["bases"], again["bases"]))
+                    throw new Exception("Recovered backup retained an unsafe CRM baseline");
+            }
+            Console.WriteLine("PASS isolated damaged CRM window baselines and kept healthy deletion semantics");
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void CheckExtensionListing(string root)
+    {
+        // 只用临时清单，不加载扩展，也不读取本机浏览器配置。
+        string profile = Path.Combine(root, "fixture-profile");
+        string id = new string('a', 32), component = new string('b', 32);
+        string dir = Path.Combine(profile, "Extensions", id, "1.0");
+        DurableFile.WriteText(Path.Combine(dir, "manifest.json"),
+            """{"name":"__MSG_title__","action":{"default_popup":"/open.html"}}""");
+        DurableFile.WriteText(Path.Combine(dir, "_locales", "zh_CN", "messages.json"),
+            """{"TITLE":{"message":"示例"}}""");
+        var scanned = ExtensionManifests.Read(profile).Single();
+        if (scanned.id != id || scanned.name != "示例" || scanned.popup != "open.html" || scanned.off)
+            throw new Exception("Extension folder fallback lost the action or localized name");
+        var settings = new JsonObject {
+            [id] = new JsonObject { ["path"] = "missing", ["disable_reasons"] = new JsonArray(1) },
+            [component] = new JsonObject { ["location"] = 5, ["manifest"] = JsonNode.Parse("""{"name":"component","action":{}}""") }
+        };
+        DurableFile.WriteText(Path.Combine(profile, "Secure Preferences"),
+            new JsonObject { ["extensions"] = new JsonObject { ["settings"] = settings } }.ToJsonString());
+        var declared = ExtensionManifests.Read(profile).Single();
+        if (declared.id != id || !declared.off || declared.name != scanned.name || declared.popup != scanned.popup)
+            throw new Exception("Extension state or missing-path fallback changed");
+        Console.WriteLine("PASS extension enumeration, disabled state, localized name and folder fallback");
+    }
+
     static void CheckStorageSnapshots()
     {
+        CheckCrmWindowBases();
         var root = Directory.CreateTempSubdirectory("library-preview-").FullName;
         var key = "chrome:fixture-" + Guid.NewGuid().ToString("N");
         var file = PatchStore.FileFor(key);
@@ -13,6 +91,7 @@ internal static partial class Core
         try
         {
             Js.UiSched = TaskScheduler.Default;
+            CheckExtensionListing(root);
             const string name = "2026-03-04";
             var backup = Path.Combine(root, "backups", "daily", name);
             var patch = Path.Combine(backup, "patch-data", Path.GetFileName(file));

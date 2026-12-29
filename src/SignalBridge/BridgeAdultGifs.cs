@@ -127,6 +127,7 @@ internal sealed class BridgeAdultGifs
     readonly Func<string, CancellationToken, Task<string>> translator;
     readonly Func<CancellationToken, Task<string>> resolveEncoder;
     readonly string recentFile;
+    readonly BridgeAdultGifs sharedSession;
     readonly HttpClient transportNoRedirect;
     readonly HttpClient transportFollow;
     readonly int maxBytes;
@@ -159,6 +160,9 @@ internal sealed class BridgeAdultGifs
         this.translator = translator;
         this.resolveEncoder = resolveEncoder;
         recentFile = string.IsNullOrEmpty(work) ? null : Path.Combine(work, "adult-gif-recent.json");
+        // 本机常用文件由多个账号共用。局域网只共享一个账号，连按编号取素材的缓存也应隔离。
+        if (recentFile != null)
+            sharedSession = new BridgeAdultGifs(null, bridge, record, giphyKey, previewDiagnostics, translator, resolveEncoder, transport, maxBytes);
         transportNoRedirect = transport ?? RemoteNoRedirect;
         transportFollow = transport ?? PublicHttp;
         this.maxBytes = maxBytes;
@@ -1015,37 +1019,60 @@ internal sealed class BridgeAdultGifs
         return copy;
     }
 
-    List<JsonObject> LoadRecentLocked()
+    List<JsonObject> LoadRecentLocked(bool editing = false)
     {
-        if (recentList != null) return recentList;
-        recentList = new List<JsonObject>();
-        if (string.IsNullOrEmpty(recentFile) || !File.Exists(recentFile)) return recentList;
+        if (recentFile == null) return recentList ??= new();
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(recentFile, Encoding.UTF8)) is JsonArray arr)
+            var bytes = File.ReadAllBytes(recentFile).AsSpan();
+            if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+            if (JsonNode.Parse(bytes) is not JsonArray arr) throw new InvalidDataException();
+            var rows = new List<JsonObject>();
+            foreach (var node in arr)
             {
-                foreach (var item in arr.OfType<JsonObject>())
+                if (node is not JsonObject item || !ValidGifId(item["id"]?.ToString()) || !UsableUrl(item["full"]?["url"]?.ToString()))
                 {
-                    if (!ValidGifId(item["id"]?.ToString()) || !UsableUrl(item["full"]?["url"]?.ToString())) continue;
-                    recentList.Add(FixPhPreview(item.DeepClone().AsObject()));
-                    if (recentList.Count >= 120) break;
+                    if (editing) throw new InvalidDataException();
+                    continue;
                 }
+                rows.Add(FixPhPreview(item.DeepClone().AsObject()));
+                if (rows.Count >= 120) break;
             }
+            return rows;
         }
-        catch (Exception e) { System.Diagnostics.Trace.TraceWarning("GIF recent read: {0}", e.GetType().Name); }
-        return recentList;
+        catch (FileNotFoundException) { return new(); }
+        catch (Exception e) when (!editing)
+        {
+            System.Diagnostics.Trace.TraceWarning("GIF recent read: {0}", e.GetType().Name);
+            return new();
+        }
     }
 
-    void SaveRecentLocked()
+    // 不同账号的网页桥是独立进程。取得文件锁后重读，不能把其他窗口刚删除的记录写回去。
+    bool UpdateRecentLocked(string id, JsonObject add)
     {
-        if (string.IsNullOrEmpty(recentFile)) return;
         try
         {
-            var arr = new JsonArray();
-            foreach (var item in recentList) arr.Add(item.DeepClone());
-            DurableFile.WriteText(recentFile, arr.ToJsonString());
+            using var gate = recentFile == null ? null : new FileStream(recentFile + ".lock",
+                FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            var old = LoadRecentLocked(editing: true);
+            var next = old.Where(x => x["id"]?.ToString() != id).ToList();
+            if (add != null)
+            {
+                next.Insert(0, add);
+                if (next.Count > 120) next.RemoveRange(120, next.Count - 120);
+            }
+            else if (next.Count == old.Count) return true;
+            if (recentFile == null) recentList = next;
+            else DurableFile.WriteText(recentFile, JsonSerializer.Serialize(next));
+            return true;
         }
-        catch (Exception e) { System.Diagnostics.Trace.TraceWarning("GIF recent save: {0}", e.GetType().Name); }
+        catch (Exception e)
+        {
+            // 发送已经确认时，写历史失败不能改变发送结果。
+            System.Diagnostics.Trace.TraceWarning("GIF recent save: {0}", e.GetType().Name);
+            return false;
+        }
     }
 
     internal bool Remember(string id)
@@ -1053,14 +1080,9 @@ internal sealed class BridgeAdultGifs
         lock (cacheSync)
         {
             if (!items.TryGetValue(id, out var it)) return false;
-            var list = LoadRecentLocked().Where(x => x["id"]?.ToString() != id).ToList();
             var entry = it.DeepClone().AsObject();
             entry["usedAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            list.Insert(0, entry);
-            if (list.Count > 120) list.RemoveRange(120, list.Count - 120);
-            recentList = list;
-            SaveRecentLocked();
-            return true;
+            return UpdateRecentLocked(id, entry);
         }
     }
 
@@ -1082,20 +1104,17 @@ internal sealed class BridgeAdultGifs
 
     internal bool Forget(string id)
     {
-        lock (cacheSync)
-        {
-            var list = LoadRecentLocked();
-            int before = list.Count;
-            recentList = list.Where(x => x["id"]?.ToString() != id).ToList();
-            if (recentList.Count != before) SaveRecentLocked();
-            return true;
-        }
+        // 空选择没有可删除的记录，首次使用时工作目录也可能尚未建立。
+        if (string.IsNullOrEmpty(id)) return true;
+        lock (cacheSync) return UpdateRecentLocked(id, null);
     }
 
     internal JsonObject Sources() => new() { ["gp"] = !string.IsNullOrEmpty(giphyKey()), ["ph"] = true, ["rg"] = true };
 
     internal async Task<BridgeReply> Handle(Uri uri, string method, bool extensionMedia, bool lanAuth, Stream input, CancellationToken ct)
     {
+        if (lanAuth && sharedSession != null)
+            return await sharedSession.Handle(uri, method, false, true, input, ct);
         string path = uri.AbsolutePath;
         if (path.StartsWith("/api/picker/", StringComparison.Ordinal))
         {
@@ -1158,7 +1177,8 @@ internal sealed class BridgeAdultGifs
             if (method == "DELETE")
             {
                 if (lanAuth) return new(403, new JsonObject { ["error"] = "local-only" });
-                Forget(BridgeReadApi.Query(uri, "id") ?? "");
+                if (!Forget(BridgeReadApi.Query(uri, "id") ?? ""))
+                    return new(409, new JsonObject { ["error"] = "recent-unavailable" });
                 return new(200, new JsonObject { ["ok"] = true });
             }
         }

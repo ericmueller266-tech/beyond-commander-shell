@@ -16,6 +16,9 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
       for(const s of services)if(typeof last.models?.[s]==='string')petModelChoices.set(s,last.models[s]);
     }catch{}
     let savedOpenAi=keys.find(k=>k.provider==='openai')||null;
+    let savingKey=false;
+    // 空服务名会让宿主重新选第一把密钥，图像生成和模型查询都要绑定当前显示的账号。
+    const imageService=()=>activeImage||(savedOpenAi?.id?'@saved:'+savedOpenAi.id:'');
     function savePreferences(){
         const remembered=[...petModelChoices].filter(([,m])=>m.length<=200&&!/\s/.test(m)&&!m.includes('://'));
         localStorage.setItem(modelStore,JSON.stringify({service:activeImage,models:Object.fromEntries(remembered)}));
@@ -23,12 +26,20 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
     function controls(draft,label,slider){
       // 填过的 OpenAI 密钥存进指挥舱首页「AI 密钥」（加密保存），桌宠的 AI 形象、AI 动作以后都直接用
       async function rememberOpenAi(key){
+        if(savingKey)return false;
+        savingKey=true;
         try{
           const r=await window.bt.aiKeySave({provider:'openai',name:'OpenAI（桌宠）',key,model:''});
-          if(!r?.ok)throw Error(r?.error||'没有保存成功');
-          savedOpenAi=(await window.bt.aiKeys()).find(k=>k.provider==='openai')||{mask:''};
+          if(!r?.ok||!r.id)throw Error(r?.error||'没有保存成功');
+          const row=(await window.bt.aiKeys()).find(k=>k.provider==='openai'&&k.id===r.id);
+          if(!row)throw Error('请在首页核对刚保存的账号。');
+          savedOpenAi=row;
+          secret.placeholder='已用指挥舱保存的密钥（'+row.mask+'），不用填';
+          const hint=fields.querySelector('.pet-saved-key');
+          if(hint)hint.textContent='使用指挥舱里保存的 OpenAI 密钥（'+row.mask+'）。';
           return true;
         }catch(e){feedback.textContent='密钥没有保存：'+e.message;return false;}
+        finally{savingKey=false;}
       }
       // 右键菜单：每一项的名字、做哪个动作、说什么，可以排顺序、删掉、加新动作（保存后生效）
       const ROW_NAMES=['待机','向右跑','向左跑','挥手','跳跃','第 6 行','睡觉','奔跑','吃东西'];
@@ -91,7 +102,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
         const routeText=el('input',{type:'text',maxlength:320,placeholder:'从幼年到成熟，逐步长出金色羽翼','aria-label':'整条进化路线描述'});
         let drawing=false,pendingRoute=null;
         const route=btn('生成缺少的形象',async()=>{
-          const todo=levels.filter(s=>!s.rgba),model=selectedModel(),service=activeImage;
+          const todo=levels.filter(s=>!s.rgba),model=selectedModel(),service=imageService();
           if(drawing||model===null||!todo.length){if(!todo.length)info.textContent='所有阶段已有形象。';return;}
           if(!service&&!savedOpenAi){info.textContent='请先在首页添加图像服务密钥。';return;}
           if(!routeText.value.trim()){routeText.focus();return;}
@@ -109,7 +120,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
             const source=new Image();source.src=asset.png;await source.decode();
             const ref=el('canvas',{width:192,height:208});
             ref.getContext('2d').drawImage(source,0,0,96,104,0,0,192,208);
-            const valid=()=>service===activeImage&&model===selectedModel()&&growth.isConnected&&session.selectedAsset?.id===identity&&snapshot.length===levels.length&&snapshot.every((v,j)=>v===levels[j]);
+            const valid=()=>service===imageService()&&model===selectedModel()&&growth.isConnected&&session.selectedAsset?.id===identity&&snapshot.length===levels.length&&snapshot.every((v,j)=>v===levels[j]);
             for(const stage of todo){
               if(!valid())return;
               if(stage.rgba)continue;
@@ -161,7 +172,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
             // 上传的图片不再原样贴上去：用所选图像服务把图里的角色做成透明背景的桌宠形象（和“照片生成桌宠”一样）
             file.onchange=async()=>{
               const pic=file.files[0];file.value='';if(!pic)return;
-              const model=selectedModel(),service=activeImage;
+              const model=selectedModel(),service=imageService();
               if(model===null)return;
               if(!service&&!savedOpenAi?.mask){info.textContent='上传图片做成桌宠形象需要图像服务：请先在首页添加图像服务密钥。';return;}
               upload.disabled=true;
@@ -206,7 +217,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
             const form=el('div',{},label('进化特征',idea),el('p',{class:'muted',text:'确认生成会把初始形象和描述发给当前图像服务，可能产生费用。'}));
             form.hidden=true;
             const ai=btn('AI 生成形象',async()=>{
-              const model=selectedModel(),service=activeImage;
+              const model=selectedModel(),service=imageService();
               if(model===null)return;
               if(!service&&!savedOpenAi){info.textContent='请先在首页添加图像服务密钥。';return;}
               if(form.hidden){form.hidden=false;ai.textContent='确认生成';idea.focus();return;}
@@ -340,13 +351,18 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
         const aiKey=savedOpenAi?null:el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥','aria-label':'AI 动作密钥'});
         if(aiKey)aiKey.hidden=!!activeImage;
         const fromAi=btn('AI 画动作',async()=>{
-          const text=wish.value.trim(),model=selectedModel(),service=providerChoice.value;
+          const text=wish.value.trim(),model=selectedModel();
           if(model===null)return;
-          if(aiKey&&!providerChoice.value){
+          if(aiKey&&!providerChoice.value&&(!savedOpenAi||aiKey.value.trim())){
             const key=aiKey.value.trim();
             if(!key){feedback.textContent='请填写 OpenAI API 密钥，填一次就会保存在指挥舱里。';return;}
-            if(!await rememberOpenAi(key))return;
+            fromAi.disabled=true;
+            const saved=await rememberOpenAi(key);
+            fromAi.disabled=false;
+            if(!saved||!fromAi.isConnected||activeImage||aiKey.value.trim()!==key||text!==wish.value.trim())return;
+            aiKey.value='';
           }
+          const service=imageService();
           feedback.textContent='AI 正在画 8 帧动作，可能要一两分钟，按你的 API 账号计费…';
           await run(a=>PetLibrary.addAiMotion(a,text,service,model),text||'新动作');
         },'primary');
@@ -415,7 +431,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
       const refreshImages=btn('刷新模型',()=>loadImageModels(true));
       const imageHint=el('p',{class:'muted',role:'status'});
       async function loadImageModels(force){
-        const service=activeImage;
+        const service=imageService();
         const previous=imageCatalog.get(service);
         if(loadingModels.has(service)||(!force&&previous?.until>Date.now()))return;
         if(!service&&!savedOpenAi&&!force)return;
@@ -428,7 +444,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
           const reason=String(e?.message||'刷新失败，可手动输入模型 ID。');
           imageCatalog.set(service,{models:previous?.models,error:reason+(previous?.models?' 暂时保留上次列表。':''),until:Date.now()+30000});
         }finally{loadingModels.delete(service);}
-        if(session.alive&&draft.pet&&service===activeImage){
+        if(session.alive&&draft.pet&&service===imageService()){
           if(modelSelect.isConnected&&modelSelect.value!=='@manual')showModels();
           for(const node of fields.querySelectorAll('[data-pet-refresh]'))node.disabled=false;
           for(const node of fields.querySelectorAll('[data-pet-model-hint]'))node.textContent=modelNote();
@@ -436,15 +452,15 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
       }
       refreshImages.dataset.petRefresh='';imageHint.dataset.petModelHint='';
       function modelNote(){
-        const result=imageCatalog.get(activeImage);
+        const result=imageCatalog.get(imageService());
         return result?.error||(result?.models?.length?'已获取 '+result.models.length+' 个候选图像模型。':'');
       }
       function showModels(){
-        refreshImages.disabled=loadingModels.has(activeImage);
+        refreshImages.disabled=loadingModels.has(imageService());
         imageHint.textContent=refreshImages.disabled?'正在查询图像模型…':modelNote();
         providerChoice.title=providerChoice.selectedOptions[0]?.title||'OpenAI';
         const profile=customImages.find(k=>'@saved:'+k.id===activeImage);
-        const ids=imageCatalog.get(activeImage)?.models || (profile?.provider==='venice'?['gpt-image-1-5-edit']:profile?[...new Set(customImages.filter(k=>k.baseUrl===profile.baseUrl).map(k=>k.model).filter(Boolean))]:['gpt-image-2.5-sunburst','gpt-image-2.6-sunburst']);
+        const ids=imageCatalog.get(imageService())?.models || (profile?.provider==='venice'?['gpt-image-1-5-edit']:profile?[...new Set(customImages.filter(k=>k.baseUrl===profile.baseUrl).map(k=>k.model).filter(Boolean))]:['gpt-image-2.5-sunburst','gpt-image-2.6-sunburst']);
         const current=petModelChoices.get(activeImage)||'';
         modelSelect.replaceChildren(el('option',{value:'',text:profile?.provider==='custom'?'跟随密钥 · '+profile.model:'自动选择'}),
           ...ids.map(m=>el('option',{value:m,text:m})),el('option',{value:'@manual',text:'手动输入模型 ID…'}));
@@ -459,7 +475,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
           feedback.textContent='请填写服务商提供的图像模型 ID。';modelInput.focus();return null;
         }
         const provider=customImages.find(k=>'@saved:'+k.id===activeImage)?.provider;
-        const ids=imageCatalog.get(activeImage)?.models;
+        const ids=imageCatalog.get(imageService())?.models;
         return value||((!provider||provider==='venice')&&ids?.length?ids[0]:'');
       }
       modelSelect.onchange=()=>{
@@ -486,9 +502,16 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
       const chooseReference=btn('选参考照片',()=>reference.click());
       reference.onchange=()=>{chooseReference.textContent=reference.files[0]?.name.slice(0,20)||'选参考照片';};
       const generate=btn('上传并生成',async()=>{
-        const file=reference.files[0],model=selectedModel(),service=activeImage;if(model===null)return;
+        const file=reference.files[0],model=selectedModel(),key=secret.value.trim();
+        if(model===null||savingKey)return;
         if(!file||(!activeImage&&!secret.value.trim()&&!savedOpenAi)){feedback.textContent='请先选择参考照片并填写密钥。';return;}
-        if(secret.value.trim()&&!await rememberOpenAi(secret.value.trim()))return;
+        if(key){
+          generate.disabled=true;
+          const saved=await rememberOpenAi(key);
+          generate.disabled=false;
+          if(!saved||!session.alive||!generate.isConnected||activeImage||secret.value.trim()!==key||reference.files[0]!==file)return;
+        }
+        const service=imageService();
         const ticket=++session.version;save.disabled=generate.disabled=true;
         feedback.textContent='正在生成桌宠形象，可能需要几分钟。生成成功后会存入我的桌宠。';
         try{

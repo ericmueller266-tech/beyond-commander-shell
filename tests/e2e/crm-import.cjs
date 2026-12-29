@@ -46,9 +46,9 @@ const { chromium } = require('playwright');
         await page.locator('#imUnlock').click();
       }else{
         await page.evaluate(()=>{
-          const read=File.prototype.text;
-          File.prototype.text=function(){
-            File.prototype.text=read;
+          const read=File.prototype.arrayBuffer;
+          File.prototype.arrayBuffer=function(){
+            File.prototype.arrayBuffer=read;
             return new Promise(resolve=>{window.release=async()=>resolve(await read.call(this));});
           };
         });
@@ -91,6 +91,27 @@ const { chromium } = require('playwright');
       assert.ok(!Object.hasOwn(exported,'crm'));
     }
     console.log('PASS 导出等待快照期间改选范围或修改密码不影响已确认的资料包');
+    await page.goto(base+'data.html');
+    await page.locator('#stats .stat').first().waitFor();
+    const duplicate='{"format":"beyond-translator-pack","version":1,"crm":{"x":{"name":"first","na\\u006de":"last"}}}';
+    await page.locator('#imFile').setInputFiles({name:'ambiguous.btpack',mimeType:'application/json',buffer:Buffer.from(duplicate)});
+    await page.waitForFunction(()=>document.querySelector('#imNote').textContent);
+    assert.equal(await page.locator('#doImport').isVisible(),false,'duplicate pack member must block preview');
+    assert.deepEqual(await page.evaluate(()=>submitted),[]);
+    const damaged=Buffer.from('\uFEFF'+JSON.stringify(pack('contact')));
+    damaged[damaged.indexOf('contact')]=255;
+    await page.locator('#imFile').setInputFiles({name:'damaged.btpack',mimeType:'application/json',buffer:damaged});
+    await page.waitForFunction(()=>document.querySelector('#imNote').textContent);
+    const preview=await page.locator('#doImport').isVisible();
+    if(preview)await page.locator('#doImport').click();
+    console.log('CRM review invalid bytes preview',preview,'imports',await page.evaluate(()=>submitted.length));
+    assert.equal(preview,false,'bad UTF-8 in a customer key must stop preview');
+    assert.match(await page.locator('#imNote').textContent(),/编码/);
+    assert.deepEqual(await page.evaluate(()=>submitted),[]);
+    await select(pack('valid'));
+    await page.locator('#doImport').click();
+    assert.deepEqual(await page.evaluate(()=>submitted),[pack('valid').crm]);
+    console.log('PASS ambiguous pack rejected before preview, clean re-selection allowed');
     await page.goto(base+'data.html?damaged');
     await page.locator('#exSummary').filter({hasText:'客户资料格式异常'}).waitFor();
     assert.equal(await page.locator('#doExport').isDisabled(),true);

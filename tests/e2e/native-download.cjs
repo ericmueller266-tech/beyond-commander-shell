@@ -60,22 +60,70 @@ const {attach}=require('./inject-host.cjs');
   assert(!runtime.includes('正在加速下载'));
   const downloads=[];
   const server=require('node:http').createServer((req,res)=>{
-    if(req.url==='/archive.zip'){
+    if(req.url==='/archive.zip'||req.url==='/README'){
       downloads.push([req.method,req.headers.range||'',req.url]);
-      res.writeHead(200,{'Content-Disposition':'attachment; filename=archive.zip','Content-Type':'application/zip'});
+      res.writeHead(200,{'Content-Disposition':'attachment; filename='+req.url.slice(1),'Content-Type':'application/zip'});
       res.end('native download');
     }else{
-      res.writeHead(200,{'Content-Type':'text/html'});res.end('<a download href="/archive.zip">download</a>');
+      res.writeHead(200,{'Content-Type':'text/html'});
+      res.end('<a download href="/archive.zip">download</a><a download href="/README">plain</a><button onclick="this.textContent=String(+this.textContent+1)">0</button>');
     }
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
   await attach(await page.context().newCDPSession(page),[]);
   await page.goto('http://127.0.0.1:'+server.address().port+'/');
-  const [download]=await Promise.all([page.waitForEvent('download',{timeout:6000}),page.locator('a').click()]);
+  const [download]=await Promise.all([page.waitForEvent('download',{timeout:6000}),page.getByText('download',{exact:true}).click()]);
   assert.equal(download.suggestedFilename(),'archive.zip');
   assert.equal(fs.readFileSync(await download.path(),'utf8'),'native download');
   assert.deepEqual(downloads,[['GET','','/archive.zip']]);
+  const second=await browser.newPage();
+  await attach(await second.context().newCDPSession(second),[]);
+  await second.goto(page.url());
+  await Promise.all([page,second].map(async tab=>{
+    const [plain]=await Promise.all([tab.waitForEvent('download',{timeout:6000}),tab.getByText('plain',{exact:true}).click()]);
+    assert.equal(plain.suggestedFilename(),'README');
+    assert.equal(fs.readFileSync(await plain.path(),'utf8'),'native download');
+    await tab.locator('button').click({timeout:3000});
+    assert.equal(await tab.locator('button').textContent(),'1');
+    await plain.delete();
+    await tab.locator('button').click({timeout:3000});
+    assert.equal(await tab.locator('button').textContent(),'2');
+  }));
+  assert.deepEqual(downloads.slice(1),[['GET','','/README'],['GET','','/README']]);
+  await second.close();
+  // Only exercise the menu's selection contract. Never open a real download.
+  const menu=await browser.newPage();
+  const ui=require('node:path').resolve(app,'..','ui');
+  await menu.addInitScript(()=>{
+    window.choices=[];
+    window.menuApi={on:fn=>window.show=fn,pick:id=>choices.push(id),size:()=>{}};
+  });
+  await menu.route('**/*',route=>{
+    const name=new URL(route.request().url()).pathname.slice(1);
+    return ['menu.html','menu.js','app.css','glass.css','menu.css'].includes(name)?
+      route.fulfill({path:require('node:path').join(ui,name)}):route.abort();
+  });
+  await menu.goto('https://beyond.ui/menu.html');
+  await menu.evaluate(()=>{
+    window.rows=['inProgress','saving','canceled','failed','completed'].map((state,i)=>
+      ({state,id:String(i),name:i===4?'README':'sample '+i+'.txt',received:5,total:10}));
+    show({downloads:rows,available:true});
+  });
+  assert.equal(await menu.locator('.download-row:disabled').count(),4);
+  const ready=menu.locator('.download-row:enabled');
+  await ready.hover();
+  await menu.mouse.down();
+  await menu.evaluate(()=>{rows[0].received++;show({downloads:rows,available:true,update:true});});
+  await menu.mouse.up();
+  assert.deepEqual(await menu.evaluate(()=>choices),['4']);
+  await menu.evaluate(()=>show({downloads:rows,available:true}));
+  await menu.keyboard.press('Escape');
+  assert.deepEqual(await menu.evaluate(()=>choices),['4',null]);
+  await menu.close();
+  await page.bringToFront();
+  await page.locator('button').click({timeout:3000});
+  assert.equal(await page.locator('button').textContent(),'3');
   console.log('PASS native browser download with injected patch, no extra requests');
   }finally{server.close();}
  }finally{await browser.close();}

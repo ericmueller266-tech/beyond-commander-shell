@@ -1,6 +1,6 @@
 ﻿# 生成 src/SignalBridge/TimeZoneNames.cs：网页桥 C# 版判断“时区是否有效”用的名单。
 # Node 版用 new Intl.DateTimeFormat('zh-CN', {timeZone}) 判断（大小写不敏感，含 PRC、US/Pacific 这类旧别名）。
-# 候选 = Windows 自带 ICU 的全部时区 ID（含别名）+ Node 的 Intl.supportedValuesOf('timeZone') + UTC，
+# 不同版本的 Windows ICU 和 Node 的主名称列表都会漏掉部分别名，补入已核实的兼容名称与 UTC，
 # 只留下 Node 认可的。时区数据更新后（CI 的对照测试会报出差异）重新运行：
 #   ./tools/Update-SignalTimeZones.ps1 -Node <node.exe>
 param([string]$Node = 'node')
@@ -23,7 +23,8 @@ try {
 const fs=require('fs');
 const ok=z=>{try{new Intl.DateTimeFormat('zh-CN',{timeZone:z});return true}catch{return false}};
 const icu=fs.readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(Boolean);
-const names=[...new Set(['UTC',...icu,...Intl.supportedValuesOf('timeZone')])].filter(ok).sort();
+const aliases=['Asia/Kashgar','Europe/Kiev','Europe/Kyiv','Pacific/Enderbury','Pacific/Kanton'];
+const names=[...new Set(['UTC',...aliases,...icu,...Intl.supportedValuesOf('timeZone')])].filter(ok).sort();
 fs.writeFileSync(process.argv[3],JSON.stringify({names,node:process.version,icu:process.versions.icu,tz:process.versions.tz}));
 '@
     [IO.File]::WriteAllText((Join-Path $temp 'gen.cjs'), $script)

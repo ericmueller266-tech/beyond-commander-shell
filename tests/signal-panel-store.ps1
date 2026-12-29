@@ -7,7 +7,7 @@ $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($panel, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ('SignalPanel.ps1 has syntax errors: ' + (($parseErrors | ForEach-Object { $_.Message }) -join '; ')) }
 $names = 'Write-Log', 'Read-JsonList', 'Read-LastGoodAccounts', 'Restore-Accounts', 'Write-AtomicText', 'Write-JsonList', 'Acquire-AccountsLock', 'Save-Accounts', 'Get-Accounts', 'Get-Runtime'
-if ($PreparedPanel) { $names += 'Test-SignalProfileDir' }
+if ($PreparedPanel) { $names += 'Test-SignalProfileDir', 'Test-SignalBridgeData', 'New-Account', 'As-Int', 'Assert-AccountPorts' }
 $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $n.Name }, $true))
 foreach ($name in $names) { if (-not ($defs | Where-Object { $_.Name -eq $name })) { throw "SignalPanel.ps1 no longer defines $name" } }
 foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }
@@ -82,8 +82,107 @@ try {
         $rejected = $false
         try { Get-Accounts | Out-Null } catch { $rejected = $true }
         Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) 'duplicate identities in a backup stop recovery'
+        foreach ($field in 'cdpPort','webPort') {
+            $duplicate = @($two[0],$two[1].PSObject.Copy())
+            $duplicate[1].$field = $two[0].$field
+            Save-Accounts $two
+            $copy = $ConfigPath + '.last-good'
+            $original = [IO.File]::ReadAllText($ConfigPath)
+            $originalCopy = [IO.File]::ReadAllText($copy)
+            $rejected = $false
+            try { Save-Accounts $duplicate } catch { $rejected = $true }
+            Check ($rejected -and [IO.File]::ReadAllText($ConfigPath) -ceq $original -and [IO.File]::ReadAllText($copy) -ceq $originalCopy) "prepared panel rejects duplicate $field save"
+            Save-Accounts $two
+            Write-JsonList $ConfigPath $duplicate
+            $badMain = [IO.File]::ReadAllText($ConfigPath)
+            $rejected = $false
+            try { Get-Accounts | Out-Null } catch { $rejected = $true }
+            Check ($rejected -and [IO.File]::ReadAllText($ConfigPath) -ceq $badMain -and [IO.File]::ReadAllText($copy) -ceq $originalCopy) "prepared panel rejects duplicate $field primary"
+            Remove-Item -LiteralPath $ConfigPath
+            Write-JsonList $copy $duplicate
+            $badCopy = [IO.File]::ReadAllText($copy)
+            $rejected = $false
+            try { Get-Accounts | Out-Null } catch { $rejected = $true }
+            Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath) -and [IO.File]::ReadAllText($copy) -ceq $badCopy) "prepared panel rejects duplicate $field recovery"
+        }
+        $nested=$two[1].PSObject.Copy()
+        $nested.dataDir=Join-Path $two[0].dataDir 'nested'
+        foreach ($rows in @(@($two[0],$nested),@($nested,$two[0]))) {
+            Save-Accounts $two
+            $rejected=$false
+            try { Save-Accounts $rows } catch { $rejected=$true }
+            Check ($rejected -and @(Get-Accounts)[1].name -eq 'Account3') 'prepared panel refuses nested directory edit'
+            Write-JsonList $ConfigPath $rows
+            $rejected=$false
+            try { Get-Accounts | Out-Null } catch { $rejected=$true }
+            Check $rejected 'prepared panel refuses nested directory read'
+        }
+        foreach ($bom in $false,$true) {
+            Save-Accounts $two
+            $copy = $ConfigPath + '.last-good'
+            $utf = [Text.UTF8Encoding]::new($bom)
+            $good = [IO.File]::ReadAllBytes($copy)
+            $json = [Text.Encoding]::UTF8.GetString($good).Replace('备注','sample')
+            [byte[]]$bad = $utf.GetPreamble() + $utf.GetBytes($json)
+            $offset = [Text.Encoding]::ASCII.GetString($bad).IndexOf('sample')
+            if ($offset -lt 0) { throw 'missing fixture label' }
+            $bad[$offset] = 255
+            [IO.File]::WriteAllBytes($ConfigPath,$bad)
+            $rejected=$false
+            try {
+                $accounts=@(Get-Accounts)
+                $accounts[1].note='changed'
+                Save-Accounts $accounts
+            } catch { $rejected=$true }
+            Check ($rejected -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ConfigPath)) -ceq [Convert]::ToBase64String($bad) -and
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -ceq [Convert]::ToBase64String($good)) "prepared panel encoding preserves primary and backup BOM=$bom"
+            Remove-Item -LiteralPath $ConfigPath
+            [IO.File]::WriteAllBytes($copy,$bad)
+            $rejected=$false
+            try { Get-Accounts | Out-Null } catch { $rejected=$true }
+            Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) "prepared panel encoding rejects bad backup BOM=$bom"
+            if (Test-Path -LiteralPath $ConfigPath) { Remove-Item -LiteralPath $ConfigPath }
+            [byte[]]$bytes = $utf.GetPreamble() + $good
+            [IO.File]::WriteAllBytes($copy,$bytes)
+            Check (@(Get-Accounts)[0].note -eq '备注') "prepared panel encoding valid retry BOM=$bom"
+            [byte[]]$trailing = $bytes + @(0xe5)
+            [IO.File]::WriteAllBytes($ConfigPath,$trailing)
+            $blocked = $false
+            try { Get-Accounts | Out-Null } catch { $blocked=$true }
+            Check ($blocked -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ConfigPath)) -ceq [Convert]::ToBase64String($trailing)) "prepared panel encoding rejects incomplete suffix BOM=$bom"
+            $text = $utf.GetString($bytes)
+            $at = $text.IndexOf('备注')
+            if ($at -lt 1) { throw 'missing split character fixture' }
+            $cut = $utf.GetByteCount($text.Substring(0,$at))
+            [byte[]]$piece = $bytes[0..$cut]
+            [byte[]]$other = $piece.Clone()
+            $other[$cut-1] = 32
+            [IO.File]::WriteAllBytes($ConfigPath,$other)
+            $blocked = $false
+            try { Get-Accounts | Out-Null } catch { $blocked=$true }
+            Check ($blocked -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($ConfigPath)) -ceq [Convert]::ToBase64String($other)) "prepared panel encoding rejects different prefix BOM=$bom"
+            [IO.File]::WriteAllBytes($ConfigPath,$piece)
+            $restored = @(Get-Accounts)
+            $kept = @(Broken $ConfigPath | Where-Object { [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)) -ceq [Convert]::ToBase64String($piece) })
+            Check ($restored.Count -eq 2 -and $restored[0].note -eq '备注' -and
+                $kept.Count -gt 0 -and @(Get-Accounts)[1].name -eq 'Account3' -and
+                [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -ceq [Convert]::ToBase64String($bytes)) "prepared panel encoding restores matching split prefix BOM=$bom"
+        }
         Save-Accounts @()
         Check (@(Get-Accounts).Count -eq 0) 'intentional empty account list is still readable'
+        $Root = $storage
+        $PanelPort = 7790
+        $number = 9223
+        foreach ($folder in 'signalwebapp-main\contacts-v1','signalwebapp-main\notes-v2','translation-vault','transcription-data\results','lan-data') {
+            $location = Join-Path $Root "$folder\$number"
+            New-Item -ItemType Directory -Force -Path $location | Out-Null
+            Check (Test-SignalBridgeData $number) "prepared panel reserves $folder"
+            $number++
+        }
+        Check (!(Test-SignalBridgeData $number)) 'unclaimed account number remains available'
+        $newName = New-Account -DesktopOnly
+        $added = @(Get-Accounts)
+        Check ($added.Count -eq 1 -and $added[0].name -eq $newName -and $added[0].cdpPort -ge $number) 'prepared panel excludes retained bridge data'
     }
 
     # 6. 只有一个账号：保存、弄坏、恢复后仍是一个账号（PowerShell 会把单元素数组拆开）
@@ -112,6 +211,10 @@ try {
     # 注意：Windows 的通配符 atomic.json.* 也会匹配 atomic.json 本身，要排除掉
     $left = @(Get-ChildItem -LiteralPath $storage | Where-Object { $_.Name -like 'atomic.json?*' -and $_.Name -ne 'atomic.json' } | ForEach-Object { $_.Name })
     Check ($left.Count -eq 0) ('atomic write leaves no temp files ' + ($left -join ','))
+}
+catch {
+    Write-Host "FAIL panel fixture line=$($_.InvocationInfo.ScriptLineNumber) type=$($_.Exception.GetType().Name) cause=$($_.Exception.GetBaseException().GetType().Name)"
+    throw
 }
 finally { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }
 if ($script:fails) { throw "$($script:fails) Signal panel store test(s) failed" }

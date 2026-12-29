@@ -151,6 +151,47 @@ try {
     }
     File.WriteAllText(path,"[]");
     if(Count()!=0)throw new Exception("Revoked key revived");
+    var duplicated=JsonNode.Parse(good)!.AsArray();
+    var unrelated=duplicated[0]!.DeepClone();
+    unrelated["key"]="fixture-other";
+    duplicated.Add(unrelated);
+    File.WriteAllText(path,duplicated.ToJsonString());
+    var previousBackup=File.ReadAllBytes(path+".bak");
+    bool blocked=false;
+    try { Call("Remove","commander-fixture"); }
+    catch(TargetInvocationException ex) when(ex.InnerException is InvalidDataException){ blocked=true; }
+    bool stable=blocked && File.ReadAllText(path)==duplicated.ToJsonString() && File.ReadAllBytes(path+".bak").SequenceEqual(previousBackup);
+    Console.WriteLine($"Fixture duplicate identifier protected={stable}");
+    File.WriteAllText(path,"[]");
+    var entry=new JsonObject{["provider"]="custom",["model"]="m",["apiFormat"]="chat",["baseUrl"]="https://one.invalid/v1",["key"]="fixture-only"};
+    entry["id"]=(string)Call("Save",entry);
+    entry["key"]="";
+    entry["baseUrl"]="https://ONE.invalid:443/v2";
+    Call("Save",entry);
+    var original=File.ReadAllBytes(path);
+    var copy=File.ReadAllBytes(path+".bak");
+    bool bounds=true;
+    foreach(string destination in new[]{"https://two.invalid/v2","https://one.invalid:8443/v2"}){
+        entry["baseUrl"]=destination;
+        bool refused=false;
+        try { Call("Save",entry); }
+        catch(TargetInvocationException ex) when(ex.InnerException?.Message.Contains("重新填写") == true){ refused=true; }
+        bounds &= refused && original.SequenceEqual(File.ReadAllBytes(path)) && copy.SequenceEqual(File.ReadAllBytes(path+".bak"));
+    }
+    entry["key"]="fixture-changed";
+    Call("Save",entry);
+    var savedRow=((List<JsonObject>)Call("All")).Single();
+    bounds &= savedRow["key"]!.ToString()=="fixture-changed" && savedRow["baseUrl"]!.ToString()==entry["baseUrl"]!.ToString();
+    Call("Remove",entry["id"]!.ToString());
+    Console.WriteLine($"Fixture address change protected={bounds}");
+    var failure=type.Assembly.GetType("BeyondShell.AiScan",true)!.GetMethod("Failure",BindingFlags.Static|BindingFlags.NonPublic)!;
+    bool safe=true;
+    foreach(var body in new[]{"""{"error":{"message":"fixture-only"}}""","""{"message":"fixture-only"}"""}){
+        var message=(string)failure.Invoke(null,new object[]{403,body})!;
+        safe &= message.Contains("HTTP 403") && !message.Contains("fixture-only");
+    }
+    Console.WriteLine($"Fixture diagnostic text protected={safe}");
+    if(!stable || !bounds || !safe) throw new Exception("Channel fixture failed");
     // A stale saved option and a usable profile can share one key in the same environment.
     if(Directory.Exists(Path.Combine(AppContext.BaseDirectory,"patch-data")))throw new Exception("Unsafe import fixture path");
     var envItems=(JsonObject)storeType.GetField("data",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(store)!;

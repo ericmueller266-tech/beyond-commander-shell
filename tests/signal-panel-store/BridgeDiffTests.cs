@@ -35,6 +35,49 @@ static partial class BridgeDiffTests
         finally { if(!proc.HasExited) proc.Kill(true); }
     }
 
+    static void CheckChannelSnapshots(string root, string node, string script)
+    {
+        const string write = """{"op":"mutate","changes":[{"id":"deepl","baseRevision":0,"profile":{"name":"second"}}]}""";
+        const string valid = """{"version":1,"revision":1,"items":[{"id":"openai","revision":1,"profile":{"name":"A~B"}}]}""";
+        byte[] clean = Encoding.UTF8.GetBytes("\uFEFF" + valid);
+        byte[] invalid = (byte[])clean.Clone();
+        invalid[Array.IndexOf(invalid, (byte)'~')] = 0xff;
+        byte[] duplicate = Encoding.UTF8.GetBytes(valid.Replace("\"name\":", "\"n\\u0061me\":\"first\",\"name\":"));
+        foreach (string engine in new[] { "native", "prepared" })
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(root, "channels-" + engine));
+            string file = Path.Combine(dir.FullName, "library.json"), backup = file + ".last-good";
+            int Call(string request)
+            {
+                if (engine == "native") return BeyondShell.SignalPanel.ChannelLibrary.Handle(file, request).status;
+                var psi = new ProcessStartInfo(node);
+                psi.ArgumentList.Add(script);
+                psi.ArgumentList.Add(file);
+                var result = TestProcess.Run(psi, request);
+                if (result.code != 0) throw new Exception("prepared channel store failed to run");
+                var response = JsonNode.Parse(result.stdout);
+                return (bool)response["ok"] ? 200 : (int)response["status"];
+            }
+            foreach (var (sample, bytes) in new[] { ("utf8", invalid), ("duplicate", duplicate) })
+            {
+                File.WriteAllBytes(file, bytes);
+                File.WriteAllBytes(backup, clean);
+                int read = Call("""{"op":"read"}"""), save = Call(write);
+                bool original = File.ReadAllBytes(file).SequenceEqual(bytes), previous = File.ReadAllBytes(backup).SequenceEqual(clean);
+                Console.WriteLine($"Channel sample {engine} {sample} read={read} save={save} original={original} backup={previous}");
+                Check(read == 409 && save == 409 && original && previous && dir.GetFileSystemInfos().Length == 2,
+                    $"bridge diff: channel storage blocks {sample} on {engine}");
+            }
+            File.WriteAllBytes(file, clean);
+            int saved = Call(write);
+            var data = JsonNode.Parse(File.ReadAllText(file));
+            Check(saved == 200 && Call("""{"op":"read"}""") == 200 && (int)data["revision"] == 2 &&
+                (string)data["items"][0]["profile"]["name"] == "A~B" && (string)data["items"][1]["id"] == "deepl" &&
+                File.ReadAllBytes(backup).SequenceEqual(clean) && dir.GetFileSystemInfos().Length == 2,
+                $"bridge diff: channel storage accepts restored BOM file on {engine}");
+        }
+    }
+
     public static int Run(string bundle, string node)
     {
         fails = 0;
@@ -45,6 +88,7 @@ static partial class BridgeDiffTests
             string src = bundle;
             if (bundle.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
+                CheckChannelSnapshots(temp, node, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(bundle)), "bt-channel-library.cjs"));
                 ZipFile.ExtractToDirectory(bundle, Path.Combine(temp, "bundle"));
                 src = Path.Combine(temp, "bundle", "signalwebapp-main");
             }
@@ -160,6 +204,16 @@ static partial class BridgeDiffTests
             Add(Op("contact.write", ("dir", C), ("id", "aci:zone-line-end"), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = tz }, ["records"] = new JsonArray() })));
             Add(Op("contact.read", ("dir", C), ("id", "aci:zone-line-end")));
         }
+        // 固定样本独立于生成表，才能发现本机 ICU 不枚举的合法名称。
+        foreach (string tz in new[] { "Europe/Kyiv", "Pacific/Kanton", "Asia/Kashgar", "europe/kyiv", "Europe/Kiev", "Pacific/Enderbury" })
+        {
+            string id = "aci:alias-" + tz.Replace('/', '-');
+            foreach (string value in new[] { tz + "/Invalid", tz })
+            {
+                Add(Op("contact.write", ("dir", C), ("id", id), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = value }, ["records"] = new JsonArray() })));
+                Add(Op("contact.read", ("dir", C), ("id", id)));
+            }
+        }
         foreach (string tz in new[] { "asia/tokyo", "+05:30", "Mars/Olympus", "PRC", "Etc/GMT+13" })
             Add(Op("contact.write", ("dir", C), ("id", "aci:tz"), ("input", new JsonObject { ["revision"] = 0, ["fields"] = new JsonObject { ["timezone"] = tz }, ["records"] = new JsonArray() })));
         foreach (string recs in new[] { """[{"id":"a","content":"x","time":1},{"id":"a","content":"y","time":2}]""", "[{\"id\":\"" + new string('i', 101) + "\",\"content\":\"x\",\"time\":1}]",
@@ -182,6 +236,8 @@ static partial class BridgeDiffTests
             Add(Op("contact.write", ("dir", C), ("id", id), ("input", J("""{"revision":3,"fields":{},"records":[]}"""))));
         }
         foreach (string malformed in new[] { """{"revision":1,"fields":[],"records":[]}""",
+            """{"revision":1,"fields":{},"records":[{"id":"r","content":"keep","time":1}],"rec\u006frds":[]}""",
+            """{"revision":1,"fields":{"name":"keep","name":""},"records":[]}""",
             """{"revision":1,"fields":{"name":"旧名"},"records":[null]}""",
             """{"revision":1,"fields":{},"records":[{"id":"r","content":"a","time":1},{"id":"r","content":"b","time":2}]}""" })
         {
@@ -253,6 +309,12 @@ static partial class BridgeDiffTests
         Add(Op("notes.read", ("legacy", L2), ("dir", "$ROOT/n2"), ("id", "a")));
         Add(Op("notes.set", ("legacy", L3), ("dir", "$ROOT/n3"), ("id", "a"), ("note", "x")));
         Add(Op("notes.readNotes", ("file", L2)));
+        string ambiguous = "$ROOT/ambiguous-notes.json";
+        Add(Op("writeFile", ("file", ambiguous), ("text", """{"duplicate":"keep","duplic\u0061te":""}""")));
+        Add(Op("notes.read", ("legacy", ambiguous), ("dir", N), ("id", "duplicate")));
+        Add(Op("notes.set", ("legacy", ambiguous), ("dir", N), ("id", "duplicate"), ("note", "new")));
+        Add(Op("writeFile", ("file", N + "/" + JsCompat.Sha256Hex("header") + ".note"), ("text", "{\"version\":2,\"version\":1,\"preview\":\"\"}\nkeep")));
+        Add(Op("notes.set", ("legacy", L), ("dir", N), ("id", "header"), ("note", "new")));
         Add(Op("notes.readNotes", ("file", "$ROOT/none.json")));
         Add(Op("notes.writeNotes", ("file", "$ROOT/written-notes.json"), ("notes", J("""{"b":"中文","a":"x\ny","emoji":"😀","q":"\"<>&'"}"""))));
         Add(Op("notes.readNotes", ("file", "$ROOT/written-notes.json")));
@@ -387,11 +449,24 @@ static partial class BridgeDiffTests
         for (int i = 0; i < ops.Count; i++)
         {
             JsCompat.IsString(ops[i]["id"], out string id);
-            if (id == "broken" || (string)ops[i]["legacy"] == "broken")
+            if (id?.StartsWith("aci:alias-", StringComparison.Ordinal) == true && (string)ops[i]["op"] == "contact.write")
+            {
+                string zone = (string)ops[i]["input"]["fields"]["timezone"];
+                bool valid = !zone.EndsWith("/Invalid", StringComparison.Ordinal);
+                foreach (var rows in new[] { nodeResults, csResults })
+                {
+                    var saved = rows[i + 1]["value"];
+                    Check((bool)rows[i]["ok"] == valid && (bool)rows[i + 1]["ok"] &&
+                        JsCompat.IsNumber(saved?["revision"], out double revision) && revision == (valid ? 1 : 0) &&
+                        ((string)saved?["fields"]?["timezone"] ?? "") == (valid ? zone : ""),
+                        "bridge diff: zone alias persistence " + zone + (rows == nodeResults ? " Node" : " native"));
+                }
+            }
+            if (id is "broken" or "aci:extra" || (string)ops[i]["legacy"] is "broken" or "aci:extra")
                 Check(!(bool)nodeResults[i]["ok"] && !(bool)csResults[i]["ok"], "bridge diff: reject corrupted contact " + (string)ops[i]["op"]);
             if (id == "keep" && (string)ops[i]["op"] == "contact.read")
                 Check((string)csResults[i]["value"]?["fields"]?["name"] == "保留", "bridge diff: malformed input cannot clear contact fields");
-            if (id == "damaged")
+            if (id is "damaged" or "duplicate" or "header")
                 Check(JsCompat.IsNumber(nodeResults[i]["statusCode"], out double code) && code == 409 && (int?)csResults[i]["statusCode"] == 409,
                     "bridge diff: reject damaged note " + (string)ops[i]["op"] + " on both sides");
             if (id == "valid" && (string)ops[i]["op"] == "notes.read")

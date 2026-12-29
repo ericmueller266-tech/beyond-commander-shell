@@ -29,6 +29,10 @@ internal sealed class Cdp
     public object tag;                                        // 其它挂件
     public readonly HashSet<string> checkedGeminiPins = new();
     public Dictionary<string, Task<string>> navSess;          // 网页 id → 会话（顶栏用）
+    // 关闭回执可能早于网页消失。列表里仍在关闭的页面不能给其他关闭操作作保留页。
+    public readonly HashSet<string> navClosing = new();
+    public readonly HashSet<string> navCloseAccepted = new();
+    public long navCloseRevision;
     public string downloadFolder;
     // 下载记录只属于这个连接。切换环境不共享，连接释放后不保留路径。
     public sealed class Download(string id,string folder,string name)

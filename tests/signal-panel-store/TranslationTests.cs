@@ -37,6 +37,29 @@ static partial class BridgeDiffTests
         }
     }
 
+    internal static async Task CheckRequestIdioms()
+    {
+        var mock = new TranslationMock { Calls = new(), Responses = new() };
+        using var client = new HttpClient(mock);
+        var translator = new BridgeTranslation(client);
+        foreach (var (text, pay) in new[] {
+            ("我请你帮我确认一下金额。", false), ("我请你不要付款。", false), ("我请你提供订单号。", false),
+            ("我请客户再确认一次。", false), ("我请你喝咖啡。", true),
+            ("今天我请客。", true), ("今天我请你！", true), ("我请你吃饭。", true)
+        })
+        {
+            var input = new JsonObject { ["provider"]="hymt", ["text"]=text, ["to"]="en", ["context"]=new JsonArray("Them: earlier") };
+            mock.Responses.Add(new JsonObject { ["status"]=200, ["raw"]="""{"choices":[{"message":{"content":"Synthetic response"}}]}""" });
+            using var body = new MemoryStream(Encoding.UTF8.GetBytes(input.ToJsonString()));
+            var result = await translator.Post(body, default);
+            string prompt = (string)mock.Calls.Last()["body"]["messages"][0]["content"];
+            if (result.Status != 200 || mock.Calls.Count != mock.Responses.Count || !prompt.EndsWith(text) ||
+                prompt.Contains("it's on me") != pay || prompt.Contains("Them: earlier") == pay)
+                throw new Exception("Unexpected payment reference: " + text);
+        }
+        Console.WriteLine("PASS bridge request and payment references retain intended context");
+    }
+
     internal static async Task CheckTruncatedTranslations()
     {
         var mock = new TranslationMock { Calls = new(), Responses = new() };
@@ -200,6 +223,11 @@ static partial class BridgeDiffTests
         Custom("anthropic","https://example.org",Response(content));
         foreach(var url in new[]{"http://example.org","https://127.0.0.1","https://example.local","https://example.org?key=demo","https://example.org/v1/messages"})
             Custom("chat",url,Hy("not sent"));
+        int confirmed=cases.Count;
+        const string source="确实，这里可以。", accepted="Certainly, this works.";
+        Ai("openai","gpt-5",source,Hy(accepted));
+        foreach(var rejected in new[]{"Certainly!","Certainly, here is the translation: This works.","Certainly, I can help."})
+            Ai("openai","gpt-5",source,Hy(rejected),Hy(accepted));
         var pub=IPAddress.Parse("8.8.8.8");
         Check(BridgeTranslation.PublicAddresses([pub]) && !BridgeTranslation.PublicAddresses([]) &&
             new[]{"127.0.0.1","10.0.0.1","192.168.1.7","::1","::ffff:127.0.0.1","fc00::1","169.254.169.254","2001:db8::1"}
@@ -216,6 +244,9 @@ static partial class BridgeDiffTests
             mock.Calls=new();
             using var body=new MemoryStream(Encoding.UTF8.GetBytes(cases[i]["request"].ToJsonString()));
             var result=await translation.Post(body,default);
+            if (i>=confirmed && i<confirmed+4)
+                Check(result.Status==200 && (string)result.Body["text"]==accepted && mock.Calls.Count==(i==confirmed?1:2),
+                    "translation: full affirmation passes once, incomplete or unsolicited answer retries "+(i-confirmed));
             if (i==paragraphs) Check((string)result.Body["text"]==complete,"translation: preserve first paragraph");
             if (i>paragraphs && i<=paragraphs+3)
                 Check(result.Status==400 && result.Body["text"]==null,"translation: reject leaked turns "+i);

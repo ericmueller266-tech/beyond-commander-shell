@@ -66,6 +66,59 @@ test('every manifest content script is in the right bundle', () => {
   assert.ok(!/beyond-patch|sourceURL|\[bt\]/.test(main.replace(src('contentscript/wbx-main-send-guard.js'), '').replace(src('contentscript/bt-contact-key.js'), '')));
 });
 
+test('shared helpers execute once in the first matching isolated group', () => {
+  for (const bundle of [iso,fs.readFileSync(path.join(tmp,'inject/signal-desktop.js'),'utf8')]) {
+    const start=bundle.indexOf(';(function (R) {'), end=bundle.indexOf('})(globalThis.__btRuntime);',start);
+    assert.ok(start>0 && end>start);
+    const groups=[];
+    let runs=0;
+    const context={location:{hostname:'fixture.invalid'},__btRuntime:{
+      background(){},group(def,files){groups.push({def,files});},start(){}
+    },set btCopyText(fn){assert.equal(typeof fn,'function');runs++;}};
+    vm.runInNewContext(bundle.slice(start,end)+'})(globalThis.__btRuntime);',context);
+    const helpers=groups.flatMap(g=>g.files.filter(([file])=>file==='contentscript/bt-clipboard.js'));
+    assert.equal(helpers.length,2);
+    assert.equal(helpers[1],helpers[0]);
+    for(const [,run] of helpers) run.call(context);
+    assert.equal(runs,1);
+  }
+});
+
+test('Badoo guard watchdog follows the current document and restricts late injection',async()=>{
+  const worker=fs.readFileSync(path.join(tmp,'background/worker.js'),'utf8');
+  const built=JSON.parse(fs.readFileSync(path.join(tmp,'manifest.json'),'utf8'));
+  async function inspect(url, current=url) {
+    const pending=new Map(),event={addListener(){}},tab={id:7,url,status:'complete'};
+    let alerts=0,pings=0,files=0;
+    const document={documentElement:{append:()=>alerts++},getElementById:()=>null,
+      dispatchEvent:()=>{pings++;return true;},
+      createElement:()=>({style:{},setAttribute(){},append(){}})};
+    const chrome={runtime:{id:'extension',getManifest:()=>built,onConnect:event,onMessage:event},
+      storage:{local:{}},tabs:{query:async()=>[tab],get:async()=>tab,onActivated:event,onRemoved:event,onUpdated:event},
+      scripting:{executeScript:async o=>{
+        if(o.files){files++;return [];}
+        // Chrome serializes the function without its worker closure.
+        const fn=vm.runInNewContext('('+o.func+')',{document,URL,location:new URL(current),Event});
+        return [{result:fn(...(o.args||[]))}];
+      }}};
+    vm.runInNewContext(worker,{chrome,URL,BTStorage:{create:()=>({})},importScripts(){},
+      handleDrawerRequest(){},setInterval(){},clearTimeout(){},setTimeout(fn,ms){pending.set(ms,fn);}});
+    await new Promise(resolve=>setImmediate(resolve));
+    await pending.get(1500)?.();
+    const watch=[alerts,pings];
+    pending.get(500)?.();
+    // The retry timer starts ensureScripts without returning its promise.
+    await new Promise(resolve=>setImmediate(resolve));
+    return [...watch,files];
+  }
+  const regional='https://usc1.badoo.com/pt/messages/fixture';
+  const counts=[await inspect(regional),await inspect('https://web.whatsapp.com/','https://example.test/'),
+    await inspect('https://example.test/region.badoo.com/'),await inspect('https://badoo.com/messages/test'),
+    await inspect('https://web.telegram.org/k/','https://web.telegram.org/login/')];
+  console.log('guard watchdog alerts, probes, file groups',JSON.stringify(counts));
+  assert.deepEqual(counts,[[1,1,2],[0,0,0],[0,0,0],[1,1,2],[0,0,0]]);
+});
+
 test('Signal scope is stable across simultaneous first opens and failed storage writes', async () => {
   const script = fs.readFileSync(path.join(tmp, 'background/worker.js'), 'utf8');
   const profile = 'bt:chrome:profile-id';
@@ -240,6 +293,10 @@ test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1
   assert.ok(matches(['https://web.whatsapp.com/*'], 'https://web.whatsapp.com/'));
   assert.ok(!matches(['https://web.whatsapp.com/*'], 'https://web.whatsapp.com.example.com/'));
   assert.ok(matches(['https://*.facebook.com/*'], 'https://facebook.com/messages/t/1'));
+  const regional=['https://*.badoo.com/*'];
+  assert.ok(matches(regional, 'https://usc1.badoo.com:8443/pt/messages/fixture'));
+  assert.ok(!matches(regional, 'https://example.test/region.badoo.com/'));
+  assert.ok(!matches(regional, 'https://example.test/?next=https://usc1.badoo.com/'));
   assert.ok(!matches(['http://localhost:8080/*'], 'http://localhost:9090/'), 'an explicit port still has to match');
 });
 

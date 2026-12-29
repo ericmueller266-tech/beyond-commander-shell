@@ -78,10 +78,12 @@ $removeMarker = $saved.name -notcontains $marker -and (Test-Path -LiteralPath (J
 if ($removeMarker) {
     Check-Path (Join-Path $App 'Signal-web')
     Check-Path (Join-Path $App $marker)
+    # A reader can allow writes but deny deletion. Remove the selector after all
+    # file checks and before any legacy program file can be installed under it.
+    [IO.File]::Delete((Join-Path $App $marker))
 }
 foreach ($file in $restoreFiles) {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $file.Target))
     [IO.File]::Copy($file.Source,$file.Target,$true)
     if ((Get-FileHash -LiteralPath $file.Target).Hash -ne $file.Hash) { throw "Restore mismatch: $($file.Target)" }
 }
-if ($removeMarker) { [IO.File]::Delete((Join-Path $App $marker)) }

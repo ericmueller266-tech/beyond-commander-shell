@@ -136,6 +136,70 @@ internal static class StabilityTests
         Console.WriteLine("PASS translation proxy enable, disable, address change, bypass and environment settings");
     }
 
+    static void CheckAccountEncoding()
+    {
+        var temp = Directory.CreateTempSubdirectory("panel-encoding-");
+        try
+        {
+            var store = new PanelStore(temp.CreateSubdirectory("panel").FullName,temp.CreateSubdirectory("data").FullName);
+            string file = store.ConfigPath, backup = file + ".last-good";
+            JsonObject Row(int n) => new() { ["name"]="Account"+n, ["dataDir"]=Directory.CreateDirectory(Path.Combine(store.DataRoot,"Account"+n)).FullName, ["note"]="sample" };
+            var rows = new JsonArray(Row(2),Row(3));
+            foreach (bool bom in new[]{false,true})
+            {
+                store.SaveAccounts(rows);
+                byte[] good=File.ReadAllBytes(backup);
+                byte[] bad=new UTF8Encoding(bom).GetPreamble().Concat(good).ToArray();
+                int offset=bad.AsSpan().IndexOf("sample"u8);
+                if(offset<0) throw new Exception("Missing encoding fixture");
+                bad[offset]=0xff;
+                File.WriteAllBytes(file,bad);
+                bool edited=false,rejected=false;
+                try { store.MutateAccounts(items=>{edited=true;items[1]["note"]="changed";}); }
+                catch (PanelStoreException) { rejected=true; }
+                bool intact=File.ReadAllBytes(file).SequenceEqual(bad) && File.ReadAllBytes(backup).SequenceEqual(good);
+                string target=Path.Combine(temp.FullName,"moved"), pointer=Path.Combine(temp.FullName,"pointer.json");
+                File.WriteAllBytes(file,bad);
+                bool blocked=false;
+                try { StorageMigration.Run(store.Root,store.DataRoot,target,pointer,Path.Combine(temp.FullName,"launcher"),false); }
+                catch (PanelStoreException) { blocked=!File.Exists(pointer) && !Directory.Exists(target); }
+                File.Delete(file);
+                File.WriteAllBytes(backup,bad);
+                bool refused=false;
+                try { store.GetAccounts(); }
+                catch (PanelStoreException) { refused=!File.Exists(file) && File.ReadAllBytes(backup).SequenceEqual(bad); }
+                Console.WriteLine($"account encoding bom={bom} edited={edited} preserved={intact} migrationBlocked={blocked} recoveryBlocked={refused}");
+                if (edited || !rejected || !intact || !blocked || !refused) throw new Exception("Unsafe account encoding");
+                File.WriteAllBytes(backup,new UTF8Encoding(bom).GetPreamble().Concat(good).ToArray());
+                if(!JsonNode.DeepEquals(store.GetAccounts(),rows)) throw new Exception("Valid account encoding recovery failed");
+            }
+            rows[0]["note"]="中文";
+            store.SaveAccounts(rows);
+            var complete=File.ReadAllBytes(backup);
+            int cut=complete.AsSpan().IndexOf("中文"u8);
+            if (cut<1) throw new Exception("Missing split character fixture");
+            foreach(int kept in new[]{1,2})
+            {
+                var fragment=complete[..(cut+kept)];
+                var changed=(byte[])fragment.Clone();
+                changed[0]=(byte)' ';
+                File.WriteAllBytes(file,changed);
+                bool stopped=false;
+                try { store.GetAccounts(); } catch(PanelStoreException) { stopped=true; }
+                if(!stopped || !File.ReadAllBytes(file).SequenceEqual(changed) || !File.ReadAllBytes(backup).SequenceEqual(complete))
+                    throw new Exception("Different account prefix must not be overwritten");
+                File.WriteAllBytes(file,fragment);
+                var recovered=store.GetAccounts();
+                if(!JsonNode.DeepEquals(recovered,rows) || !JsonNode.DeepEquals(new PanelStore(store.Root,store.DataRoot).GetAccounts(),rows) ||
+                    !File.ReadAllBytes(backup).SequenceEqual(complete) ||
+                    !Directory.EnumerateFiles(store.Root,"accounts.json.broken-*").Any(p=>File.ReadAllBytes(p).SequenceEqual(fragment)))
+                    throw new Exception("Exact truncated account prefix must be preserved and recovered");
+            }
+            Console.WriteLine("PASS account encoding preserves primary and backup on invalid input and recovers exact split prefixes");
+        }
+        finally {temp.Delete(true);}
+    }
+
     static void CheckProfileOwnership()
     {
         var root = Directory.CreateTempSubdirectory("panel-ownership-");
@@ -165,7 +229,20 @@ internal static class StabilityTests
                 accepted.Add(label);
             }
             static bool EqualsBytes(byte[] a, byte[] b) => a == null ? b == null : b != null && a.SequenceEqual(b);
+            JsonArray Shared(string field)
+            {
+                var rows = Valid();
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    rows[i]["cdpPort"] = 9302 + i;
+                    rows[i]["webPort"] = 7802 + i;
+                }
+                rows[1][field] = rows[0][field].DeepClone();
+                return rows;
+            }
             foreach (var (label, conflict) in new (string, JsonArray)[] {
+                ("shared storage number", Shared("cdpPort")),
+                ("shared web port", Shared("webPort")),
                 ("same directory", new(Profile("Account2", external), Profile("Account3", external + "\\"))),
                 ("same name", new(Profile("Account3", external), Profile("account3", managed, false))),
                 ("managed import", new(Profile("Account2", managed))),
@@ -188,6 +265,7 @@ internal static class StabilityTests
             if (!JsonNode.DeepEquals(store.GetAccounts(), Valid())) throw new Exception("Independent profiles were not restored");
             if (accepted.Count != 0) throw new Exception("Unsafe profile operations: " + string.Join(", ", accepted));
             Console.WriteLine("PASS account names and directories isolated on read, write and recovery");
+            Console.WriteLine("PASS separate account numbers and web ports on read, write and recovery");
         }
         finally { root.Delete(true); }
     }
@@ -234,10 +312,137 @@ internal static class StabilityTests
         finally { root.Delete(true); }
     }
 
+    static void CheckAmbiguousSnapshots()
+    {
+        var root = Directory.CreateTempSubdirectory("bridge-snapshots-");
+        try
+        {
+            var contacts = new ContactStore(root.FullName);
+            string path = contacts.FileFor("legacy"), target = contacts.FileFor("aci:current");
+            var failures = new List<string>();
+            void Reject(string label, string file, string raw, Action operation, string created = null)
+            {
+                byte[] before = Encoding.UTF8.GetBytes(raw);
+                File.WriteAllBytes(file, before);
+                bool refused = false;
+                try { operation(); } catch (BridgeHttpException) { refused = true; }
+                bool changed = !File.ReadAllBytes(file).SequenceEqual(before);
+                bool copied = created != null && File.Exists(created);
+                if (!refused || changed || copied)
+                    failures.Add($"{label} refused={refused} changed={changed} copied={copied}");
+            }
+            const string row = """{"revision":1,"fields":{},"records":[{"id":"a","time":1,"content":"keep"}],"rec\u006frds":[]}""";
+            const string field = """{"revision":1,"fields":{"name":"keep","name":""},"records":[]}""";
+            const string valid = """{"revision":1,"fields":{"name":"ok"},"records":[{"id":"a","time":1,"content":"a"},{"id":"b","time":2,"content":"b"}]}""";
+            Reject("records", path, row, () => contacts.Write("legacy", contacts.Read("legacy")));
+            Reject("field", path, field, () => contacts.Write("legacy", contacts.Read("legacy")));
+            Reject("adopt", path, row, () => contacts.Adopt("aci:current", "legacy"), target);
+            string legacy = Path.Combine(root.FullName, "notes.json");
+            var notes = new LocalNotesStore(legacy, root.FullName);
+            Reject("notes", legacy, """{"a":"keep","a":""}""", () => notes.Set("a", "new"), notes.FileFor("a"));
+            Reject("header", notes.FileFor("b"), "{\"version\":2,\"version\":1,\"preview\":\"\"}\nkeep", () => notes.Set("b", "new"));
+            if (failures.Count > 0) throw new Exception("Ambiguous snapshots: " + string.Join(", ", failures));
+            File.WriteAllText(path, valid);
+            contacts.Adopt("aci:current", "legacy");
+            var saved = contacts.Write("aci:current", contacts.Read("aci:current"));
+            if (saved["records"].AsArray().Count != 2 || (string)saved["fields"]["name"] != "ok" ||
+                (double)saved["revision"] != 2 || File.ReadAllText(path) != valid)
+                throw new Exception("Valid contact recovery failed");
+            File.WriteAllText(legacy, """{"a":"restored"}""");
+            string text = new string('a', 79) + "😀";
+            if (!notes.TrySet("a", text, true, "restored") || notes.Read("a") != text ||
+                notes.Read("a", true) != LocalNotesStore.NotePreview(text) ||
+                (string)JsCompat.Parse("""{"a":"old","a":"last"}""")["a"] != "last")
+                throw new Exception("Valid note recovery or JS compatibility failed");
+            Console.WriteLine("PASS ambiguous contact and note snapshots keep original bytes, valid recovery and JS semantics");
+        }
+        finally { root.Delete(true); }
+    }
+
+    static void CheckRecoveredAccountData()
+    {
+        var root = Directory.CreateTempSubdirectory("bridge-recovery-");
+        try
+        {
+            var store = new PanelStore(root.CreateSubdirectory("panel").FullName, root.CreateSubdirectory("profiles").FullName);
+            var places = new PanelPlaces { Here = root.FullName, Root = store.Root, UseSystem = false, Env = _ => null,
+                UserProfile = root.FullName, LocalAppData = root.FullName };
+            var panel = new PanelApp(store, places);
+            var failures = new List<string>();
+            foreach (string kind in new[] { "contacts-v1", "notes-v2", "translation-vault", "results", "lan-data" })
+            {
+                store.SaveAccounts(new JsonArray());
+                var backup = File.ReadAllBytes(store.ConfigPath + ".last-good");
+                string oldName = panel.NewAccount();
+                int oldId = (int)store.GetAccounts().Single()["cdpPort"];
+                string Base(int id) => kind switch
+                {
+                    "contacts-v1" or "notes-v2" => Path.Combine(store.Work, kind, id.ToString()),
+                    "results" => Path.Combine(store.Root, "transcription-data", kind, id.ToString()),
+                    _ => Path.Combine(store.Root, kind, id.ToString())
+                };
+                string dir = Directory.CreateDirectory(Base(oldId)).FullName;
+                if (kind == "contacts-v1")
+                    new ContactStore(dir).Write("aci:shared", JsCompat.Parse("""{"revision":0,"fields":{"name":"prior"},"records":[]}"""));
+                if (kind == "notes-v2")
+                    new LocalNotesStore(Path.Combine(store.Work, "notes.json"), dir).Set("cid", "prior");
+                string marker = Path.Combine(dir, "marker");
+                File.WriteAllText(marker, "keep");
+                // The backup may predate the last successful primary write.
+                File.WriteAllBytes(store.ConfigPath + ".last-good", backup);
+                File.Delete(store.ConfigPath);
+                string nextName = panel.NewAccount(desktopOnly: true);
+                int nextId = (int)store.GetAccounts().Single()["cdpPort"];
+                bool exposed = kind switch
+                {
+                    "contacts-v1" => (string)new ContactStore(Base(nextId)).Read("aci:shared")["fields"]["name"] == "prior",
+                    "notes-v2" => new LocalNotesStore(Path.Combine(store.Work, "notes.json"), Base(nextId)).Read("cid") == "prior",
+                    _ => File.Exists(Path.Combine(Base(nextId), "marker"))
+                };
+                if (oldName == nextName || oldId == nextId || exposed || File.ReadAllText(marker) != "keep")
+                    failures.Add($"{kind} reused={oldId == nextId} exposed={exposed}");
+                Directory.Move(dir, Path.Combine(root.FullName, "saved-" + kind));
+            }
+            if (failures.Count > 0) throw new Exception("Recovered identity: " + string.Join(", ", failures));
+            Console.WriteLine("PASS recovered account list never assigns retained bridge data to a new account");
+        }
+        finally { root.Delete(true); }
+    }
+
+    static void CheckBridgeIdentity()
+    {
+        var root = Directory.CreateTempSubdirectory("bridge-identity-");
+        try
+        {
+            var runner = new AccountRunner(new PanelStore(root.FullName, root.FullName),
+                new PanelPlaces { Here=root.FullName, Root=root.FullName, UseSystem=false, Env=_=>null });
+            int reached = 0;
+            runner.FindSignal = () => { reached++; return null; };
+            bool Refused(JsonNode id)
+            {
+                var row = new JsonObject { ["name"]="Account3", ["dataDir"]=root.FullName, ["webPort"]=7803, ["cdpPort"]=id };
+                try { runner.StartOne(row).GetAwaiter().GetResult(); }
+                catch (PanelStoreException ex) { return ex.PublicMessage == "账号资料编号无效，请核对后重试。"; }
+                throw new Exception("Unexpected account launch");
+            }
+            int rejected = new JsonNode[] { null, 0, -1, "broken", 65536, 9222.5, "9223.2" }.Count(Refused);
+            Console.WriteLine($"Bridge identity rejected={rejected} reached={reached}");
+            if (rejected != 7 || reached != 0) throw new Exception("Invalid profile reached client selection");
+            if (Refused(9222) || Refused("9223") || reached != 2) throw new Exception("Legacy account unavailable");
+            Console.WriteLine("PASS bridge identity checked before client selection, valid legacy ids preserved");
+        }
+        finally { root.Delete(true); }
+    }
+
     public static void Run()
     {
+        CheckBridgeIdentity();
+        BridgeDiffTests.CheckRequestIdioms().GetAwaiter().GetResult();
+        CheckRecoveredAccountData();
+        CheckAmbiguousSnapshots();
         CheckNestedAccountDelete();
         CheckProfileOwnership();
+        CheckAccountEncoding();
         CheckQueueCancellation().GetAwaiter().GetResult();
         BridgeDiffTests.CheckTruncatedTranslations().GetAwaiter().GetResult();
         CheckCurrentSystemProxy().GetAwaiter().GetResult();

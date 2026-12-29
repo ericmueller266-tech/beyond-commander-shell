@@ -243,6 +243,14 @@ internal sealed partial class PanelApp
         public List<string> Names, Bridges; public string Stamp; public bool KeepDefault;
     }
     readonly Dictionary<string, DateTime> updLive = new(), updBridge = new();
+    Dictionary<string, AccountProfile> updateProfiles = new();
+    void ForgetUpdate(string name)
+    {
+        updLive.Remove(name);
+        updBridge.Remove(name);
+        updPending?.Names.Remove(name);
+        updPending?.Bridges.Remove(name);
+    }
     DateTime? updNext, updExeAt, updDefaultAt;
     string updExe, updStamp;
     UpdateJob updPending;
@@ -284,13 +292,7 @@ internal sealed partial class PanelApp
             // 只作废停止前的运行历史和待恢复计划。之后用户重新启动的实例仍可参与下次更新。
             lock (updateGate)
             {
-                foreach (string name in stoppedSinceScan)
-                {
-                    updLive.Remove(name);
-                    updBridge.Remove(name);
-                    updPending?.Names.Remove(name);
-                    updPending?.Bridges.Remove(name);
-                }
+                foreach (string name in stoppedSinceScan) ForgetUpdate(name);
                 stoppedSinceScan.Clear();
             }
             if (updExe == null || updExeAt == null || (now - updExeAt.Value).TotalSeconds >= 60)
@@ -302,6 +304,11 @@ internal sealed partial class PanelApp
             string exe = updExe;
             if (exe == null) return;
             var accounts = Store.GetAccounts().OfType<JsonObject>().Where(a => Regex.IsMatch(S(a["name"]), "^Account[0-9]+$")).ToList();
+            // 运行历史和两段恢复任务属于当时那份资料，不能移交给同名的新账号。
+            var profiles = accounts.ToDictionary(a => S(a["name"]), AccountProfile.From);
+            foreach (var (name, previous) in updateProfiles)
+                if (!profiles.TryGetValue(name, out var current) || current != previous) ForgetUpdate(name);
+            updateProfiles = profiles;
             var mains = Procs("Signal.exe").Where(p => !string.IsNullOrEmpty(p.CommandLine) && !Regex.IsMatch(p.CommandLine, @"(?:^|\s)--type(?:=|\s)", RegexOptions.IgnoreCase)).ToList();
             var index = new BeyondUpdateIndex();
             foreach (var p in mains) index.AddMain(p.CommandLine);
@@ -377,7 +384,9 @@ internal sealed partial class PanelApp
                         lock (updateGate)
                         {
                             if (stoppedSinceScan.Contains(name)) continue;
-                            int pid = StartAfterUpdate(a, exe);
+                            var latest = Runner.FindAccount(name);
+                            if (latest == null || AccountProfile.From(latest) != profiles[name]) continue;
+                            int pid = StartAfterUpdate(latest, exe);
                             Store.UpdateRuntime(name, new JsonObject { ["name"] = name, ["signalPid"] = pid, ["bridgePid"] = 0 });
                         }
                         Store.Log("Signal 更新后已重新打开 " + name);
@@ -406,7 +415,7 @@ internal sealed partial class PanelApp
                     {
                         if (stoppedSinceScan.Contains(name)) continue;
                         Queue.AccountErrors[name] = "";
-                        Queue.Enqueue(name);
+                        Queue.Enqueue(name, profiles[name]);
                     }
                     Store.Log("Signal 更新后 " + name + " 的网页端没有自己连上，重新启动网页端");
                 }
