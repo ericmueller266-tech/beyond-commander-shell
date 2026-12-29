@@ -36,14 +36,23 @@ async function open(browser,i){
    const call=session.send.bind(session);
    session.send=async (method,opts)=>{
      const start=now();
+     // Only the diagnostic mock uses this wrapper. It separates synchronous
+     // editor code from the entire runtime round trip on the driver clock.
+     const read=method==='Runtime.evaluate'&&opts.expression.includes('data-bt-read')&&opts.returnByValue;
+     if(read)opts={...opts,expression:'(()=>{const begin=performance.now();const value=('+opts.expression+');return [value,performance.now()-begin]})()'};
      const result=await call(method,opts);
+     if(read&&Array.isArray(result.result?.value)){
+       const [value,duration]=result.result.value;
+       result.result.value=value;
+       trace.push(['read',duration,start,now()]);
+     }
      if(method==='Runtime.evaluate'){
        if(opts.expression.startsWith('typeof __btPump') && Array.isArray(result.result?.value)){
          for(const item of result.result.value)if(['fetch','verifyDraft','checkDraft'].includes(item.op))
            trace.push([item.op,item.id,item.data?.stage,now()]);
        }else if(opts.expression.startsWith('__btReply(')){
          trace.push(['reply',Number(opts.expression.split('(')[1].split(',')[0]),start,now()]);
-       }else if(opts.expression.includes('data-bt-read'))trace.push(['read',0,start,now()]);
+       }
      }
      return result;
    };
@@ -144,12 +153,12 @@ async function memory(){
  }finally{await browser.close();}
 }
 async function trace(){
- for(const count of [1,30,50,50]){
+ for(const [count,scroll,round] of [[1,true,1],[30,true,1],[50,true,1],[50,false,2],[50,false,3],[50,true,4]]){
    const browser=await chromium.launch();
    try{
      const tabs=[];
      for(let i=0;i<count;i++)tabs.push(await open(browser,i));
-     for(const t of tabs)await t.page.evaluate(()=>{
+     if(scroll)for(const t of tabs)await t.page.evaluate(()=>{
        let i=0;
        const list=document.querySelector('#conversation-message-list');
        function move(){list.scrollTop=(i*17)%16000;if(++i<900)requestAnimationFrame(move);}
@@ -185,7 +194,9 @@ async function trace(){
          const stop=events.find(e=>e[0]==='click'&&e[1]==='go')[3];
          const start=events.filter(e=>e[3]<=stop&&e[2]&&e[0]===(t.click?'click':'keydown')).at(-1)[3];
          const phases=t.trace.filter(e=>e[3]>=start&&e[3]<=stop+10);
-         record('timing',{count,i,route:i%12,click:t.click,fill:t.fill,send:stop-start,start,stop,events,trace:t.trace,phases});
+         const reads=phases.filter(p=>p[0]==='read'&&p[2]>=start-1);
+         assert(reads.length>0&&reads.every(p=>Number.isFinite(p[1])&&p[1]>=0));
+         record('timing',{scroll,round,count,i,route:i%12,click:t.click,fill:t.fill,send:stop-start,start,stop,events,trace:t.trace,phases});
        }
      }
      console.log('finished',count,errors.length);

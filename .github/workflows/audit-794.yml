@@ -8,72 +8,63 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 10
+  latency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-node@v4
         with:
-          dotnet-version: '8.0.408'
-      - name: Measure buffer copies in a disposable process
-        shell: pwsh
+          node-version: 22
+      - name: Prepare comparisons
         run: |
+          mkdir numeric
+          git fetch --depth=1 --no-tags origin "$BASE"
+          git worktree add --detach comparison "$BASE"
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          { echo "$ImageOS $ImageVersion $(node -v) $(nproc)"; free -m; uptime; } > numeric/runner.txt
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if ($LASTEXITCODE) {throw 'inject build'}
-          Set-Content tests/launch/BufferEntry.cs 'namespace BeyondShell; internal class BufferEntry { static Task Main() => Core.CheckPatchBuffers(); }'
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o verify -p:StartupObject=BeyondShell.BufferEntry *> build.txt
-          if ($LASTEXITCODE) {
-            Get-Content build.txt | Select-String -Pattern '([a-zA-Z.]+\.cs\([0-9,]+\): error [A-Z0-9]+)' | ForEach-Object { Write-Host "::notice::$($_.Matches[0].Groups[1].Value)" }
-            throw 'compiler'
-          }
-          & ./verify/LaunchSmoke.exe *> measured.txt
-          $result=$LASTEXITCODE
-          Get-Content measured.txt | Select-String 'Buffer size=|PASS response buffer|Exception:|PatchBuffers.cs:line' | ForEach-Object {Write-Host "::notice::$($_.Line -replace '^.*PatchBuffers.cs:line','line')"}
-          if($result){throw 'response buffer fixture'}
-  scope:
+      - name: Check instrumented round trips with active and idle pages
+        run: |
+          node --test tests/stability-registry.cjs
+          node tests/e2e/audit-794.cjs payload/resources/app/patch/inject trace
+          python - <<'PY'
+          import statistics as st,json
+          samples=[json.loads(l) for l in open('numeric/trace.jsonl')]
+          for rnd in range(1,5):
+              rows=[r for r in samples if r['count']==50 and r['round']==rnd]
+              assert len(rows)==50
+              slow=max(rows,key=lambda r:r['send'])
+              print('::notice::',rnd,rows[0]['scroll'],st.median(r['send'] for r in rows),slow['route'],slow['i'],slow['send'],[(round(p[1],2),round(p[3]-p[2],2)) for p in slow['phases'] if p[0]=='read'])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnostic
+          path: numeric
+          retention-days: 30
+  review:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Locate data ownership and closed-tab cleanup
+      - name: Check review and classification boundaries
         run: |
+          git fetch --depth=1 --no-tags origin "$BASE"
+          git diff --check "$BASE" HEAD
+          git diff --stat "$BASE" HEAD
           python - <<'PY'
-          from pathlib import Path
-          import subprocess,re
-          def grep(pattern):
-            s=subprocess.run(['git','grep','-nE',pattern,'--','src/Core','tests/launch'],capture_output=True,text=True).stdout
-            print('::notice::',pattern,[x.split(':')[0].split('/')[-1]+':'+x.split(':')[1] for x in s.splitlines()][:20])
-          grep('guardMisses|inputLocks|injectRepairs')
-          grep('RunPatchFetch|PatchAttempt|CheckFinalHardening')
-          for r in Path('tests/fixtures/regressions.tsv').read_text().splitlines()[1:]:
-            key,level,_,path,anchor=r.split('\t')
-            if level=='P1':
-              code=Path(path).read_text()
-              if code.count(anchor)>1:print('::notice::ambiguous',key,path,[(i+1,l.strip()[:90]) for i,l in enumerate(code.splitlines()) if anchor in l][:4])
-          PY
-      - name: Validate archive and split out recovery and exceptional samples
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python - <<'PY'
-          import os,re,subprocess,json,csv,io,zipfile,statistics,hashlib
-          repo=os.environ['GITHUB_REPOSITORY']
-          blob=subprocess.check_output(['gh','api','repos/'+repo+'/actions/artifacts/18122426862/zip'])
-          z=zipfile.ZipFile(io.BytesIO(blob))
-          assert z.testzip()==None
-          def rows(name):return list(csv.reader(io.StringIO(z.read(name).decode('utf-8-sig'))))[1:]
-          from collections import Counter
-          print('::notice::',hashlib.sha256(blob).hexdigest(),len(z.namelist()),Counter(r[6] for r in rows('coverage.csv')),len(rows('historical.csv')))
-          for row in rows('net.csv'):
-            if row[0]=='52458015410' and row[3] in ['closed300000','idle','half300000']:print('net',row)
-          for k in sorted(set(r[1] for r in rows('net.csv') if r[0]=='52458015410')):
-            print('::notice::',k,[(r[2],r[3],round(float(r[5]),1),round(float(r[6]),1)) for r in rows('net.csv') if r[0]=='52458015410' and r[1]==k and r[3] in ['closed300000','idle','half300000']])
-          for k in ['A-trace.jsonl','B-trace.jsonl']:
-            print('::notice::trace',k,next(r for r in rows('slow.csv') if r[0]=='52458015410' and r[1]==k))
-          print('::notice::soak',[r[2:] for r in rows('soak.csv') if r[1]=='weekly' and r[2] in ['1','450','834']])
-          print('::notice::peak',[(n,p,role, max(float(r[9]) for r in rows('events.csv') if r[0]==n and r[4]==p and r[3]==role),sum(float(r[9])>500 for r in rows('events.csv') if r[0]==n and r[4]==p and r[3]==role)) for n in ['52458038183','52458045371'] for p in ['30','50'] for role in ['A','B']])
+          import subprocess, collections, pathlib, csv
+          files=subprocess.check_output(['git','ls-tree','-r','--name-only','$BASE'.replace('$BASE','6565eacefefc2ca6186a83f442d4345df2acf0e9')],text=True).splitlines()
+          print('::notice::root classes',collections.Counter(p.split('/')[0] if '/' in p else 'root' for p in files))
+          for root in ['frontend','src','installer','signer','tools','tests','eval','docs']:
+              rows=[p for p in files if p.startswith(root+'/')]
+              print('::notice::',root,collections.Counter(p.split('/')[1] if p.count('/')>1 else 'root' for p in rows).most_common(26),sorted([(len(pathlib.Path(p).read_bytes().splitlines()),p) for p in rows if pathlib.Path(p).suffix in ['.js','.cs','.in','.ps1','.cjs','.mjs','.py']],reverse=True)[:6])
+          r=list(csv.reader(open('tests/fixtures/regressions.tsv'),delimiter='\t'))[1:]
+          print('::notice::',[(k,f) for k,_,_,f,a in r if a=='-'],collections.Counter(f for _,pr,_,f,a in r if pr=='P0' and not f.endswith('.cjs')))
           PY
