@@ -58,7 +58,7 @@ internal sealed class PanelStore
         if (File.Exists(pointer))
         {
             JsonNode location;
-            try { location = JsonNode.Parse(StripBom(File.ReadAllText(pointer, Encoding.UTF8))); }
+            try { location = PanelPaths.ReadJson(pointer); }
             catch (JsonException) { throw new PanelStoreException("存储位置配置无效，未回退到旧目录。"); }
             if (Num(location?["version"]) != 1 || Str(location?["root"]) == "" || Str(location?["dataRoot"]) == "")
                 throw new PanelStoreException("存储位置配置无效，未回退到旧目录。");
@@ -94,7 +94,7 @@ internal sealed class PanelStore
     {
         bool isConfig = SamePath(path, ConfigPath), isRuntime = SamePath(path, RuntimePath);
         string raw;
-        try { raw = StripBom(File.ReadAllText(path, Encoding.UTF8)); }
+        try { raw = isRuntime ? StripBom(File.ReadAllText(path, Encoding.UTF8)) : PanelPaths.ReadRecordText(path); }
         catch (FileNotFoundException)
         {
             if (!isConfig) return new JsonArray();
@@ -162,7 +162,7 @@ internal sealed class PanelStore
     {
         string copy = ConfigPath + ".last-good";
         string raw;
-        try { raw = StripBom(File.ReadAllText(copy, Encoding.UTF8)); }
+        try { raw = PanelPaths.ReadRecordText(copy); }
         catch (FileNotFoundException) { return allowAbsent ? new JsonArray() : null; }
         try
         {

@@ -47,7 +47,23 @@ internal static class PanelPaths
     public static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     public static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
-    public static JsonNode ReadJson(string file) => JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8).TrimStart('\uFEFF'));
+    // 路径和账号字段一旦被替换字符改写，保存、副本和迁移都会继承错误。
+    // 保留 StreamReader 对带 BOM 的旧文件的识别，UTF-8 有坏字节时禁止继续写入。
+    static readonly Encoding StrictUtf8 = new UTF8Encoding(true, true);
+    internal static string ReadRecordText(string file)
+    {
+        try { return File.ReadAllText(file, StrictUtf8).TrimStart('\uFEFF'); }
+        catch (DecoderFallbackException)
+        {
+            throw new PanelStoreException(Path.GetFileName(file) + " 编码无效，原文件已保留，请检查备份后重试。", userFacing:true);
+        }
+    }
+    public static JsonNode ReadJson(string file) => JsonNode.Parse(ReadRecordText(file));
+    internal static JsonNode ReadLocator(byte[] bytes)
+    {
+        try { return JsonNode.Parse(StrictUtf8.GetString(bytes).TrimStart('\uFEFF')); }
+        catch (DecoderFallbackException) { throw new PanelStoreException("存储位置配置编码无效，未执行迁移。", userFacing:true); }
+    }
 
     // 先写临时文件（不能已存在），刷到磁盘，再改名替换
     public static void AtomicWrite(string file, string text)
@@ -307,7 +323,7 @@ internal static class StorageMigration
         byte[] pointerBefore = File.Exists(locator) ? File.ReadAllBytes(locator) : null;
         if (pointerBefore != null)
         {
-            var current = JsonNode.Parse(Encoding.UTF8.GetString(pointerBefore).TrimStart('\uFEFF'));
+            var current = PanelPaths.ReadLocator(pointerBefore);
             if (!PanelPaths.Same(PanelStore.Str(current?["root"]), sourceRoot) || !PanelPaths.Same(PanelStore.Str(current?["dataRoot"]), sourceData)) throw new PanelStoreException("存储配置已发生变化，请重新打开面板");
         }
         var rootSnap = Task.Run(() => Inventory(sourceRoot));

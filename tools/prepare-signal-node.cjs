@@ -378,6 +378,36 @@ if (!s.includes('function Assert-AccountPorts(')) {
   const read = '            $list = @($raw | ConvertFrom-Json)';
   once(read, read + '\n            Assert-AccountPorts $list');
 }
+// 旧工具会重写搬迁后的账号表和已删除账号记录。入口拒绝坏字节，避免把替换字符当作真实字段。
+function decodePanelRecord(bytes) {
+  let text;
+  try { text = new TextDecoder('utf-8', {fatal:true}).decode(bytes); }
+  catch { throw Error('账号或存储位置配置编码无效，已停止操作'); }
+  return JSON.parse(text);
+}
+const decoder = decodePanelRecord.toString() + '\n';
+prepareStore('storage-migrate.mjs','function decodePanelRecord(',[
+  [String.raw`const readJson = async p => JSON.parse((await fs.readFile(p, 'utf8')).replace(/^\uFEFF/, ''));`,
+    decoder + 'const readJson = async p => decodePanelRecord(await fs.readFile(p));'],
+  [String.raw`JSON.parse(pointerBefore.toString('utf8').replace(/^\uFEFF/, ''))`, 'decodePanelRecord(pointerBefore)']
+]);
+prepareStore('account-delete.mjs','function decodePanelRecord(',[
+  ['const same =',decoder+'const same ='],
+  ...['config','ledger'].map(k=>[String.raw`JSON.parse((await fs.readFile(${k},'utf8')).replace(/^\uFEFF/,''))`,
+    `decodePanelRecord(await fs.readFile(${k}))`])
+]);
+if (!s.includes('BT_PANEL_ENCODING_V1')) {
+  const strict = variable => `[IO.File]::ReadAllText(${variable},[Text.UTF8Encoding]::new($true,$true))`;
+  once('Get-Content -Raw -Encoding UTF8 -LiteralPath $StoragePointer | ConvertFrom-Json',
+    strict('$StoragePointer')+' | ConvertFrom-Json # BT_PANEL_ENCODING_V1');
+  once('        $raw = [IO.File]::ReadAllText($path)',
+    `        if ($path -eq $RuntimePath) { $raw = [IO.File]::ReadAllText($path) }
+        else {
+            try { $raw = ${strict('$path')} }
+            catch [Text.DecoderFallbackException] { throw '账号表编码无效，原文件已保留，请检查备份后重试。' }
+        }`);
+  once('Get-Content -Raw -Encoding UTF8 -LiteralPath $copy',strict('$copy'));
+}
 if(!s.includes('BT_DESKTOP_REFRESH_V2')){
   once('        Save-Accounts $items\n        return "Account$n"', '        Save-Accounts $items\n        $script:desktopView = $null # BT_DESKTOP_REFRESH_V2\n        return "Account$n"');
   s=s.replaceAll('$view = Get-DesktopView\n', '$view = Get-DesktopView | Select-Object signal,accounts\n');
