@@ -28,8 +28,17 @@ jobs:
           mkdir before
           git archive a4c6bd23396e9a0f677dfa28d34ebf808165f09c -- frontend tools | tar -x -C before
           (cd before && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          mkdir siblings
+          git archive a4c6bd23396e9a0f677dfa28d34ebf808165f09c -- frontend tools | tar -x -C siblings
+          python - <<'PY'
+          from pathlib import Path
+          f=Path('siblings/frontend/adapters/pof.js')
+          src=f.read_text().replace('for (const li of list.children) {','const large = list.childElementCount >= 100;\n        for (let li=list.firstElementChild;li;li=li.nextElementSibling) {').replace('if (list.childElementCount >= 100 && !nearScreen(li))','if (large && !nearScreen(li))')
+          f.write_text(src)
+          PY
+          (cd siblings && node tools/build-patch-bundle.cjs payload/resources/app/patch)
           rc=0
-          for arg in 'before/payload/resources/app/patch/inject' 'payload/resources/app/patch/inject before/payload/resources/app/patch/inject'; do
+          for arg in 'before/payload/resources/app/patch/inject' 'payload/resources/app/patch/inject before/payload/resources/app/patch/inject' 'siblings/payload/resources/app/patch/inject before/payload/resources/app/patch/inject' 'siblings/payload/resources/app/patch/inject payload/resources/app/patch/inject'; do
             if node tests/e2e/pof-membership.cjs $arg > "$RUNNER_TEMP/res" 2>&1; then
               [[ $arg != before* ]] || rc=1
             else
@@ -42,60 +51,3 @@ jobs:
           node --test tests/adapters.cjs
           node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject > "$RUNNER_TEMP/sites" 2>&1
           grep -c '^PASS' "$RUNNER_TEMP/sites" | sed 's/^/::notice::sites /'
-  profile:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Sample selected renderers during a separate 50-page run
-        run: |
-          set -eu
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          python - <<'PY'
-          from pathlib import Path
-          code=Path('tests/e2e/multi-page.cjs').read_text()
-          code=code.replace(' const ready=performance.now()',""" const samplers=tabs.filter((t,i)=>i%7===0);
-           for(const t of samplers){
-             await t.session.send('Profiler.enable');
-             await t.session.send('Profiler.setSamplingInterval',{interval:1500});
-             await t.session.send('Profiler.start');
-           }
-           const ready=performance.now()""")
-          code=code.replace("  console.log('PASS', ['type drafts'", """  if(pass===0 || pass===3){
-              const total={},self={};
-              for(const t of samplers){
-                const {profile}=await t.session.send('Profiler.stop');
-                const byId=new Map(profile.nodes.map(n=>[n.id,n]));
-                for(const node of profile.nodes)for(const id of node.children||[])byId.get(id).parent=node;
-                for(const n of profile.nodes){
-                  if(!n.hitCount)continue;
-                  const picked=new Set();
-                  for(let k=n;k;k=k.parent){
-                    const name=k.callFrame.functionName;
-                    if(!name || !/^[A-Za-z0-9_.$ ()-]{2,68}$/.test(name) || picked.has(name) || ['(idle)','(root)','(program)'].includes(name))continue;
-                    if(k===n)self[name]=(self[name]||0)+n.hitCount;
-                    total[name]=(total[name]||0)+n.hitCount;picked.add(name);
-                  }
-                }
-                if(pass===0)await t.session.send('Profiler.start');
-                else await t.session.send('Profiler.disable');
-              }
-              for(const group of [total,self])console.log('::notice::ticks '+pass+' '+JSON.stringify(Object.entries(group).sort((a,b)=>b[1]-a[1]).slice(0,22)));
-            }
-            console.log('PASS', ['type drafts'""")
-          Path('tests/e2e/profile.tmp.cjs').write_text(code[:code.index('async function main()')]+"""
-          (async()=>{const b=await chromium.launch();try{await run(b,null,50);}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});
-          """)
-          PY
-          rc=0
-          node tests/e2e/profile.tmp.cjs payload/resources/app/patch/inject > "$RUNNER_TEMP/diag" 2>&1 || rc=$?
-          grep '^::notice::ticks' "$RUNNER_TEMP/diag" || true
-          grep -Eo '(TimeoutError|ReferenceError|AssertionError|SyntaxError|TypeError|[a-z.0-9-]+.cjs:[0-9]+)' "$RUNNER_TEMP/diag" | head -5 | sed 's/^/::notice::/' || true
-          exit $rc

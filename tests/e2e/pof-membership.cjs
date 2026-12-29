@@ -5,8 +5,8 @@ const fs=require('node:fs'),path=require('node:path');
 
 function adapter(dir){
   const code=fs.readFileSync(path.join(dir,'../contentscript/wbx-translate.js'),'utf8');
-  const end=code.indexOf('const composerAdapter = createBTComposerAdapter(messageRules);');
-  const start=code.lastIndexOf('function resolveAdapter()',end);
+  const start=code.indexOf('const pofWhole = new WeakSet()');
+  const end=code.indexOf('function pofText(el)',start);
   assert(start>=0 && end>start);
   return code.slice(start,end);
 }
@@ -33,14 +33,9 @@ function adapter(dir){
       };
       const near=new WeakSet();
       const scans=sources.map(source=>{
-        const methods=new Function('location','$$','nearScreen','genericTexts','paintedBubble','outermostMessages','isMessageText',
-          source+'\nreturn messageRules;')(new URL('https://www.pof.com/messages/1'),s=>document.querySelectorAll(s),
-          n=>near.has(n),li=>[li],()=>false,set=>set,el=>!!el.textContent.trim());
-        return ()=>{
-          const found=new Set();
-          methods.collect(found);
-          return [...found].map(n=>n.dataset.num).join(',');
-        };
+        const scan=new Function('nearScreen','genericTexts','paintedBubble','outermostMessages',
+          source+'\nreturn pofTexts;')(n=>near.has(n),li=>li.textContent.trim()?[li]:[],()=>false,set=>set);
+        return ()=>[...scan(list)].map(n=>n.dataset.num).join(',');
       });
       const rows=Array.from({length:700},(_,i)=>make(i));
       list.append(...rows);
