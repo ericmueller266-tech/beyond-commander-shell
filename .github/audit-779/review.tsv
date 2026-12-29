@@ -489,3 +489,41 @@ eval/variant-request.txt	all	旧四组量化和温度对照，单独分支条件
 eval/results/run-1/provenance.txt	all	旧运行 45716053970 对应 af017e7 与 a8b928c，llama b9196。
 eval/results/run-2/provenance.txt	all	旧运行 45721111075 对应 093e780 与 0d45fc0，仅历史。
 eval/results/run-3/provenance.txt	all	旧运行 45721687981 对应 20c84a1 与 1be04d6，不能作为 779 的新样本。
+eval/AUDIT.md	all	旧补丁 bcacc84 翻译问题清单，核对换通道、引用、清洗和模板在 779 已有不同执行路径。
+eval/PLAN.md	all	历史方案六方向与混元重跑，旧分支及付费验证不执行。对照现有渠道明确选择并保留原文。
+eval/REPORT.md	all	旧 700 题自动评分，核对 8×700 来源、数字退化和盲评待做。报告未人工确认，不转用为候选结果。
+eval/baseline.cjs	all	原始 HyMT 模板和参数、超时、Edge 及 Google 查询固定作历史对照，不调用实际服务。
+eval/build-items.mjs	all	三语轮转，尾部各减英西一道，歧义按参考方向拆分，检查重复编号与空文本。
+eval/run.mjs	all	1–83 分片、复跑文件与进程采样，84–178 模型和网络请求，末段重试、分片落盘和汇总。续跑未按模型或题库内容哈希隔离。
+eval/score.py	all	载入拒重，失败置空。规则按数字、语言和长度粗判，聚合区分已跑和有译文。配对按交集，盲评乱序独立输出，人工质量未知。
+eval/variants.py	all	四类模型配置交集比较，缺 COMET 不出均分、失败零分保留，内存取采样最高，空交集无 chrF。
+tests/test_eval_score.py	all	临时分片和模拟评分核对重复、大小写、分母、空交集、失败样本、内存及延迟。
+tests/eval-run.cjs	all	临时目录以模拟 fetch 验证断点续跑、冲突编号、无尾行符和畸形分片，原始文件保留。
+tools/compact-channels.cjs	all	网页桥只列免费和已配置通道，保留各聊天设置。提示词保存失败回退，摘要掩码，旧统一通道标签移除。
+tools/composer-scope.cjs	all	弹窗归属、引用节点与版本、挂载、附件身份和编辑目标，异步任务凭票号写回。核对新手势才允许改引用。
+tools/diagnostic-privacy.cjs	all	日志和失败记录归并到有限类别，导出剔除账号及设置。检测模型去日期前缀，服务错误删原文。
+tools/draft-shortcut.cjs	all	F 键和 Alt 组合，排除输入法、系统键和重复。按聊天恢复设置，仅触发翻译，回车由发送保护接管。
+tests/composer-scope.cjs	all	跨语种缓存键，临时消息和过期清理，引用更换、遮挡与新输入模拟。
+tests/diagnostic-privacy.cjs	all	日期后缀的模型、异常模型和旧日志二次投影，断言合成敏感文字未输出。
+tests/e2e/draft-shortcut.cjs	all	Signal 控件隔离 F8，WhatsApp 原生编辑用 Alt+T 含 IME、重复、点击、回车三次提交，重载后原文不发。
+tools/signal-chat-split.cjs	all	客户时区下按天、周一、月和字符数分段，单条不可拆，手写 ZIP 头和 CRC。原代码每行新建日期格式对象。
+tools/signal-login-wording.cjs	all	恢复暂停、首次可见自动重连一次，等 45 秒显示重试，扫码时清旧等待。网络失败后轮询降频。
+tools/signal-panel-entry.cjs	all	新账号与已有账号选择分流，进入前刷备注，失败复用待打开账号，导入账号仅脱离保留原档。
+tools/prepare-bubbles.cjs	all	依赖准备阶段唯一锚点，注入气泡样式和三种色调，刷新会话时重画。
+tools/europe-languages.cjs	all	按固定锚点插入两套菜单及 Node 语言名，防重复。
+tools/europe-languages.json	all	逐个核对 39 行三列语言映射，实际服务支持范围另计。
+tools/bubble-design.cjs	all	内容与操作栏色彩、留出时间戳、尺寸订阅、预览和持久化。背景限 12MB 转 WebP，未限制源像素数和所有图片峰值。
+tests/e2e/signal-history.mjs	all	准备后服务用 VM 测临时与持久译文、切目标及重试，原生导出处理缺页、交集恢复与历史裁剪。
+tools/assets/city-view.js	all	选最近已收录景点，大于 12km 二次提示，外链隔离，无自动打开。天气码异常回退待核。
+tools/assets/signal-choices.js	all	共享选择按账号与修订号同步，先核密钥一致和设置窗状态，失败还原。自定义免密通道和停用值还受过滤。
+tools/assets/signal-rail.js	all	工具栏和快捷回复互斥，折叠时收面板，快捷回复限插入，绑定客户面板、翻译和计时器。调取小窗由宿主处理。
+frontend/core/phone-shot.js	all	1–310 图像局部取色和状态栏绘制，311–557 信号快照，后段闭合对话框按票号加载。限文件大小和解码后像素，确认插入不直接发送；大图解码峰值需保留。
+frontend/core/contact-brief.js	all	弱表按锚点、备注及联系人复用，时区错误省略。闭合影子树，复制前重新核对且需要可信点击。
+frontend/core/rail-language.js	all	按会话语言绘制图标与单字，空会话回标志，未解析不沿用旧名称。
+frontend/core/rail-menu.js	all	谷歌入口要求可信事件，宿主与独立网页分流。固定项按序写，更多及右键、尺寸和顺序同步，布局存储慢返回可能影响在途操作。
+frontend/core/rail-icons.js	all	静态 SVG 节点不解析 HTML，目标区分历史按钮，手机截图路径由前置函数提供。
+frontend/core/rail-panel.css	all	面板三列自适应，状态取运行、命中、失败颜色，长工作区省略。
+frontend/core/rail-replies.css	all	吸顶搜索、选中或悬停显示操作，三行缩略及长字换行。
+frontend/core/rail-language.css	all	中英文名称与单字样式、中文提醒色、无语言的 SVG 和键盘焦点。
+frontend/core/rail-settings.css	all	首尾吸附和卡片列布局。旧密钥样式应再核动态类名再删。
+frontend/core/productivity.css	all	遮罩面板限高可滚，回复工具只读预览和提示。窄屏切单列，主题来自系统及显式覆盖。

@@ -17,7 +17,7 @@ tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、语音回执
 tests/e2e/signal-translation.mjs	all	复查全文与补齐提醒依赖后的发送函数。单次查看拒发和恢复不得提前确认；vm 不能代替原生按键。
 tests/e2e/sites-send-safety.cjs	all	保留原站点、启动表单验证，M2 比较交付数，增加 C1 五种入口和失败恢复。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
-tests/fixtures/regressions.tsv	all	逐项核对原 259 条和新增 48 条，D15、D16 区分 LAN 查看和本地写入失败。
+tests/fixtures/regressions.tsv	all	259 条旧记录与 49 条新增记录，新增 P3 的路径在准备网页桥的步骤实跑。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
 tests/stability-registry.cjs	all	保留全部历史记录及 17 条新增 P0，增加 I2 的定位检查。
@@ -135,3 +135,7 @@ src/SignalBridge/BridgeAdultGifs.cs	all	本机各账号保留共用文件，LAN 
 tests/signal-panel-store/AdultGifTests.cs	all	临时目录内两个桥，模拟素材响应，核对本机与局域网记录隔离和只读共享下删除失败重试。
 tests/audit-hardening.test.cjs	all	启动探测前重新读取状态后按账号唯一、目录、两个端口核对复原身份。配合实际 PS 恢复。
 tests/signal-prepared-storage.mjs	all	嵌套目录和同一存储下兄弟目录分别测试，拒绝后核对来源与目标位置无变化。
+.github/audit-779/resources.py	all	两树核对历史数据、图片、字库、第三方和生成物。T2 词表按改前及改后分别记摘要。文件名引用不涵盖动态拼接。
+.github/audit-779/export.mjs	all	跨纽约夏令时固定 2500 条，核对四模式正文与文件名，六轮两种先后顺序记录耗时和构造数。
+tools/signal-chat-split.cjs	all	日期格式器仅限本次导出，按会话时区转换，首尾时间各取一次。文件名、内容、分卷数量保持。
+installer/signal-tests/chat-split.test.mjs	all	四模式按索引逐条比对不丢不重，代理统计格式器并在 finally 还原，原 CRC 和个数断言均保留。

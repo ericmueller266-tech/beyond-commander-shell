@@ -31,7 +31,9 @@ csv.field_size_limit(16 * 1024 * 1024)
 for name, row in inventory.items():
     file = Path(name)
     ext = file.suffix.lower()
-    if name.startswith('eval/results/'):
+    if name == 'eval/testset/items.jsonl':
+        kind = 'testset'
+    elif name.startswith('eval/results/'):
         kind = 'history'
     elif name.startswith('docs/audit') and ext == '.csv':
         kind = 'tables'
@@ -58,7 +60,7 @@ for name, row in inventory.items():
     sha = hashlib.sha256(raw).hexdigest()
     num = 0
     note = ''
-    if kind in ('history', 'tables'):
+    if kind in ('history', 'tables', 'testset'):
         text = raw.decode('utf-8-sig')
         if ext == '.json':
             data = json.loads(text)
@@ -76,8 +78,9 @@ for name, row in inventory.items():
             origin = next((p for p in file.parents if (p/'provenance.txt').is_file()), None)
             if origin:
                 note += ' ' + ' '.join((origin/'provenance.txt').read_text().splitlines()[:2])
-        if kind == 'tables' or file.name in ('scores.jsonl','human-review-sheet.csv'):
-            print('::notice title=Records::',name,num,note)
+        if kind == 'testset':
+            assert num == 700
+            note = 'eval/build-items.mjs'
     elif kind == 'vendor':
         license_file = Path(name+'.LICENSE')
         assert 'MIT License' in license_file.read_text()
@@ -112,6 +115,10 @@ with (root/'resources.tsv').open('w',encoding='utf8') as f:
     tsv.writerow(('文件','类型','Git 版本','SHA256','字节','历史条目或行','来源与格式','文件名引用，动态加载另核'))
     tsv.writerows(items)
 print('::notice title=Groups::',dict(counts))
+print('::notice title=Tables::'+'%0A'.join(f'{p} {n} {note}' for p,k,_,_,_,n,note,_ in items
+    if k=='tables' or Path(p).name in ('scores.jsonl','human-review-sheet.csv')))
+print('::notice title=Formats::',dict(Counter(Path(p).suffix for p,k,*_ in items if k=='history')))
+print('::notice title=Notes::'+'%0A'.join(p for p,k,*_ in items if k=='history' and Path(p).suffix in ('.txt','.md')))
 entries = [f'{p} {note} refs={refs}' for p,k,_,_,_,_,note,refs in items if k in ('asset','vendor','generated')]
-for i in range(0,len(entries),6):
-    print('::notice title=Asset::'+'%0A'.join(entries[i:i+6]))
+for i in range(0,len(entries),10):
+    print('::notice title=Asset::'+'%0A'.join(entries[i:i+10]))

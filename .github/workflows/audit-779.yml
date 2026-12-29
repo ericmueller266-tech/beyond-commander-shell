@@ -53,7 +53,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','62c08a2d797a4287edd712c78c02ccce4f8b6c89')
+          revised=read_notes('candidate-review.tsv','cbd4cf01d66ca258563fb6b1b1ce78cb8aa3c6af')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -140,7 +140,7 @@ jobs:
           git grep -nIE 'scLoginPage\(|composerFont|Pictographs\.woff2|Icons\.ReadFont' HEAD -- frontend src tests tools > evidence/callers.txt
           cp tests/fixtures/regressions.tsv evidence/candidate-registry.tsv
           git log --format='%H %s' "$BASE"..HEAD > evidence/commits.txt
-          git diff --binary "$BASE" HEAD -- src frontend tests tools installer > evidence/product-and-regressions.patch
+          git diff --binary "$BASE" HEAD -- .gitattributes src frontend tests tools installer > evidence/product-and-regressions.patch
           echo '逐文件清单保守记录已读范围。变动文件需按候选重核，历史定位不等于通过。' >> evidence/resume.txt
           cat evidence/coverage.txt >> evidence/resume.txt
       - name: Trace worker and homepage references
@@ -170,6 +170,11 @@ jobs:
               pending={p for p,_,_,_,_,todo,_ in list(csv.reader(f,delimiter='\t'))[1:] if todo}
           print('::notice title=Candidate open::Changed or new',*[p for p in left if p not in pending])
           PY
+      - name: Check retained data and resource provenance against both trees
+        run: |
+          node eval/build-items.mjs
+          git diff --exit-code --quiet HEAD -- eval/testset/items.jsonl
+          python3 .github/audit-779/resources.py
       - name: Locate pane layout and library writes in the pinned sources
         run: |
           set -eu
@@ -297,8 +302,6 @@ jobs:
                   print(*row,sep='\t',file=out)
                   print('::notice title=Bytes::',*row)
           PY
-      - name: Check retained data and resource provenance against both trees
-        run: python3 .github/audit-779/resources.py
       - name: Seal source inventory
         if: always()
         run: cd evidence && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS
