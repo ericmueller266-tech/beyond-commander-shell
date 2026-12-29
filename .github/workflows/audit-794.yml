@@ -8,6 +8,52 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
+  disconnected:
+    if: contains(github.event.head_commit.message, '[queue]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare browser and original bundle
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          git fetch --no-tags --depth=1 origin "$BASE"
+          git worktree add --detach comparison "$BASE"
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Measure disconnected queue and stable redraw
+        run: |
+          set +e
+          node tests/e2e/runtime-queue.cjs comparison/payload/resources/app/patch/inject
+          a=$?
+          node tests/e2e/runtime-queue.cjs comparison/payload/resources/app/patch/inject --desktop
+          b=$?
+          node tests/e2e/composer-render.cjs comparison/payload/resources/app/patch/inject
+          c=$?
+          node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
+          d=$?
+          echo "::notice::web=$a desktop=$b redraw-before=$c redraw-after=$d"
+          exit $((a+b+c+d))
+      - name: Classify prior diagnostic failures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import os,re,subprocess,json
+          for run in [52454575890,52455528214,52455557386]:
+            def get(path):return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path])
+            for j in json.loads(get('runs/'+str(run)+'/jobs?per_page=50'))['jobs']:
+              if j['conclusion']!='failure':continue
+              s=get('jobs/'+str(j['id'])+'/logs').decode(errors='replace')
+              print('::notice::',j['name'],run,re.findall(r"Cannot find module '[a-z-]+'|TimeoutError|[a-z-]+\\.cjs:[0-9]+|AssertionError",s)[-10:])
+          PY
   dispatch:
     if: github.ref == 'refs/heads/codex/full-audit-794' && contains(github.event.head_commit.message, '[candidate]')
     runs-on: ubuntu-latest
