@@ -24,4 +24,8 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
+          set -o pipefail
+          if ! node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject 2>&1 | tee "$RUNNER_TEMP/controls"; then
+            grep -Eo '(composer-lifetime.cjs:[0-9]+|AssertionError|TimeoutError)' "$RUNNER_TEMP/controls" | head -6 | sed 's/^/::notice::failure /'
+            exit 1
+          fi

@@ -234,6 +234,8 @@ async function closedToolbox(browser){
     const ui=await require('../fixtures/safe-panel.cjs')(page,session);
     await ui.until(s=>s.field.clickable);
     await ui.fill('field','Keep this draft');
+    await page.locator('#bt-rail [data-bt-action="more"]').click();
+    await page.getByRole('button',{name:'固定术语',exact:true}).click();
     const toggle=page.locator('#bt-rail [data-bt-action="tools"]');
     const box=page.locator('#bt-translation-productivity');
     const body=box.locator('.bp-body');
