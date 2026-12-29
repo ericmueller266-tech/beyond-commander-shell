@@ -273,6 +273,7 @@ static class AdultGifTests
             var remove = new Uri(route + "?id=SafeClip1");
             string history = Path.Combine(tmp, "adult-gif-recent.json");
             string before = File.ReadAllText(history);
+            Check(remote.Recent()["results"] is JsonArray { Count: 1 }, "another local bridge can open shared history");
             remote.Handle(new Uri(route, "search?q=dance"), "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
             using var remoteBody = new MemoryStream("""{"id":"SafeClip1","text":"fixture"}"""u8.ToArray());
             var posted = remote.Handle(new Uri("http://127.0.0.1:7803/api/conversations/c2/send-adult-gif"), "POST", false, true, remoteBody, default).GetAwaiter().GetResult();
@@ -292,6 +293,13 @@ static class AdultGifTests
             var recentAfter = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent"), "GET", false, false, Stream.Null, default).GetAwaiter().GetResult();
             Check(del.Status == 200 && (recentAfter.Body["results"] as JsonArray)?.Count == 0, "adult-gif: DELETE /api/adult-gif/recent removes entry");
             Check(JsonNode.Parse(File.ReadAllText(history)) is JsonArray { Count: 0 }, "recent delete retry reaches disk");
+            Check(remote.Recent()["results"] is JsonArray { Count: 0 }, "second bridge refreshes after delete");
+            File.WriteAllText(history, "{");
+            Check(!remote.Forget("SafeClip1") && !svc.Remember("SafeClip1") && File.ReadAllText(history) == "{",
+                "bad recent file is not replaced by recording or deletion");
+            File.WriteAllText(history, before);
+            Check(remote.Forget("SafeClip1") && JsonNode.Parse(File.ReadAllText(history)) is JsonArray { Count: 0 },
+                "recent delete retries after file recovery");
         }
         finally { try { Directory.Delete(tmp, true); } catch { } }
 

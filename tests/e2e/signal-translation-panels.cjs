@@ -88,7 +88,19 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         phrases:[{id:'first',title:'问候',group:'常用',body:'Hello!'}]
       }}));
       const {openMediaPicker}=await import('/adult-media-picker.js');
-      document.getElementById('adultGifBtn').onclick=()=>openMediaPicker({api:async()=>({revision:'18gif-r60-20261118',results:[],sourceQuery:''}),toast(){}});
+      window.recentRemovals=0;
+      document.getElementById('adultGifBtn').onclick=()=>openMediaPicker({api:async(url,options)=>{
+        if(url.startsWith('/api/adult-gif/recent')){
+          if(options?.method==='DELETE'){
+            if(++window.recentRemovals===1)throw Error('conflict');
+            return {ok:true};
+          }
+          const image={url:location.origin+'/fixture.png',w:1,h:1};
+          return {ok:true,results:window.recentRemovals<2?[{id:'gp-test',src:'gp',title:'fixture',
+            preview:image,full:image,previewKind:'image',kind:'image'}]:[]};
+        }
+        return {revision:'18gif-r60-20261118',results:[],sourceQuery:''};
+      },toast(){}});
       const {installWorkspaceTools}=await import('/workspace-tools.js');
       document.getElementById('emptyState').remove();
       document.getElementById('conversationView').classList.remove('hidden');
@@ -420,6 +432,18 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       await media.getByText('暂无可显示的热门动图').waitFor();
       const mediaBox=await media.boundingBox();
       assert.ok(mediaBox.width<=421&&mediaBox.x>=0&&Math.abs(mediaBox.x+mediaBox.width+Math.min(70,width*.1)-width)<2,JSON.stringify(mediaBox));
+      if(width===390){
+        await media.getByText('常用',{exact:true}).click();
+        await media.locator('.gif-cell').click();
+        const remove=media.locator('.adult-gif-forget');
+        await remove.click();
+        await media.getByText('移除失败，点击重试',{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>window.recentRemovals),1);
+        await remove.click();
+        await media.getByText(/还没有常用的/).waitFor();
+        assert.equal(await page.evaluate(()=>window.recentRemovals),2);
+        console.log('PASS recent selections retry from narrow Signal picker');
+      }
       await media.locator('.gif-close').click();
 
       console.log('PASS Signal translation panels',width,height);

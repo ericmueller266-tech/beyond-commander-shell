@@ -36,4 +36,19 @@ try {
   assert.notEqual(shared,two({[auth]:true}));
   assert.equal(fs.readFileSync(file,'utf8'),seed);
   console.log('PASS LAN recent storage is separate in prepared Node bridge');
+  const failure = {...fs, renameSync(){ throw Error('busy'); }};
+  const blocked = createAdultGifService({fs:failure,recentFile:file});
+  assert.equal(blocked.forget('gp-alpha'),false);
+  assert.equal(blocked.recent().results.length,2);
+  assert.equal(fs.readFileSync(file,'utf8'),seed);
+  assert.equal(local.forget('gp-alpha'),true);
+  assert.equal(other.remember('gp-beta'),true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).map(x=>x.id),['gp-beta']);
+  fs.writeFileSync(file,'{');
+  assert.equal(other.forget('gp-beta'),false);
+  assert.equal(fs.readFileSync(file,'utf8'),'{');
+  fs.writeFileSync(file,seed);
+  assert.equal(other.forget('gp-beta'),true);
+  assert.deepEqual(local.recent().results.map(x=>x.id),['gp-alpha']);
+  console.log('PASS recent delete failure, retry and cross-process refresh in Node');
 } finally { fs.rmSync(dir,{recursive:true,force:true}); }
