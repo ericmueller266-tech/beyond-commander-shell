@@ -713,8 +713,9 @@ jobs:
             try {
               await sites.checkWhatsAppAttachmentMenu(browser)
               await sites.checkAttachmentHandoff(browser)
+              await require('./tests/e2e/recovery-copy.cjs')(browser,sites.fixture)
             } finally {await browser.close()}
-          }).catch(e=>{console.error('::error::'+e.message.split('\n')[0]); process.exitCode=1})
+          }).catch(e=>{console.error('::error::'+e.message.split('\n')[0]+' '+e.stack.split('\n').find(s=>s.includes('recovery-copy.cjs:'))); process.exitCode=1})
           JS
   paste:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[paste-779]')

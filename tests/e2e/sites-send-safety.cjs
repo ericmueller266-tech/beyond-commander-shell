@@ -1727,6 +1727,7 @@ async function main(){
     await checkDrawerReconnect(browser);
     await checkWhatsAppAttachmentMenu(browser);
     await checkAttachmentHandoff(browser);
+    await require('./recovery-copy.cjs')(browser,fixture);
     await require('./startup-forms.cjs')(browser);
     await startupRoutes(browser);
     const page=await browser.newPage();
