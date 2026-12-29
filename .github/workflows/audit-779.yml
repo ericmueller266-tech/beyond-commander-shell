@@ -1502,15 +1502,15 @@ jobs:
       actions: read
       contents: read
     env:
-      ARCHIVED_SHA: 82368956e5c556074715139037ddf88680cce7a6
-      ARCHIVED_RUN: '52408976543'
+      ARCHIVED_SHA: e4999182931864075ea91b3915b8ec188eb04105
+      ARCHIVED_RUN: '52422748667'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: handoff-779-52408976543-1
+          name: handoff-779-52422748667-1
           run-id: ${{ env.ARCHIVED_RUN }}
           github-token: ${{ github.token }}
           path: handoff
@@ -1662,3 +1662,14 @@ jobs:
           path: handoff/
           retention-days: 14
           if-no-files-found: error
+      - uses: actions/download-artifact@v4
+        with:
+          name: handoff-779-${{ github.run_id }}-${{ github.run_attempt }}
+          path: checked
+      - name: Read back the final archive and match all files to the candidate
+        run: |
+          cd checked
+          cmp SHA256SUMS ../handoff/SHA256SUMS
+          sha256sum --check SHA256SUMS
+          test "$(sed -n '2p' resume.txt)" = "$GITHUB_SHA"
+          test "$(sed -n '3p' resume.txt)" = "$GITHUB_RUN_ID"
