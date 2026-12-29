@@ -734,6 +734,10 @@ jobs:
           Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $test
           $app = Join-Path $test 'signalwebapp-main'
           $patch = Resolve-Path 'installer/signal-recent.patch'
+          $service = Get-Content -Encoding utf8 (Join-Path $app 'src/adult-gif-service.js')
+          Write-Host ("::notice title=Contract::" + ($service[515..543] -join '%0A'))
+          $script = Get-Content -Encoding utf8 (Join-Path $app 'src/server.js')
+          Write-Host ("::notice title=Handler::" + ($script[474..488] -join '%0A'))
           git -C $app -c core.autocrlf=false apply --no-index --whitespace=nowarn "$patch" 2>&1 | ForEach-Object {Write-Host "::notice title=Patch::$_"}
           if ($LASTEXITCODE) {throw 'Fallback patch failed'}
           node tests/signal-recents.mjs $app 2>&1 | ForEach-Object {Write-Host "::notice title=Fallback::$_"}
