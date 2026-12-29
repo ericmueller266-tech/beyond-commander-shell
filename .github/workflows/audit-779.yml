@@ -53,7 +53,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','2b22ce8a0b1c9e26e083d59be72b55a34df44b1d')
+          revised=read_notes('candidate-review.tsv','72008de525ab0b68efa2665f0c715a94a24254de')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')

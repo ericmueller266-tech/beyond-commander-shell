@@ -384,3 +384,42 @@ src/Modules/ShortcutAppearance.cs	all	多尺寸图标、按完整路径筛选、
 installer/ShortcutAppearance.ps1	all	旧接口图标校验、临时发布、选取与重置，改名不处理带参数链接。重名目录及英文系统中文路径与新版 COM 有差异。
 src/Core/Core.W2_Shortcut.cs	all	核对分身名、目录和 Chrome 后创建链接，返回打开或待开标志并显示失败原因。Shell 存取仍同步。
 tests/e2e/chrome-shortcut.cjs	all	模拟工作台的 Chrome 和 Ads 菜单、重载取消和确认目标、固定页菜单；没有创建真实用户快捷方式。
+src/Modules/AiBalance.cs	all	额度查询仅三槽，同源路径与字段和单位校验，超时、配额与响应长度有界。未使用真实接口。
+src/Modules/AiModels.cs	all	检查已保存行和选择的供应商对应，自定义路径推断、代理、分页上限及离线过滤，异常不返回响应正文。
+src/Modules/AppLock.cs	all	核对现有锁屏格式兼容、系统锁与空闲事件、落盘和主表读错回退。未接触个人配置。
+src/Modules/AiKeys.cs	all	全局记录读写、轮换、覆盖与剥离、代理租用和回收。旧表编号不唯一，删除按编号全删。自定义地址改站待核。
+src/Modules/AiScan.cs	all	核对报告预览前限长替换及用户选定通道，响应失败附带服务方原文，合成验证。未执行本机收集。
+src/Core/Core.W_AiScan.cs	all	共享通道覆盖范围、按字段版本、环境投递确认。排查回调限制角色和长度，失败时透传错误文案。
+tests/e2e/ai-scan.cjs	all	界面模拟 IPC 预览与取消、保留追问、旧请求失败后重试、模型为空不收集。
+tests/e2e/ai-keys.cjs	all	列表脱敏，首次发现、额度超时、新增编辑删除、预设和手选模型，模拟宿主不验证文件。
+tests/ai-scan-collector.ps1	all	Windows PowerShell 词法、九段标题、结束标志和扩展名。原始报告和标准错误片段不适合在公共日志输出。
+tests/key-recovery/KeyRecovery.csproj	all	Windows Forms 直接引用宿主，受控临时输出目录。
+tests/key-recovery/Program.cs	all	网址与路由、代理回收、坏表写保护、首访及跨通道选项优先、替换和删除后剥离。临时路径和回环限定。
+src/Modules/Small.cs	all	取消、限流与批处理，Chrome 标记识别、卷号和目录归属，侧栏移动保留其他分组。旧资料识别和目录竞争仍要留意。
+src/Modules/LoopbackRecorder.cs	all	扬声器环回、静音包、抗反相、采样补齐及 WAV 封装。中断释放与三秒停止上限，未开真实设备。
+frontend/ui/sidebar-order.js	all	工作区排序、分组、锚点校验、拖动移除旧组。旧 native-signal 键与原生端过滤有别。
+src/Core/Core.E_Signal.cs	all	并发读合并与写失效，面板轮询、补启动及旧翻译器同步。版本文件先替换而后续复制失败会使下次误判为已完成。
+src/Core/Core.D3_Ext.cs	all	按所属浏览器取清单、区分休眠后台和已停用扩展，临时页关闭及原生顶栏回退。
+src/Core/Core.W3_SignalKeys.cs	all	读库版本、同步选择及修订、代理隔离、按指纹撤销；面板并发冲突重试。
+src/Host/ActivationForm.cs	all	独立 STA 激活、重新校验备份后保存，核对滚动、缩放和退出。机器码 UI 未用真实机器。
+src/Host/PetPortrait.cs	all	自定义模型、手选与默认重试边界，图片大小及并发限制、失败路径。未用照片或访问付费服务。
+src/Host/PetSurface.cs	all	透明像素采用预乘颜色通道，DIB 分配、选择、绘制及恢复释放。
+src/Host/BrowserRegion.cs	all	可视区计算、DPI 裁剪、圆角像素和矩形回退。
+src/Core/Core.I_Caption.cs	all	颜色读取异步检查焦点、区域、窗口世代与布局，裁剪前检查响应，GDI 资源释放，后台读取超时保留在途标记。
+src/Core/Core.J_AdsProc.cs	all	AdsPower 进程探测、隐藏和激活限制、登录放行、关闭环境核对及原进程句柄。未运行实际第三方客户端。
+src/Core/Core.S_Maint.cs	all	升级页和摘要核对、自动备份与恢复并发、导入只取白名单、桌宠及快捷方式操作。名称入口已限 40。配置写盘失败需关注。
+src/Core/Core.SignalFollowup.cs	all	合并前验证账号、绑定、端口及会话，三方记录、备注单独修订、二次读取及迟到舍弃。
+src/Core/Core.UnreadSample.cs	all	下降两次确认，未确认样本不更新基线；同总数不同分布提交至缓冲。
+src/Core/Core.UnreadCard.cs	all	重复账户按端口取最大值，静音与锁屏不展示，撤销及过期任务检查，预览字素簇截断。Signal 列表备注有短别名假设。
+src/SignalPanel/SignalTrayPresenter.cs	all	独立托盘 STA，Explorer 可见性事件、日志尾读及绘制、无激活编号窗、登录窗口恢复与旧版停车释放。同步窗口操作和进程轮换仍需现场。
+installer/SignalTrayPresenter.cs	all	兼容面板的独立消息循环与定时器，更新已有图标。与原生实现并存，编号和未读的日志读取均依赖外部格式。
+installer/Update-SignalTrayTiming.ps1	all	指定旧版脚本唯一替换，按租约过滤进程，保留编码并在替换前核对源文件。
+tests/signal-tray.ps1	all	合成桌面、进程与租约，前缀冲突、重绑和未读标记，颜色抽样、重复准备及退出。
+tests/signal-tray-timing.cs	all	保留真实 STA 及定时器，替换编号表面，检查两种溢出菜单的唤醒、忽略其他窗口和回收。
+src/SignalBridge/BridgeAttachmentWriter.cs	all	识别原生写入委托，歧义和上下文丢失时退出，检查结果并释放临时引用。限 12 轮。
+src/SignalBridge/BridgeHttp.cs	all	本机入口、鉴别后的局域网分流、静态资源、并发上限、流式超时与停止等待。
+src/SignalBridge/BridgeEvents.cs	all	每账号独立事件流，按待写字节隔离慢订阅者，心跳、并发注销及关闭时取消。
+tests/signal-panel-store/EventTests.cs	all	顺序和去重，慢客户端阻塞、超额剔除、心跳、30 轮并发关闭。
+src/SignalBridge/BridgeLink.cs	all	登录阶段切换、断连判别和单次提交保护，只传指定控件值。
+src/SignalBridge/native-link-view.js	all	限定安装表单可见文本框，依据标签与索引再核对，控件数变更拒绝。不使用真实登录。
+tests/signal-panel-store/LinkTests.cs	all	模拟登录阶段、输入长度与数量、重复提交、断线迟到及上下文丢失。

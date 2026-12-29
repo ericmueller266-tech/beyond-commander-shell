@@ -17,18 +17,18 @@ tests/e2e/signal-translation-panels.cjs	all	实际预处理面板、合成响应
 tests/e2e/signal-translation.mjs	all	复查全文与补齐提醒依赖后的发送函数。单次查看拒发和恢复不得提前确认；vm 不能代替原生按键。
 tests/e2e/sites-send-safety.cjs	all	保留原站点、启动表单验证，M2 比较交付数，增加 C1 五种入口和失败恢复。
 tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保护，原稿保留及用户新输入一次。
-tests/fixtures/regressions.tsv	all	基线 259 条，新增 41 条，本次 14 条 P0。D12 为旧工具的独立证据，不复计 769-S2。
+tests/fixtures/regressions.tsv	all	259 条历史加 46 条新增，I2 为相邻翻译器升级中断，和本程序安装器 I1 区分。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
-tests/stability-registry.cjs	all	历史 P0 等级、D1 至 D12、S3、V1 及新登记 W1 至 W8、H1 H2。
+tests/stability-registry.cjs	all	保留全部历史记录及 17 条新增 P0，增加 I2 的定位检查。
 tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验会话后才处理发起时任务。
 .github/audit-779/font.py	all	锁定字库、索引、PNG 与注入路径校验。
 .github/audit-779/receipt.cjs	all	核对所有种子及逐轮结果，原始输入分段之和必须与总用时吻合，旧产物不假定有分段。
 .github/workflows/stability.yml	all	先核对基线，再串行运行，交换先后顺序。归档回读后放行下一阶段。
 tests/e2e/gv-layout.cjs	all	预览时序、切换、双草稿及自然焦点，合成接收器逐次记录 ID。未覆盖真实上传。
-.github/audit-779/summary.py	all	读取窗口日志核实拒绝后再次确认、保留全部停泵与关页断言，独立标记同提交构建的执行。
+.github/audit-779/summary.py	all	新增 15 条原生及网页上下文的后续日志标志，独立列出观察结果，保留原有 V8 区间、耗时与完整性检查。
 .github/audit-779/ranges.cjs	all	仅取唯一定位最窄 V8 区间的最大次数。不能证明单句断言结果。
-.github/workflows/audit-779.yml	all	W7 窗口、W8 双世界、H1 和 H2 入口补用锁定脚本，D11 和 D12 增加预制旧版和新版读写输出。仅临时机与合成记录。
+.github/workflows/audit-779.yml	all	合成账户与面板同级目录占用测试，临时文件只在 Windows 托管机。复核清单版本与重建、四级依赖顺序。
 .github/workflows/build.yml	all	只检查，限制原始截图及工具上传，保留矩阵及安装升级，分支需另核触发条件。
 src/Core/Core.F1_Tabs.cs	all	隐藏后再显示按队列顺序，首次停靠显示先探测，否则异步。复查归属。刚响应就停泵仍有风险。
 src/Core/Core.O_Lift.cs	all	按句柄异步隐藏，移除浮起恒假分支。拖动时仍走动画和 IPC 回执。
@@ -76,11 +76,11 @@ src/Core/Core.R_Theme.cs	all	浮窗不响应时不改父窗口；准备时异步
 src/Core/Core.L_Window.cs	all	进入退出流程时结束独立谷歌窗，避免主窗只隐藏时等待进程退出。最小化与托盘不进入该流程。
 src/Core/Core.D_Nav.cs	all	按连接和最新选中目标控制关闭，未消失的已关闭项不作保留页。原生端独立关页、超时后重入另验。
 src/Cdp.cs	all	调试连接实例单独持有关闭中及回执后未消失的目标。Transport 及接收分派不变。
-tests/e2e/crm-no-loss.cjs	all	保留原页面读写和清空用例，增加旧列表决定、恢复与字段冲突测试的直接调用。
-tests/e2e/crm-review.cjs	all	构建后注入包及兼容扩展，旧行合并删除、未保存草稿、切人恢复、两种重复文件，验证内容留存和重试。
-tests/e2e/crm-import.cjs	all	真实资料页入口先选歧义文件，预览前拒绝，再选干净资料包。核对原有各导入路径。
-frontend/patch/beyond-shell-v2/bt-pack.js	all	沿用内置语法，对每个对象检查解码后的键重复。明文、解锁后与客户导入共用。
-frontend/patch/contentscript/wbx-crm.js.in	all	源和目标使用展示快照，保护行内稿，找回时核对联系人，备份与单个客户使用相同的重名字段检查。
+tests/e2e/crm-no-loss.cjs	all	旧列表和未保存编辑、字段冲突，拒绝坏字节且撤销点不变，随后重选两种带 BOM 的整表文件。
+tests/e2e/crm-review.cjs	all	两套入口、行快照重名键、保留编辑与恢复，坏编码资料包在预览前拒绝且不发起导入。
+tests/e2e/crm-import.cjs	all	读取乱序的第一个文件延迟处与实际读取接口同步，保留最新一次选择及恢复断言。
+frontend/patch/beyond-shell-v2/bt-pack.js	all	明文、正常解锁和各客户入口共用严格解码、JSON 语法与同一层解码后重名检查。
+frontend/patch/contentscript/wbx-crm.js.in	all	保护行快照及未保存编辑。整表保留历史两种带 BOM 编码，单条与整表在确认前拒绝解码失败。
 src/SignalBridge/TimeZoneNames.cs	all	锁定捆绑运行库，新增 Europe/Kyiv 与 Pacific/Kanton，保留 Asia/Kashgar，表共 637 项。
 tools/Update-SignalTimeZones.ps1	all	ICU 不枚举所有别名，固定补入已核实五个新旧名字，仍逐项通过运行库有效性检查。
 tests/translation-dialogue.cjs	all	独立上下文统计累计枚举的键，五个字典满额不丢、超额拒绝、保留字、输入不变及往返一致。
@@ -108,11 +108,22 @@ frontend/patch/background/worker.js.in	all	静态清单加恢复补装，序列�
 tools/build-patch-bundle.cjs	all	清理旧动态注册，首次匹配的隔离组原位加载共用函数。MAIN 在原私有域使用相同清单判断，不改注入顺序。
 tests/patch-inject.cjs	all	对照打包前后与首组去重，序列化实际探测函数，核对五种初始或变化地址的提醒、探测和补装次数，等补装任务让出。
 tests/e2e/recovery-copy.cjs	all	POF 和 Badoo 拒绝回填后出现恢复框。其余三条设置面板译文，仅在隔离世界替身重试，拒绝后仍保留内容。
-src/Config.cs	all	W7 编码、相同比对与同步刷盘在工作线程，取消代次核对及最后改名仍由界面串行。
-tests/launch/NativeMigration.cs	all	CheckHotPaths 引入单独 STA 消息泵，刷盘时要求能响应，取消写入后新版主表、备份及临时文件数核对。
+src/Config.cs	all	W7 后台刷盘与失效核对，修订读取停靠模式的说明。
+tests/launch/NativeMigration.cs	all	CheckHotPaths 核对后台保存。另用临时原生共享锁验证相邻面板首次新增和已有文件在失败后还原、解锁重试和重复调用。
 frontend/adapters/manifest-match.js	all	首次加载与延迟补装使用同一协议、域名和路径前缀规则，缺省不限制端口，覆盖地区子域、近似路径和回环。
 frontend/patch/inject/bt-runtime.js.in	all	隔离环境按当前解析出的地址决定是否启用脚本组，保留回环非默认端口与已运行组去重。
 tests/e2e/badoo.cjs	all	地区聊天、非聊天、相似路径和非默认端口；隔离脚本先到要提示，真实 MAIN 到达后提示消失。
 frontend/patch/home.js	all	用户网址缩写标记不再带域名请求图标。同源锁内重读后比较，冲突展示最新列表，拒绝时保留输入。
 tests/e2e/signal-entry.cjs	all	对照两种存储，自定义域名请求统计，另页添加后从原页删除并核对重试。入口与假会话仍单独调用。
 tests/win/panel-records.mjs	all	按临时目录构造坏表、坏指针、坏记录、嵌套删除和迁移，同级账号清理和正常搬迁。测试锁不会访问真实进程。
+frontend/patch/beyond-shell-v2/data.js	all	文件大小和选择序号验证后严格解码预览，不再容错替换记录标识。
+src/Modules/AiKeys.cs	all	D14 读表先核对编号唯一，分配时防重。K1 空值仅对同服务、同主机、相同有效端口生效。
+src/Modules/AiScan.cs	all	K2 固定本地错误说明，不将返回的说明拼接给用户。
+frontend/ui/app.js	all	自定义接口密钥框注明更换域名或端口的重填要求，保留同站编辑。
+tests/key-recovery/Program.cs	all	D14 真实读写冲突表和旧备份，K1 同站留空与异站重填，K2 两种模拟错误，均只用合成数据。
+tests/e2e/ai-keys.cjs	all	模拟保存时拒绝换站沿用旧值，核对用户输入的地址保留、重新填写和成功提示。
+tests/ai-scan-collector.ps1	all	日志删去报告和标准错误原文，保留长度、完成标志、各段与最近文件校验。
+src/Core/Core.V_Main.cs	all	启动标记残留异步查事件，写入统一脱敏日志，未改变启动行为。
+src/CrashInfo.cs	all	更正事件原文写入的过期说明，不按标记推断退出原因。
+src/Js.cs	all	文本元素枚举保持多码点表情，更新原有逐码点注释。
+src/Core/Core.E_Signal.cs	all	相邻面板版本标记最后更新，每轮独立备份，文件占用时逆序还原和保留重试。仍需验证硬中断和回退中再失败。
