@@ -1556,7 +1556,7 @@ internal static partial class Core
         int status = (int)res.StatusCode;
         if (!follow && status >= 300 && status < 400) throw new Exception("请求被重定向");
         if (res.Content.Headers.ContentLength > PATCH_FETCH_MAX) throw new Exception("返回内容过大");
-        byte[] data;
+        ArraySegment<byte> data;
         using (var ms = new MemoryStream((int)Math.Clamp(res.Content.Headers.ContentLength ?? 0,0L,1048576L)))
         {
             await using var s = await res.Content.ReadAsStreamAsync(ct);
@@ -1571,7 +1571,9 @@ internal static partial class Core
                 }
             }
             finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf,clearArray:true); }
-            data = ms.ToArray();
+            // This stream owns an exposable array, never the rented transfer
+            // buffer. Encode only its logical range, excluding spare capacity.
+            if (!ms.TryGetBuffer(out data)) throw new InvalidOperationException("Response buffer unavailable");
         }
         var headers = new JsonObject();
         foreach (var h in res.Headers.Concat(res.Content.Headers))
@@ -1579,7 +1581,7 @@ internal static partial class Core
         return new JsonObject
         {
             ["status"] = status, ["statusText"] = res.ReasonPhrase ?? "", ["headers"] = headers,
-            ["url"] = res.RequestMessage?.RequestUri?.ToString() ?? uri.ToString(), ["body"] = Convert.ToBase64String(data)
+            ["url"] = res.RequestMessage?.RequestUri?.ToString() ?? uri.ToString(), ["body"] = Convert.ToBase64String(data.Array, data.Offset, data.Count)
         };
         }
     }

@@ -175,9 +175,9 @@
 R01	P0	备份完成后其他页新增跟进时取消整体替换	tests/e2e/crm-no-loss.cjs	面板备份后另一页已保存的跟进不得被整体替换
 R02	P0	翻译偏好并发保存后不允许旧整包导入和撤销	tests/launch/StorageSnapshots.cs	Stale undo erased an acknowledged settings change
 R03	P1	释放未结束时不能提前收回	tests/launch/BrowserProfiles.cs	释放期间的右键收回、侧栏点击、失败回滚与重试
-R04	P1	未读卡禁止跨页面复用摘要	tests/unread-card/Program.cs	CheckPreviewSource
+R04	P1	未读卡禁止跨页面复用摘要	tests/unread-card/Program.cs	新页面读取失败沿用了旧页面的消息摘要
 R05	P2	退出独立窗口后保留绿色设置	tests/e2e/green-mode.cjs	收回后沿用独立设置
-R06	P1	收回后迟到的列表不能在旧窗口补开标签	tests/launch/BrowserProfiles.cs	CheckTabRestoreOwnership
+R06	P1	收回后迟到的列表不能在旧窗口补开标签	tests/launch/BrowserProfiles.cs	收回期间旧的列表回执仍能补开网页
 R07	P2	Signal 网页点击发送后可连续打字且不抢焦点	tests/e2e/signal-translation-panels.cjs	button focus recovery and deliberate focus change
 R08	P0	编辑核验中原文换段或插入空段时不能保存	tests/e2e/safe-composer.cjs	paragraph changes cancel save
 R09	P0	Signal 附件未读完时阻止单发配文，读完后再次确认只发一份	tests/e2e/signal-translation-panels.cjs	caption cannot leave before its attachment
@@ -325,3 +325,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-M3	P1	断线期间超时写入和取消请求在重连后不重放	tests/e2e/runtime-queue.cjs	reconnect must not replay expired writes or aborted fetches
 794-M4	P1	Signal 旧工具栏可回收且存活观察器随守护退出	tests/e2e/runtime-queue.cjs	observer registry must not pin discarded desktop editors
 794-G4	P1	高负载关闭后全部页面和隔离上下文已释放，资源汇总可逐页复算	tests/performance-budget.cjs	detects retained contexts
+794-M5	P2	宿主响应编码只读取有效字节，不重复分配整段响应	tests/launch/PatchBuffers.cs	redundant full response copy after final read

@@ -16,6 +16,7 @@ test('historical regression references still resolve; P0 entries name an actual 
     assert.match(priority,/^(P[0-3]|重点复查|构建失败|回归)$/);
     assert.match(file,/^(tests|src|installer)\/(?!.*\.\.)[\w./-]+$/);
     if(!sources.has(file)) sources.set(file,fs.readFileSync(path.join(__dirname,'..',file),'utf8'));
+    if (id==='R04'||id==='R06') assert.equal(sources.get(file).split(anchor).length,2,id+' requires one assertion');
     if(priority==='P0') {
       assert(file.startsWith('tests/'),id);
       assert.notEqual(anchor,'-',id);
@@ -27,7 +28,7 @@ test('historical regression references still resolve; P0 entries name an actual 
   // Historical IDs stay addressable when cases move or share a parameterized test.
   const ids = (prefix,count,pad=1)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(pad,'0'));
   for(const id of [
-    ...ids('794-M',4),...ids('794-G',4),'794-P1',
+    ...ids('794-M',5),...ids('794-G',4),'794-P1',
     '775-GV','775-UI','775-EM','779-F1','779-P1','779-U1',
     ...ids('779-L',5),
     ...ids('779-W',8),'779-Z1','779-P2','779-P3','779-I1','779-I2','779-T2','779-M2','779-C1',
