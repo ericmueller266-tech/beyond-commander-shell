@@ -295,5 +295,61 @@ tests/signal-panel-store/ProcessTests.cs	all	目录和参数表、临时节点�
 tests/signal-panel-store/AppTests.cs	all	临时假客户端和本机环回面板，核对旧版字段类型、排队启停、授权与代理遮蔽、诊断、转写和退出顺序，UI 分支检查桌面入口
 tests/signal-panel-store/ExtrasTests.cs	all	工作台编码和旧绑定、资源与扩展来源、共享库并发与大对象、语音重开及跨目录迁移后重启路径
 src/SignalPanel/PanelApp.Storage.cs	all	语音互斥，停所有账号、校验使用者和转写锁、切换新路径并更新已有快捷方式；StopOne 未作废更新恢复计划
-src/SignalPanel/PanelApp.Extras.cs	all	绑定按 profile 和 partition，创建幂等，设置落盘时复核。媒体、语音与通道均有独立入口，通道库写入与迁移并发风险。工作台启动仅按名称排队
+src/SignalPanel/PanelApp.Extras.cs	all	绑定按 profile 和 partition，创建幂等，设置落盘时复核。媒体、语音、通道的特殊入口均参加迁移读屏障。工作台启动仅按名称排队
 src/SignalPanel/PanelHost.cs	all	互斥、端口应答、会话标记、存储及桥准备、自动排队、后台周期和退出清理。自动启动任务仅留名称；端口任意应答会提前返回
+src/SignalPanel/PanelHttp.cs	all	HttpListener 环回服务，32并发，通用与特殊路由、会话许可、请求体和响应头。迁移等普通读和特殊入口排空，单项超时不等于中断已开始的写入
+src/SignalPanel/ChannelLibrary.cs	all	写入按路径串行和目录锁，逐条基础版本，超长缩进退紧凑输出。损坏 UTF8 存在被替换为占位字符后再写回的风险，需对照 Node
+src/SignalBridge/BridgeLibraries.cs	all	共享回复限定回环、类型和账号身份，管道长度与超时，通道库转发保留409，按字符核对回包长度
+tests/signal-panel-store/LibraryTests.cs	all	临时隔离命名管道及内存 HTTP，验证局域网拒绝、头部、错误透传、按账号区分及 UTF8 拆分读取
+tests/library-jobs.ps1	all	提取预处理后的队列函数模拟超时、启动失败、响应与溢出，检查大标准输入不阻塞
+src/SignalPanel/PanelProcess.cs	all	定位客户端、Node 修复与探测、进程和监听归属、并发状态、归档、自启。CDP编号为零时对缺失列表和启动回退的处理需核对，状态视图缓存按端口
+tests/signal-panel-store/AccountTests.cs	all	假客户端及桥按 PID、目录边界与启动时间认领，核代理、重复启动、端口争用、取消重开、删除退出、设置、坏包回退和 PS 时间互认。
+tests/signal-panel-store/FakeApps.cs	all	仅隔离目录的测试替身。回环端口模拟 DevTools、环境、代理和存活，桥可模拟早退、语法错与自检失败，不能代替官方行为。
+tests/signal-panel-store/panel-ui.cjs	all	Edge 仅限面板来源。经页面和真实监听验证搜索、失效代理重试、自动启动、备注刷新、新建和删除隔离，未覆盖跨页改同名配置。
+tests/signal-panel-store/HttpTests.cs	all	核面板请求来源、读写标记、体积、错误脱敏及真监听。读写并发、迁移拒绝与读完恢复、翻译插队取消、冷却 512 上限、占用判定。
+src/SignalBridge/BridgeTranslation.cs	all	请求参数、URL 遮盖、缓存、交互优先、双槽及进程间定时。512 路由上限，繁忙拒绝，手动请求可绕过一次冷却。DeepL 仅参数错降级。
+src/SignalBridge/BridgeTranslation.Ai.cs	all	按模型签名构造、请求后限流及参数降级，首个候选和完成原因绑定。遇代答一次去上下文重试。检查无法保证语义。
+src/SignalBridge/BridgeTranslation.Custom.cs	all	自定义通道校验协议、域名、查询和认证，解析地址集后直连，拒绝自动重定向。不做真实外联。
+src/SignalBridge/BridgeTranslation.Prompts.cs	all	按模型和语言生成提示。回复和翻译分开，严格重试与偏好附加，提示内要求数字完整不是结果断言。
+src/SignalBridge/BridgeTranslation.Terms.cs	all	正文、上下文和指令占位隔离。译文仅可逐次恢复原文地址，内嵌词库最多八项，数字规范化仅供混元重试。
+src/SignalBridge/BridgeTranslation.Hy.cs	all	单槽排队和实际请求分时，裁背景、重试加长或删提示、拒绝回显。补数字重试失败仍可能采用初次结果。
+src/SignalBridge/BridgeTranslation.Diagnostic.cs	all	检测仅构造 Hello，用同一协议和路由，代理分类超时、模型别名、预览截短。模拟认证错误，未发起外部探测。
+tools/translation-entities.cjs	all	地址提取跨两端，防止上下文链接回填。金额、编号及重数逐项比对，差异提醒取决于调用者。
+tools/translation-limits.cjs	all	每页至多 64 通道，按模型和配置隔离，秒、服务端时间、复位时长受限。手动重试接受最新冷却，与桥策略相异但已有断言。
+tools/translation-priority.cjs	all	草稿先于前台与历史，悬停提升只执行一次，排队及启动前核有效性，finally 恢复名额。
+tests/translation-entities.cjs	all	重复链接、上下文号错配、纯表情免请求及金额、编号、本地化千位、多重集差异。
+tests/translation-priority.cjs	all	百项队列验证提升、取消、历史禁用与 FIFO 恢复，无实际网络。
+tests/translation-health.cjs	all	从注入包提取聊天探测配合 WhatsApp 适配器，搜索、日期、图片无警报，真实消息为阳性。
+tests/translate-core.test.cjs	all	覆盖组合产物词界、语言集、混元模板参数、两次截断及降级、各家协议与回显清洗。离线预期不保证供应商当前行为。
+frontend/patch/contentscript/bt-translate-core.js	all	网页及 Signal 共用语言识别、混元术语表、模板和两次总预算。对照桥的上下文、数字和截断，普通输出清洗有引号和标签例外。手动限流策略另在工具层。
+tools/translation-vault.cjs	all	消息必须同房同正文，阅后即焚不落盘，内存 2048 条和 4 MiB 双限，过期及重画清理，按账号清 IndexedDB，未取消清理前的在途响应。
+tests/translation-pipeline.cjs	all	5000 同层去重、坐标单读、网址边界、占位和金额对照，草稿、悬停顺序、按联系人颜色。
+tests/retry-deepl.cjs	all	排除永久错、长等待与回复，502/503 延后重试一次，done 后不再调用。
+tests/local-translate-accuracy.cjs	all	口语误命中、术语优先、价格日期和地址、提示回显、剩余预算及二次补数字。明确断言补数字无改善保留第一版，仍有误译风险。
+tests/bridge-diff/translation-driver.mjs	all	预制服务期望值取自模拟 fetch，记录合成请求和错误，畸形请求走路由，禁止真实外联。
+tests/bridge-diff/speech-driver.mjs	all	固定合成账号、会话、指纹，在临时语音服务计算键并读、清转写。
+tests/bridge-diff/panel-driver.mjs	all	管道就绪、恢复登录不可重放，24 个并发和超长体，未知路由放回给桥。
+tests/bridge-diff/panel-http.mjs	all	隔离复制的回环监听，模拟调试端口与面板管道，校验外源拒绝、同源分发，断管后恢复 Node 并销毁临时子进程。
+tests/bridge-diff/read-driver.mjs	all	提取原服务路由与合成存储、联系人、发送编辑等假调用对照，断开报错、归属响应头、长度和不可比时间。
+tests/fixtures/frontend.cjs	all	按兼容包函数边界提取重试、缓存和组合，缺任一锚点报错，非页面事件覆盖。
+tools/send-safety.cjs	all	桥就绪锁、回复代次和编辑暂存、一次许可、IME、配文及附件变化。stageFiles 先按会话和编辑状态分流，watchAttachments 仅续用该手势核验。
+tools/signal-review-relax.cjs	all	金额与时点按次数消耗，口语汉字不猜，被警告后 30 秒内二次手动确认。仍须通过正文和目标检查。
+tools/signal-media-clip.cjs	all	预制网页桥的裁剪滑块和首尾循环，GIF/视频上限、模型运行时替换回退、转换失败传递。缩略图最多 14 次寻帧，计时器可能短时保留。
+frontend/patch/contentscript/wbx-media-draft.js	all	按连接和选中账号列素材，关闭撤销对象 URL。WhatsApp 单独核对原会话和菜单。普通选择、粘贴与放置遇非 blob 预览可能重复交付。
+tests/media-drawer.cjs	all	旧 worker 缓存升级与清理代次，按文档限制媒体连接、发现失败转 relay，服务端错误不重发。
+tests/e2e/adult-clip.cjs	all	真实浏览器鼠标键盘驱动工具脚本，伪视频时长验证裁剪、播放和限长。未测硬件解码。
+tests/whatsapp-gif.cjs	all	提取打包附件入口，假菜单验证防护、文档和视频入口、限制动图选项；真实点击另由 sites 覆盖。
+frontend/patch/contentscript/bt-contact-key.js	all	核对号段、LID、群聊冲突拒绝和页面世界页头回退。别名诊断只遮数字，不能视为完整脱敏。
+frontend/patch/contentscript/bt-clipboard.js	all	复制按钮写文本前核焦点，回退后恢复选区，未用真实剪贴板。
+frontend/patch/contentscript/bt-media-return.js	all	顶级同源窗口、路径和票据一致才返回所选媒体。
+frontend/patch/contentscript/bt-signal-integration.js	all	顶层回环页仅接收 scope 和 home，失败回传 nonce。
+frontend/patch/contentscript/wbx-main-send-guard.js.in	all	可取消事件检查已有守护，适配器和 send-main 拼装。
+frontend/patch/contentscript/wbx-scripts.json	all	三条脚本声明核对 CRM、译文和守护的匹配规则、世界与占位。
+frontend/patch/background/drawer-service.js.in	all	站点与桌面发送方、回环、文档暂存 30 分钟、预览限制、查询对应及文件裁剪。
+frontend/patch/drawer-relay.js	all	所处标签页、票据和序号匹配，关闭后忽略。
+frontend/patch/drawer-relay.html	all	服务脚本先于中继加载。
+frontend/patch/background/bt-custom-channels.js	all	四种协议核对 HTTPS、api-version、密钥模式和 Gemini 模型重写。
+frontend/patch/background/bt-data.js	all	预验快照，排队导入、撤销替换与删旧站点，核对数据页来源和开目录。撤销影响期间编辑。
+frontend/patch/background/bt-log.js	all	错误来源与摘要，三秒批量、缓存 100 落盘 200，退出可能丢尾部。
+frontend/patch/background/bt-remote-host.js.in	all	限顶层站点，核对回填令牌、两次全选、疑似已写时防重试和仅释放自有调试连接。
+frontend/patch/background/worker.js.in	all	档案合并、内部端口、统一库、自定义通道核存档、超时、心跳和加载失败重试，复查旧动态注册和重复限制。

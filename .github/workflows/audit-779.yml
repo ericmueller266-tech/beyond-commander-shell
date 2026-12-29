@@ -28,6 +28,16 @@ jobs:
           git merge-base --is-ancestor "$BASE" HEAD
           mkdir evidence
           git diff --check "$BASE" HEAD
+          if [[ "${{ contains(github.event.head_commit.message, '[workers-779]') }}" == true ]]; then
+            for ref in "$BASE" HEAD; do
+              git grep -nE '(^|[^a-zA-Z0-9_$])reg[[:space:]]*\(|registerContentScripts|wbx-scripts\.json|#patterns |#caller |background/worker\.js|WBX-USERJS' "$ref" -- frontend installer tools tests src | cut -c1-175 > "evidence/worker-$ref.txt"
+            done
+            python3 - <<'PY'
+          from pathlib import Path
+          for line in Path('evidence/worker-HEAD.txt').read_text(encoding='utf-8',errors='replace').splitlines():
+              print('::notice::worker ' + line.replace('%','%25'))
+          PY
+          fi
           git -c core.quotePath=false diff --name-status -M "$BASE" HEAD > evidence/changes.tsv
           git -c core.quotePath=false diff --stat build-775 "$BASE" > evidence/775-779.txt
           git diff --full-index --binary "$BASE" HEAD > evidence/review.patch
@@ -50,7 +60,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',ref+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','b8237849906872773b9d59e93133b3e23f046f26')
+          revised=read_notes('candidate-review.tsv','a756aaa70f0e849a2322f48a8fec482f94694137')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
