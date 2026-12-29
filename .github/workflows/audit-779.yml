@@ -964,6 +964,26 @@ jobs:
           path: google.txt
           retention-days: 14
           if-no-files-found: error
+  settings:
+    if: contains(github.event.head_commit.message, '[settings-779]')
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.408
+      - name: Verify the channel store and synthetic diagnostic responses
+        shell: pwsh
+        run: |
+          dotnet build tests/key-recovery/KeyRecovery.csproj -c Release
+          if ($LASTEXITCODE) { throw 'Fixture build failed' }
+          dotnet run --no-build --project tests/key-recovery/KeyRecovery.csproj -c Release | Tee-Object -FilePath checks.txt
+          $code=$LASTEXITCODE
+          Get-Content checks.txt | Where-Object { $_ -match '^(Fixture |PASS key storage)' } | ForEach-Object {Write-Host "::notice title=Channel::$_"}
+          if ($code -or !(Select-String -LiteralPath checks.txt -SimpleMatch 'PASS key storage')) {throw 'Channel assertions failed'}
   window:
     if: contains(github.event.head_commit.message, '[window-779]') || contains(github.event.head_commit.message, '[soak-779]')
     runs-on: windows-latest
