@@ -1,0 +1,20 @@
+diff --git a/src/server.js b/src/server.js
+--- a/src/server.js
++++ b/src/server.js
+@@ -357,8 +357,10 @@
+ // Only the text typed into the adult GIF search box is translated, never chat messages.
+-const adultGifs = createAdultGifService({
++const gifOptions = {
+   translator: (text) => translate({provider:'local',text,to:'en',mode:'translate'}, fetch,
+     {signal:AbortSignal.timeout(11000)}),
+   giphyKey: () => giphyKey(),
+-  recentFile: path.join(__dirname, '..', 'adult-gif-recent.json'), fs,
+-});
++};
++// The local list spans accounts. The LAN bridge owns a separate temporary list.
++const ownerGifs = createAdultGifService({...gifOptions, recentFile: path.join(__dirname, '..', 'adult-gif-recent.json'), fs});
++const sharedGifs = createAdultGifService(gifOptions);
+ const ADULT_GIF_BUILD = '18gif-r60-20261118';
+@@ -488,1 +490,2 @@
++    const adultGifs = req[LAN_AUTH] ? sharedGifs : ownerGifs;
+     if (pathname.startsWith('/api/picker/')) {

@@ -269,9 +269,18 @@ static class AdultGifTests
                 null, _ => Task.FromResult<string>(null), http);
             var route = new Uri("http://127.0.0.1:7803/api/adult-gif/recent");
             var shared = remote.Handle(route, "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
-            Check(shared.Status == 403 || shared.Body["results"] is JsonArray { Count: 0 }, "LAN account cannot read local recent selections");
+            Check(shared.Status == 200 && shared.Body["results"] is JsonArray { Count: 0 }, "LAN account cannot read local recent selections");
             var remove = new Uri(route + "?id=SafeClip1");
             string history = Path.Combine(tmp, "adult-gif-recent.json");
+            string before = File.ReadAllText(history);
+            remote.Handle(new Uri(route, "search?q=dance"), "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            using var remoteBody = new MemoryStream("""{"id":"SafeClip1","text":"fixture"}"""u8.ToArray());
+            var posted = remote.Handle(new Uri("http://127.0.0.1:7803/api/conversations/c2/send-adult-gif"), "POST", false, true, remoteBody, default).GetAwaiter().GetResult();
+            var recalled = remote.Handle(route, "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            var other = svc.Handle(route, "GET", false, true, Stream.Null, default).GetAwaiter().GetResult();
+            Check(posted.Status == 200 && recalled.Body["results"] is JsonArray { Count: 1 } &&
+                other.Body["results"] is JsonArray { Count: 0 } && File.ReadAllText(history) == before,
+                "LAN account keeps its own temporary selections without sharing disk");
             using (File.Open(history, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 var busy = svc.Handle(remove, "DELETE", false, false, Stream.Null, default).GetAwaiter().GetResult();

@@ -127,6 +127,7 @@ internal sealed class BridgeAdultGifs
     readonly Func<string, CancellationToken, Task<string>> translator;
     readonly Func<CancellationToken, Task<string>> resolveEncoder;
     readonly string recentFile;
+    readonly BridgeAdultGifs sharedSession;
     readonly HttpClient transportNoRedirect;
     readonly HttpClient transportFollow;
     readonly int maxBytes;
@@ -159,6 +160,9 @@ internal sealed class BridgeAdultGifs
         this.translator = translator;
         this.resolveEncoder = resolveEncoder;
         recentFile = string.IsNullOrEmpty(work) ? null : Path.Combine(work, "adult-gif-recent.json");
+        // 本机常用文件由多个账号共用。局域网只共享一个账号，连按编号取素材的缓存也应隔离。
+        if (recentFile != null)
+            sharedSession = new BridgeAdultGifs(null, bridge, record, giphyKey, previewDiagnostics, translator, resolveEncoder, transport, maxBytes);
         transportNoRedirect = transport ?? RemoteNoRedirect;
         transportFollow = transport ?? PublicHttp;
         this.maxBytes = maxBytes;
@@ -1096,6 +1100,8 @@ internal sealed class BridgeAdultGifs
 
     internal async Task<BridgeReply> Handle(Uri uri, string method, bool extensionMedia, bool lanAuth, Stream input, CancellationToken ct)
     {
+        if (lanAuth && sharedSession != null)
+            return await sharedSession.Handle(uri, method, false, true, input, ct);
         string path = uri.AbsolutePath;
         if (path.StartsWith("/api/picker/", StringComparison.Ordinal))
         {
