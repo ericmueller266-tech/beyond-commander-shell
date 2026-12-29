@@ -51,7 +51,8 @@ async function checkDataImport(browser) {
   console.log('PASS data import, previous worker and refresh failure');
 }
 async function checkHomeLinks(browser) {
-  const page=await browser.newPage();
+  const context=await browser.newContext();
+  const page=await context.newPage();
   page.setDefaultTimeout(4000);
   const base='https://beyond-commander.invalid/';
   const errors=[];
@@ -170,7 +171,7 @@ async function checkHomeLinks(browser) {
     assert.deepEqual([customRequests,safeLocal,safeExtension],[0,true,true]);
     assert.deepEqual(errors,[]);
     console.log('PASS home launchers survive malformed shortcuts, capacity and failed saves');
-  } finally {await page.close();}
+  } finally {await context.close();}
 }
 (async () => {
   // 假的 Signal 面板（7790 那个）：发 bt-signal.html，接 /api/bt-workspace
