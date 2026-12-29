@@ -435,22 +435,23 @@ internal sealed partial class IdleConfigSaver
         string temp = file + suffix + ".tmp", backup = file + suffix + ".bak"; bool hasBackup = false;
         try
         {
-            var bytes = Encoding.UTF8.GetBytes(data);
             bool same = await Task.Run(() =>
             {
-                try { return new FileInfo(file).Length == bytes.Length && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes); }
-                catch (IOException) { return false; }
+                // 只把不可变快照带到后台。同步刷盘可能长时间等待设备，不能占用界面消息循环。
+                var bytes = Encoding.UTF8.GetBytes(data);
+                try
+                {
+                    if (new FileInfo(file).Length == bytes.Length && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes)) return true;
+                }
+                catch (IOException) { }
+                using var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None);
+                fs.Write(bytes);
+                BeforeFlush();
+                fs.Flush(true);
+                return false;
             });
             if (token != generation) return;
             if (same) { try { onWritten(); } catch { } return; }
-            await using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true))
-            {
-                await fs.WriteAsync(bytes);
-                await fs.FlushAsync();
-                BeforeFlush();
-                fs.Flush(true);
-            }
-            if (token != generation) return;
             try { await Task.Run(() => File.Copy(file, backup, true)); hasBackup = true; }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
