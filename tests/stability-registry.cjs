@@ -65,7 +65,9 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
   for(const option of plan('weekly','2026-12-27')) assert.throws(()=>checkResult(option,''));
   checkResult('--seed=10','PASS 10 130 operations 12 independent simulated submissions\n');
   assert.throws(()=>checkResult('--seed=11','PASS 10 130 operations 12 independent simulated submissions\n'));
-  checkResult('--soak=1','PASS round 1 events 12 elapsedMs 90');
+  const resource={heapMiB:100,nodes:100,listeners:50,processes:16,cpuMs:10,rssMiB:2000,anonymousMiB:900};
+  checkResult('--soak=1','RESOURCES 1 '+JSON.stringify(resource)+'\nPASS round 1 events 12 elapsedMs 90');
+  assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs 90'),/missing soak/);
   assert.throws(()=>checkResult('--soak=2','PASS round 1 events 12 elapsedMs 90'));
   assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs '));
   assert.throws(()=>checkResult('--fixed','PASS 12 pages, 60 selections,'));
@@ -73,7 +75,17 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
   assert.throws(()=>checkResult('--load-full','LOAD {"pages":50}'));
   const report=[1,5,10,20,25,30,50].map(pages=>'LOAD '+JSON.stringify({pages,actionsMs:30,readyMs:25,
     fillMs:2,sendMs:3,fillP95Ms:4,sendP95Ms:6,heapMiB:24,retainedMiB:14,longTasks:0})).join('\n');
-  checkResult('--load-full',report);
+  assert.throws(()=>checkResult('--load-full',report),/missing samples/);
   for(const key of ['fillP95Ms','sendP95Ms','retainedMiB'])
     assert.throws(()=>checkResult('--load-full',report.replace(key,'missing')));
+});
+
+test('distinguishes warm-up from sustained late memory growth',()=>{
+  const {verifySoak}=require('./e2e/performance-evidence.cjs');
+  const rows=step=>[1,...Array.from({length:16},(_,i)=>50*(i+1)),834].map((r,i)=>
+    'RESOURCES '+r+' '+JSON.stringify({rssMiB:2000,anonymousMiB:i===0?400:900+step*i,
+      heapMiB:200,listeners:3,nodes:100,processes:4,cpuMs:100}));
+  verifySoak(rows(4),834);
+  assert.throws(()=>verifySoak(rows(4).slice(1),834),/missing soak/);
+  if(process.platform==='linux')assert.throws(()=>verifySoak(rows(30),834),/sustained late/);
 });

@@ -9,7 +9,7 @@ env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
   reproduce:
-    if: contains(github.event.head_commit.message, '[repro]')
+    if: contains(github.event.head_commit.message, '[verify]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,18 +25,31 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Verify editor release with the packaged injection
+      - name: Test evidence and run one real load
         run: |
           set +e
-          node --test tests/send-gate.cjs > "$RUNNER_TEMP/unit" 2>&1
+          node --test tests/stability-registry.cjs tests/performance-budget.cjs tests/send-gate.cjs tests/write-checks.cjs > "$RUNNER_TEMP/unit" 2>&1
           a=$?
-          node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject > "$RUNNER_TEMP/ui" 2>&1
+          grep -E '^(not ok|# pass|# fail)|^ +error: ' "$RUNNER_TEMP/unit" | head -16 | sed 's/^/::notice::/'
+          node tests/e2e/stability-run.cjs smoke > "$RUNNER_TEMP/smoke" 2>&1
           b=$?
-          echo "::notice::unit=$a ime_retained=$(grep -c 'Error: IME keeps detached editor alive' "$RUNNER_TEMP/unit") browser=$b $(grep 'detached editor observer count' "$RUNNER_TEMP/ui")"
-          grep -oE 'composer-lifetime.cjs:[0-9]+|TimeoutError|AssertionError' "$RUNNER_TEMP/ui" | sed 's/^/::notice::/'
-          exit $((a+b))
-      - name: Check normal and failure paths
+          node tests/e2e/stability-run.cjs load > "$RUNNER_TEMP/load" 2>&1
+          c=$?
+          for file in "$RUNNER_TEMP/smoke" "$RUNNER_TEMP/load"; do
+            grep -oE '(performance-evidence|stability-run|multi-page)\.cjs:[0-9]+|TimeoutError|AssertionError' "$file" | head -6 | sed 's/^/::notice::/'
+          done
+          echo "::notice::Unit $a smoke $b load $c"
+          exit $((a+b+c))
+      - name: Inspect sanitized first repair results
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node --test tests/write-checks.cjs tests/stability-registry.cjs tests/send-gate.cjs
-          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --fixed
-          node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject
+          gh api repos/$GITHUB_REPOSITORY/actions/runs/52454575890/jobs --jq '.jobs[]|[.conclusion,(.steps[]|select(.conclusion=="failure").name)]' | jq -c . | sed 's/^/::notice::/'
+          gh api repos/$GITHUB_REPOSITORY/check-runs/162268540537/annotations --jq '.[].message' | grep -E 'unit=|^composer-lifetime|^Assertion|^Timeout' | head -5 | sed 's/^/::notice::/' || true
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: verified-load
+          path: stability-results-*/run.log
+          retention-days: 30

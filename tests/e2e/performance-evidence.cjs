@@ -1,0 +1,92 @@
+'use strict';
+const assert=require('node:assert/strict');
+const sizes=[1,5,10,20,25,30,50];
+const precise=(value,expected,name)=>{
+  assert(Number.isFinite(value)&&Math.abs(value-expected)<.011,name+' differs from samples');
+};
+function verifyLoad(lines){
+  const events=lines.filter(l=>l.startsWith('SAMPLES ')||l.startsWith('LOAD '));
+  assert.equal(events.length,2*sizes.length,'missing samples or duplicate load');
+  return sizes.map((pages,i)=>{
+    assert(events[i*2].startsWith('SAMPLES ')&&events[i*2+1].startsWith('LOAD '),'sample order');
+    const sample=JSON.parse(events[i*2].slice(8)), row=JSON.parse(events[i*2+1].slice(5));
+    assert.equal(sample.pages,pages);
+    assert.equal(row.pages,pages);
+    assert.equal(sample.scrollFrame.length,pages);
+    const frames=sample.scrollFrame.flat();
+    for(const [key,xs,n] of [['fill',sample.fill,pages],['send',sample.send,pages],
+      ['switch',sample.switch,5*pages],['scrollFrame',frames,frames.length]]){
+      // The smallest fixture may finish before its second animation frame.
+      if(key==='scrollFrame'&&!n&&pages<30)continue;
+      assert(n>0&&xs.length===n&&xs.every(v=>Number.isFinite(v)&&v>=0),key+' missing samples');
+      const sorted=xs.slice().sort((a,b)=>a-b),summary=row.latency[key];
+      assert.equal(summary.n,n);
+      precise(summary.p95,sorted[Math.ceil(n*.95)-1],key+' p95');
+      precise(summary.max,sorted[n-1],key+' max');
+      precise(summary.mean,xs.reduce((a,b)=>a+b,0)/n,key+' mean');
+      precise(summary.median,(sorted[(n-1)>>1]+sorted[n>>1])/2,key+' median');
+      assert.equal(summary.over500,xs.filter(x=>x>500).length);
+    }
+    assert.equal(row.fillP95Ms,row.latency.fill.p95);
+    assert.equal(row.sendP95Ms,row.latency.send.p95);
+    precise(row.sendMs,sample.send.reduce((a,b)=>a+b,0)/pages,'mean send time');
+    assert.equal(row.fillMs,Math.round(sample.fill.reduce((a,b)=>a+b,0)));
+    assert.equal(row.maxFillMs,Math.round(Math.max(...sample.fill)));
+    assert.equal(sample.fillSteps.length,pages);
+    for(const [k,step] of sample.fillSteps.entries()){
+      const parts=['ready','click','select','insert','read'].map(name=>step[name]);
+      assert(parts.every(v=>Number.isFinite(v)&&v>=0),'missing input stage');
+      precise(parts.reduce((a,b)=>a+b,0),sample.fill[k],'input stages');
+    }
+    // Input follows the traversal stride. Send timestamps are sampled in tab order.
+    assert.equal(sample.routes.length,pages);
+    const stride=pages%3?3:pages%5?5:7;
+    const byRoute={};
+    for(let k=0;k<pages;k++){
+      const route=sample.routes[k];
+      assert(typeof route==='string' && route.length>0);
+      assert.equal(sample.fillSteps[k].route,sample.routes[(k*stride)%pages],'mismatched route');
+      (byRoute[route]??=[]).push(sample.send[k]);
+    }
+    if(pages>=30)assert.equal(Object.keys(byRoute).length,12);
+    for(const key of ['rssMiB','anonymousMiB','cpuMs','processes']){
+      if(key==='rssMiB'||key==='anonymousMiB'){
+        if(process.platform!=='linux'&&row[key]==null)continue;
+      }
+      assert(row[key]>0 && Number.isFinite(row[key]),key+' missing');
+      assert.equal(sample.resources[key],row[key],key+' differs from raw counters');
+    }
+    return {...row,byRoute,over500:row.latency.send.over500,
+      switchP95Ms:row.latency.switch.p95,scrollP95Ms:row.latency.scrollFrame?.p95};
+  });
+}
+function verifySoak(lines, rounds){
+  const expected=[];
+  for(let i=1;i<=rounds;i++)if(i===1||i===rounds||i%50===0)expected.push(i);
+  const samples=lines.filter(l=>l.startsWith('RESOURCES ')).map(l=>{
+    const [,index,json]=/^RESOURCES (\d+) (.+)$/.exec(l);
+    return {index:Number(index),values:JSON.parse(json)};
+  });
+  assert.deepEqual(samples.map(s=>s.index),expected,'missing soak resource sample');
+  for(const {values} of samples){
+    for(const key of ['heapMiB','nodes','listeners','processes','cpuMs',
+      ...(process.platform==='linux'?['rssMiB','anonymousMiB']:[])]){
+      assert(Number.isFinite(values[key])&&values[key]>0,'invalid soak '+key);
+    }
+  }
+  // In the reference 834-round soak, anonymous RSS rose by 38 MiB from
+  // round 450 to 834. Ignore warm-up and require persistent late growth.
+  if(rounds>=800 && process.platform==='linux'){
+    const tail=samples.filter(s=>s.index>rounds/2).map(s=>s.values.anonymousMiB);
+    const rises=tail.slice(1).filter((v,i)=>v>tail[i]).length;
+    assert(tail.at(-1)-tail[0]<=Math.max(100,tail[0]*.10) || rises<(tail.length-1)*.75,
+      'sustained late anonymous memory growth');
+  }
+}
+function verifyBuilds(base,head,git){
+  for(const rev of [base,head])assert.match(rev,/^[a-f0-9]{40}$/);
+  assert.notEqual(base,head,'identical comparison commits');
+  assert.equal(git('comparison'),base,'comparison checkout mismatch');
+  assert.equal(git('.'),head,'candidate checkout mismatch');
+}
+module.exports={verifyLoad,verifySoak,verifyBuilds};

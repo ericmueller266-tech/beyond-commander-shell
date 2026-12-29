@@ -21,36 +21,15 @@ const limits = {
 };
 
 function measurements(log,inject){
-  checkResult('--load-full',log);
+  const result=checkResult('--load-full',log);
   const lines = log.trim().split(/\r?\n/);
   const info = JSON.parse(lines[0]);
   assert.equal(info.inject,inject);
+  assert.equal(info.level,'load');
+  assert.deepEqual(info.options,['--load-full']);
+  assert.match(info.day,/^\d{4}-\d\d-\d\d$/);
   assert.equal(lines.at(-1),'PASS load '+info.day);
-  const select = prefix => lines.filter(l=>l.startsWith(prefix)).map(l=>JSON.parse(l.slice(prefix.length)));
-  const raw = select('SAMPLES '), rows = select('LOAD ');
-  assert.deepEqual(raw.map(x=>x.pages),sizes);
-  return rows.map((row,i)=>{
-    const sample=raw[i];
-    const frames=sample.scrollFrame.flat();
-    assert.equal(sample.scrollFrame.length,row.pages);
-    for(const [k,xs,n] of [['fill',sample.fill,row.pages],['send',sample.send,row.pages],
-                            ['switch',sample.switch,5*row.pages],['scrollFrame',frames,frames.length]]){
-      // A one-page run can finish before Chromium paints a second scroll frame.
-      if(k==='scrollFrame' && n===0 && row.pages<30) continue;
-      assert(n>0 && xs.length===n && xs.every(v=>Number.isFinite(v)&&v>=0),k+' missing samples');
-      const summary=row.latency[k];
-      assert.equal(summary.n,n);
-      const sorted=xs.slice().sort((a,b)=>a-b);
-      assert(Math.abs(sorted[Math.ceil(.95*n)-1]-summary.p95)<.011,k+' p95 differs from samples');
-    }
-    assert.equal(row.fillP95Ms,row.latency.fill.p95);
-    assert.equal(row.sendP95Ms,row.latency.send.p95);
-    assert(Math.abs(sample.send.reduce((total,v)=>total+v,0)/row.pages-row.sendMs)<.011,
-      'mean send time differs from samples');
-    const over500=sample.send.filter(v=>v>500).length;
-    assert.equal(row.latency.send.over500,over500);
-    return {...row,over500,switchP95Ms:row.latency.switch.p95,scrollP95Ms:row.latency.scrollFrame?.p95};
-  });
+  return result;
 }
 
 function compare(pairs, report=console.log){
@@ -74,8 +53,23 @@ function compare(pairs, report=console.log){
       report(line);
       if(median(delta)>0)errors.push(line);
     }
+    // Trace every outlier. Two separate pairs with new stalls must not be
+    // hidden by a fast pair or by the other routes' aggregate P95.
+    const stalled=b.filter((r,i)=>r.over500>a[i].over500);
+    if(stalled.length>=2)errors.push(pages+' pages: recurring tail over 500 ms');
+    const mean=values=>values.reduce((s,v)=>s+v,0)/values.length;
+    for(const route of Object.keys(a[0].byRoute)){
+      const baseline=a.map(r=>mean(r.byRoute[route]));
+      const candidate=b.map(r=>mean(r.byRoute[route]));
+      // Require a large excess on every run, in both orders. This is
+      // independent of the tighter aggregate ratios above.
+      if(candidate.every((v,i)=>v>baseline[i]*1.25+40))
+        errors.push(pages+' pages: sustained route regression '+route);
+    }
     // Don't average away a severe, one-order-only stall such as the 779 trace.
     b.forEach((r,i)=>{
+      if(r.over500)report(pages+' pages, pair '+(i+1)+' long sends: '+JSON.stringify(
+        Object.entries(r.byRoute).map(([name,xs])=>[name,xs.filter(v=>v>500)]).filter(([,xs])=>xs.length)));
       if(r.sendP95Ms>500)errors.push(pages+' pages, pair '+(i+1)+': send P95 exceeds 500 ms');
       if(r.over500>=a[i].over500+2 && r.sendP95Ms>1.4*a[i].sendP95Ms+40)
         errors.push(pages+' pages, pair '+(i+1)+': repeated send stalls');
@@ -88,6 +82,9 @@ if(require.main===module){
   assert.equal(process.env.GITHUB_ACTIONS,'true');
   const day=new Date().toISOString().slice(0,10);
   const path='payload/resources/app/patch/inject';
+  const git=dir=>require('node:child_process').execFileSync('git',['-C',dir,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+  require('./performance-evidence.cjs').verifyBuilds(process.env.BASE_SHA,process.env.GITHUB_SHA,git);
+  assert.notEqual(fs.realpathSync('comparison/'+path),fs.realpathSync(path));
   const pairs=[];
   const evidence=fs.mkdtempSync('stability-results-')+'/pairs.json';
   for(const sequence of order){

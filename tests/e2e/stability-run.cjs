@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {spawnSync} = require('node:child_process');
+const {verifyLoad,verifySoak} = require('./performance-evidence.cjs');
 
 const levels = {
   load:    {load:true},
@@ -29,12 +30,14 @@ function checkResult(option, output) {
     assert.deepEqual(loads.map(l=>l.pages),[1,5,10,20,25,30,50]);
     for(const row of loads) for(const metric of ['actionsMs','readyMs','fillMs','sendMs','fillP95Ms','sendP95Ms','heapMiB','retainedMiB','longTasks'])
       assert(Number.isFinite(row[metric]) && row[metric]>=0,metric+' at '+row.pages+' pages');
+    return verifyLoad(lines);
   } else if (option.startsWith('--soak=')) {
     const rounds = Number(option.split('=')[1]);
     const done = lines.filter(l=>l.startsWith('PASS round '));
     assert.equal(done.length,rounds);
     done.forEach((l,i)=>assert(l.startsWith('PASS round '+(i+1)+' events '+(i+1)*12+' elapsedMs ') &&
       / elapsedMs \d+$/.test(l)));
+    verifySoak(lines,rounds);
   } else if (option.startsWith('--seed=')) {
     const seed = option.split('=')[1];
     assert(lines.some(l=>l.startsWith('PASS '+seed+' ') && / [1-9]\d* operations 12 independent simulated submissions$/.test(l)));

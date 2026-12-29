@@ -22,6 +22,18 @@ async function run(browser,seed,count,rounds){
            return ['VmRSS','RssAnon'].map(key=>Number(new RegExp('^'+key+':\\s+(\\d+) kB$','m').exec(status)?.[1]));
          }catch{return [NaN,NaN];}
        });
+       // PSS apportions file mappings shared by renderers. Keep the original
+       // RSS counters and omit incomplete samples when a child has exited.
+       const privateRows=processInfo.map(({id})=>{
+         try{
+           const info=require('node:fs').readFileSync('/proc/'+Number(id)+'/smaps_rollup','utf8');
+           const kib=k=>Number(new RegExp('^'+k+':\\s+(\\d+) kB$','m').exec(info)?.[1]);
+           return [kib('Pss'),kib('Private_Clean')+kib('Private_Dirty')];
+         }catch{return [NaN,NaN];}
+       });
+       for(const [i,name] of ['pssMiB','privateMiB'].entries()){
+         if(privateRows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(privateRows.reduce((s,row)=>s+row[i],0)/1024);
+       }
        // Anonymous RSS excludes file-backed mappings but can still include shared pages.
        for(const [i,name] of ['rssMiB','anonymousMiB'].entries()){
          if(rows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(rows.reduce((s,row)=>s+row[i],0)/1024);
@@ -219,7 +231,7 @@ async function run(browser,seed,count,rounds){
      k=>[k,distribution(fillSteps.map(s=>s[k]))]));
    const frames=samples.flatMap(s=>s.scrollFrames);
    if(frames.length)latency.scrollFrame=distribution(frames);
-   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,fillSteps,send:sends,switch:switches,
+   console.log('SAMPLES',JSON.stringify({pages:count,routes,resources,fill:timings,fillSteps,send:sends,switch:switches,
      scrollFrame:samples.map(s=>s.scrollFrames.map(t=>+t.toFixed(3)))}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
