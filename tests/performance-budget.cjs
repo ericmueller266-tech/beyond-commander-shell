@@ -17,7 +17,7 @@ function sample(change=()=>{}) {
         switch:{n:pages*5,p95:3},scrollFrame:{n:pages,p95:16}}};
     row.processes=pages+4;
     row.maxFillMs=90;
-    row.fillMs=90*pages;
+    row.fillMs=90;
     for(const summary of Object.values(row.latency))
       Object.assign(summary,{mean:summary.p95,median:summary.p95,max:summary.p95,over500:0});
     change(row,raw);
@@ -43,6 +43,7 @@ test('rejects forged peaks, invalid input phases and substituted process counter
   assert.throws(()=>sample(row=>row.latency.send.max=1),/max differs/);
   assert.throws(()=>sample((_,raw)=>raw.fillSteps[0].insert=0),/input stages/);
   assert.throws(()=>sample(row=>row.rssMiB--),/raw counters/);
+  assert.throws(()=>sample(row=>row.fillMs*=row.pages),/strictly equal/);
   assert.throws(()=>sample((_,raw)=>raw.routes[0]='other'),/mismatched route/);
   const {verifyBuilds}=require('./e2e/performance-evidence.cjs');
   const a='a'.repeat(40), b='b'.repeat(40);

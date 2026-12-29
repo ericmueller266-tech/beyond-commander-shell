@@ -30,7 +30,7 @@ function verifyLoad(lines){
     assert.equal(row.fillP95Ms,row.latency.fill.p95);
     assert.equal(row.sendP95Ms,row.latency.send.p95);
     precise(row.sendMs,sample.send.reduce((a,b)=>a+b,0)/pages,'mean send time');
-    assert.equal(row.fillMs,Math.round(sample.fill.reduce((a,b)=>a+b,0)));
+    assert.equal(row.fillMs,Math.round(sample.fill.reduce((a,b)=>a+b,0)/pages));
     assert.equal(row.maxFillMs,Math.round(Math.max(...sample.fill)));
     assert.equal(sample.fillSteps.length,pages);
     for(const [k,step] of sample.fillSteps.entries()){

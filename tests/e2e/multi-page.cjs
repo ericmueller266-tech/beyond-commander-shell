@@ -232,7 +232,7 @@ async function run(browser,seed,count,rounds){
    const frames=samples.flatMap(s=>s.scrollFrames);
    if(frames.length)latency.scrollFrame=distribution(frames);
    console.log('SAMPLES',JSON.stringify({pages:count,routes,resources,fill:timings,fillSteps,send:sends,switch:switches,
-     scrollFrame:samples.map(s=>s.scrollFrames.map(t=>+t.toFixed(3)))}));
+     scrollFrame:samples.map(s=>s.scrollFrames)}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
