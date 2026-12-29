@@ -8,9 +8,34 @@ permissions:
 env:
   BASE: 6565eacefefc2ca6186a83f442d4345df2acf0e9
 jobs:
-  regression:
+  dispatch:
+    if: github.ref == 'refs/heads/codex/full-audit-794' && contains(github.event.head_commit.message, '[candidate]')
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Dispatch only the reviewed branch from a clean runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$GITHUB_REPOSITORY" = ericmueller266-tech/beyond-commander-shell
+          test "$GITHUB_REF_NAME" = codex/full-audit-794
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/build-794" --jq .object.sha)" = "$BASE"
+          for task in build nightly load weekly; do
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+            if [[ "$task" == build ]]; then
+              gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+            else
+              gh workflow run stability.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f level="$task"
+            fi
+          done
+  controls:
+    if: contains(github.event.head_commit.message, '[candidate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,26 +43,519 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Localize a regression failure using the packed injection files
+      - name: Reconstruct candidate and check source boundaries
         run: |
-          set -eu
+          set -euo pipefail
+          mkdir proof
+          git fetch --no-tags --depth=100 origin "$GITHUB_SHA"
+          git fetch --no-tags --depth=1 origin "$BASE"
+          git merge-base --is-ancestor "$BASE" HEAD
+          git diff --check "$BASE" HEAD
+          git diff --binary "$BASE" HEAD > proof/candidate.patch
+          git log --format='%H %s' "$BASE"..HEAD > proof/commits.txt
+          git diff --stat "$BASE" HEAD > proof/changes.txt
+          git diff --exit-code "$BASE" HEAD -- tools/assets/update-notes.txt
+          git diff --numstat "$BASE" HEAD > proof/numstat.tsv
+          git diff --name-status "$BASE" HEAD > proof/status.tsv
+          git ls-tree -rl HEAD > proof/candidate-tree.txt
+          git worktree add --detach comparison "$BASE"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/replay.index"
+          git read-tree "$BASE"
+          git apply --cached proof/candidate.patch
+          test "$(git write-tree)" = "$(git rev-parse HEAD^{tree})"
+          echo "::notice::patch replays to $(git rev-parse HEAD^{tree})"
+          unset GIT_INDEX_FILE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: replay-proof
+          path: proof
+          retention-days: 30
+      - name: Compare stable composer mutations and verify editor cleanup
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/send-gate.cjs tests/write-checks.cjs tests/stability-registry.cjs tests/performance-budget.cjs
+          python3 -m py_compile tools/audit-794-report.py
+          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject
+          node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject --desktop
+          node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
+          before="$RUNNER_TEMP/before"
+          if node tests/e2e/composer-render.cjs comparison/payload/resources/app/patch/inject > "$before" 2>&1; then
+            echo "::warning::Original renderer did not show repeated attribute writes"
+          else
+            grep -q 'stable layout must not rewrite composer accessibility attributes' "$before"
+            grep -E '^::notice::repeated composer attributes=[0-9]+$' "$before"
+          fi
+          node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
+  profile:
+    if: contains(github.event.head_commit.message, '[candidate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare comparisons
+        run: |
+          mkdir numeric
+          git fetch --depth=1 --no-tags origin "$BASE"
+          git worktree add --detach comparison "$BASE"
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          { echo "$ImageOS $ImageVersion $(node -v) $(nproc)"; free -m; uptime; npx playwright --version; node -e "const {chromium}=require('playwright');(async()=>{const b=await chromium.launch();console.log(b.version());await b.close()})()"; } > numeric/runner.txt
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Record same-runner staged timings and recovery
+        run: |
+          for role in A B; do
+            path=payload/resources/app/patch/inject
+            if [[ "$role" == A ]]; then path=comparison/$path; fi
+            modes="trace active"
+            if [[ "$role" == A ]]; then modes="plain trace active"; fi
+            for mode in $modes; do
+              node tests/e2e/audit-794.cjs "$path" "$mode"
+              mv numeric/"$mode".jsonl numeric/"$role-$mode".jsonl
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-794
+          path: numeric
+          retention-days: 30
+  provenance:
+    if: contains(github.event.head_commit.message, '[candidate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/resources/app/patch/
+            !/resources/app/ui/
+            !/resources/app/send-guard/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare identical isolated workspace
+        run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4 acorn@8.14.1 eslint-scope@8.2.0 globals@15.14.0 react@19.2.4 react-dom@19.2.4 @radix-ui/react-popover@1.1.15
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          git fetch --depth=1 --no-tags origin 29cc5967f35c78d9115e85d5536a0ea32a50e786
-          mkdir before
-          git archive 29cc5967f35c78d9115e85d5536a0ea32a50e786 -- frontend tools | tar -x -C before
-          (cd before && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+      - name: Check executable locations independently from performance timings
+        run: |
           python - <<'PY'
-          import subprocess,re
-          def test(entry,old=False):
-              p=subprocess.run(['node','tests/e2e/'+entry+'.cjs',('before/' if old else '')+'payload/resources/app/patch/inject'],capture_output=True)
-              s=(p.stdout+p.stderr).decode('utf8','replace')
-              print('::notice::',entry,'previous' if old else 'candidate',p.returncode,s.count('PASS '),re.findall(r'\w+Error|[a-z0-9-]+\.cjs:\d+|first confirmation must already identify|安全输入|核对 · 英语',s)[-6:],flush=True)
-              if old:assert p.returncode and 'first confirmation must already identify' in s
-              else:assert not p.returncode
-          test('signal-picker-focus',True)
-          test('signal-picker-focus')
-          test('composer-render')
-          test('safe-composer')
+          import subprocess,csv,json,os,re,tempfile,shlex
+          from pathlib import Path
+          rows=list(csv.reader(open('tests/fixtures/regressions.tsv'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]
+          scripts={p for _,priority,_,p,_ in rows if priority=='P0' and p.endswith('.cjs')}
+          steps=Path('.github/workflows/build.yml').read_text().split('          case "$SUITE" in')[1].split('          esac')[0]
+          tasks=[shlex.split(l) for l in steps.splitlines() if l.strip().startswith('node tests/e2e/')]
+          ranges={}
+          failed=[]
+          for args in tasks:
+              entry=args[1]
+              if entry not in scripts and not any(Path(p).stem in Path(entry).read_text() for p in scripts):continue
+              with tempfile.TemporaryDirectory() as folder:
+                  p=subprocess.run(args,env={**os.environ,'NODE_V8_COVERAGE':folder},capture_output=True)
+                  if p.returncode:
+                      failed.append(entry)
+                      print('::notice::supplement failure',entry,re.findall(r'[a-z0-9-]+\.cjs:[0-9]+|TimeoutError|AssertionError',p.stderr.decode(errors='replace'))[-5:])
+                      continue
+                  for js in Path(folder).glob('coverage-*.json'):
+                      for item in json.loads(js.read_text())['result']:
+                          if not item['url'].startswith(Path('tests').resolve().as_uri()+'/'):continue
+                          key='tests/'+item['url'].split('/tests/')[-1]
+                          if key not in {r[3] for r in rows}:continue
+                          ranges.setdefault(key,[]).append((entry,[v for f in item['functions'] for v in f['ranges']]))
+          records=[]
+          for key,prio,_,source,anchor in rows:
+              if source not in ranges or anchor=='-':continue
+              text=Path(source).read_text()
+              if text.count(anchor)!=1:continue
+              offset=len(text[:text.index(anchor)].encode('utf-16-le'))//2
+              for entry,stats in ranges[source]:
+                  matched=[(r['endOffset']-r['startOffset'],r['count']) for r in stats if r['startOffset']<=offset<r['endOffset']]
+                  if matched:records.append([key,prio,source,entry,min(matched)[1]])
+          with open('regions.csv','w') as f:
+              w=csv.writer(f)
+              w.writerow(['编号','等级','关联文件','独立入口','定位文本所在最小 V8 区间执行次数'])
+              w.writerows(records)
+          print('::notice::P0 unique JS positive',len({r[0] for r in records if r[1]=='P0' and r[-1]>0}),'untouched',sorted(scripts-set(ranges)))
+          if failed:raise SystemExit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: JS-execution
+          path: regions.csv
+          retention-days: 30
+  windows:
+    if: contains(github.event.head_commit.message, '[candidate]')
+    runs-on: windows-latest
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Isolated browser resource counters
+        shell: pwsh
+        run: |
+          New-Item -Type Directory numeric | Out-Null
+          git fetch --depth=1 --no-tags origin "$env:BASE"
+          if ($LASTEXITCODE) {throw 'Missing base'}
+          git worktree add --detach comparison "$env:BASE"
+          if ($LASTEXITCODE) {throw 'Missing comparison'}
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          if ($LASTEXITCODE) {throw 'Missing dependency'}
+          npx playwright install chromium
+          if ($LASTEXITCODE) {throw 'Missing Chromium'}
+          node comparison/tools/build-patch-bundle.cjs comparison/payload/resources/app/patch
+          if ($LASTEXITCODE) {throw 'Base bundle failed'}
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) {throw 'Current bundle failed'}
+          foreach ($role in 'A','B'){
+            $path=if($role -eq 'A'){'comparison/payload/resources/app/patch/inject'}else{'payload/resources/app/patch/inject'}
+            node tests/e2e/audit-794.cjs $path windows
+            if ($LASTEXITCODE) {throw 'Counter collection failed'}
+            Rename-Item -LiteralPath numeric/windows.jsonl -NewName "$role-windows.jsonl"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-794
+          path: numeric
+          retention-days: 30
+
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/resources/app/patch/
+            !/resources/app/ui/
+            !/resources/app/send-guard/
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Record native regression locations in a separate diagnostic run
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          dotnet build signer/Signer.csproj -c Release -o "$env:RUNNER_TEMP/signer" *> signer-build.txt
+          if($LASTEXITCODE){throw 'signer build'}
+          dotnet tool install --tool-path coverage-tools dotnet-coverage --version '17.14.*' *> tool.txt
+          if($LASTEXITCODE){throw 'diagnostic dependency unavailable'}
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if($LASTEXITCODE){throw 'build'}
+          $coverage = (Resolve-Path 'coverage-tools/dotnet-coverage.exe').Path
+          New-Item -ItemType Directory -Path measure | Out-Null
+          & $coverage --version | Set-Content measure/native-version.txt
+          function Measure-Regression([string]$label,[string]$command){
+            & $coverage collect -f cobertura -o "$label.xml" $command *> "$label.txt"
+            if($LASTEXITCODE -or !(Test-Path "$label.xml")){
+              Write-Host "::error::Failed coverage for $label"
+              throw 'coverage unavailable'
+            }
+            Write-Host "::notice::collected $label"
+          }
+          foreach($project in @('key-recovery/KeyRecovery','signal-panel-store/PanelStoreTest','launch/LaunchSmoke')){
+            $name=$project.Split('/')[1]
+            dotnet build "tests/$project.csproj" -c Release -o $name *> "$name-build.txt"
+            if($LASTEXITCODE){throw 'fixture build'}
+          }
+          New-Item -ItemType Directory -Force LaunchSmoke/resources/app | Out-Null
+          Copy-Item payload/resources/app/ui LaunchSmoke/resources/app/ui -Recurse
+          Measure-Regression 'recovery' './KeyRecovery/KeyRecovery.exe'
+          Measure-Regression 'files' './LaunchSmoke/LaunchSmoke.exe --files'
+          Measure-Regression 'send' './LaunchSmoke/LaunchSmoke.exe --send-guard'
+          Measure-Regression 'panel' './PanelStoreTest/PanelStoreTest.exe payload/Signal-web/SignalPanel.ps1'
+          dotnet build tests/securefile/SecureFileTest.csproj -c Release -o SecureFileTest *> secure-build.txt
+          if($LASTEXITCODE){throw 'fixture build'}
+          Measure-Regression 'backup' './SecureFileTest/SecureFileTest.exe'
+          $env:NODE_V8_COVERAGE = Join-Path $env:RUNNER_TEMP 'bridge-js'
+          Copy-Item installer/ShortcutAppearance.ps1 payload/Signal-web/ShortcutAppearance.ps1 -Force
+          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory payload/Signal-web *> prep.txt
+          if($LASTEXITCODE){throw 'signal preparation'}
+          node tests/win/panel-records.mjs payload/Signal-web/SignalPanel.ps1
+          if($LASTEXITCODE){throw 'account storage'}
+          npm install --prefix "$env:RUNNER_TEMP/panel-ui" --no-save --no-audit --no-fund playwright-core@1.49.1
+          if($LASTEXITCODE){throw 'browser client'}
+          $probe = Join-Path $env:RUNNER_TEMP 'bridge-probe'
+          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath $probe -Force
+          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'panel-ui/node_modules'
+          $env:BEYOND_TEST_BROWSER = (Get-Command chrome.exe -ErrorAction SilentlyContinue).Source
+          if (!$env:BEYOND_TEST_BROWSER) { $env:BEYOND_TEST_BROWSER = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" }
+          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main') *> paneltest.txt
+          if($LASTEXITCODE){throw 'Signal attachment guards'}
+          Remove-Item Env:NODE_V8_COVERAGE
+          Measure-Regression 'bridge' './PanelStoreTest/PanelStoreTest.exe --bridge-diff payload/Signal-web/signalwebapp-main.zip payload/Signal-web/bundled/node/node.exe'
+      - name: Keep only source numbers and hit counts
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as el,csv,collections,os
+          from pathlib import Path
+          data=collections.defaultdict(dict)
+          for name in ['recovery','files','send','panel','backup','bridge']:
+              if not Path(name+'.xml').exists():continue
+              for cls in el.parse(name+'.xml').iter('class'):
+                  key=cls.get('filename','').replace(chr(92),'/')
+                  for line in cls.findall('./lines/line'):
+                      pos=int(line.get('number'))
+                      data[key,pos][name]=max(data[key,pos].get(name,0),int(line.get('hits')))
+          result=[]
+          for key,level,title,filename,anchor in list(csv.reader(open('tests/fixtures/regressions.tsv',encoding='utf-8'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
+              if not filename.endswith('.cs') or anchor=='-' or not filename.startswith('tests/'):continue
+              source=Path(filename).read_text(encoding='utf-8')
+              if source.count(anchor)!=1:continue
+              position=source[:source.index(anchor)].count('\n')+1
+              for (file,line),tests in data.items():
+                  if not file.lower().endswith(filename.lower()) or abs(line-position)>3:continue
+                  for group,total in tests.items():result.append([key,level,filename,position,group,line,total])
+          Path('measure').mkdir(exist_ok=True)
+          with open('measure/native-regions.csv','w',encoding='utf-8-sig',newline='') as f:
+              w=csv.writer(f)
+              w.writerow(['编号','等级','测试文件','定位行','入口','序列点','执行次数'])
+              w.writerows(result)
+          print('::notice::native',len(data),len(result),sorted(set(r[0] for r in result if r[1]=='P0' and r[-1]>0)),sorted(set(r[0] for r in result if r[1]=='P0' and r[-1]>0 and r[3]==r[5])))
+          assert len(result)>0
+          import json
+          rows=[]
+          for f in (Path(os.environ['RUNNER_TEMP'])/'bridge-js').glob('coverage-*.json'):
+              for script in json.loads(f.read_bytes())['result']:
+                  for key,level,_,rel,anchor in list(csv.reader(open('tests/fixtures/regressions.tsv',encoding='utf-8'),delimiter='\t',quoting=csv.QUOTE_NONE))[1:]:
+                      if level!='P0' or not (rel.endswith('.mjs') or rel.endswith('signal-translation-panels.cjs')) or not script['url'].endswith('/'+rel):continue
+                      # V8 reports UTF-16 offsets in the original file, including CRLF.
+                      src=Path(rel).read_bytes().decode('utf-8')
+                      index=len(src[:src.index(anchor)].encode('utf-16-le'))//2
+                      matched=[(r['endOffset']-r['startOffset'],r['count']) for fn in script['functions'] for r in fn['ranges'] if r['startOffset']<=index<r['endOffset']]
+                      if matched:rows.append([key,rel,min(matched)[1]])
+          with open('measure/windows-js.csv','w',encoding='utf-8-sig',newline='') as f:
+              w=csv.writer(f)
+              w.writerow(['编号','文件','V8 区间命中次数'])
+              w.writerows(rows)
+          print('::notice::bridge',rows)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-regions
+          path: measure
+          retention-days: 30
+
+  download-ui:
+    if: contains(github.event.head_commit.message, '[candidate]')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Check managed downloads on Windows
+        shell: pwsh
+        run: |
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) {throw 'inject build'}
+          $p='tests/launch/DownloadBubble.cs'
+          (Get-Content $p -Raw).Replace('Console.WriteLine("PASS managed','File.Copy(prefs,"pref.temp"); Console.WriteLine("PASS managed') | Set-Content $p
+          Set-Content tests/launch/BufferEntry.cs 'namespace BeyondShell; internal class BufferEntry { [STAThread] static void Main() => Core.CheckDownloadBubble(); }'
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o verify -p:StartupObject=BeyondShell.BufferEntry *> build.txt
+          if ($LASTEXITCODE) {
+            Get-Content build.txt | Select-String -Pattern '([a-zA-Z.]+\.cs\([0-9,]+\): error [A-Z0-9]+)' | ForEach-Object { Write-Host "::notice::$($_.Matches[0].Groups[1].Value)" }
+            throw 'compiler'
+          }
+          & ./verify/LaunchSmoke.exe *> measured.txt
+          $result=$LASTEXITCODE
+          Get-Content measured.txt | Select-String 'PASS managed|Exception: (native download|managed|fresh|unchanged)|DownloadBubble.cs:line' | ForEach-Object {Write-Host "::notice::$($_.Line -replace '^.*DownloadBubble.cs:line','line')"}
+          if($result){throw 'download fixture'}
+      - name: Check a fresh Chrome profile with a synthetic file
+        shell: pwsh
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          if($LASTEXITCODE){throw 'unavailable'}
+          @'
+          'use strict';
+          const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict');
+          const {chromium}=require('playwright');
+          const code=fs.readFileSync('src/Core/Core.R_Theme.cs','utf8').split('const string QuietDownloadBubble = """')[1].split('"""')[0];
+          const openWindows=()=>Number(cp.execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+            "Add-Type -AssemblyName UIAutomationClient; $a=[Windows.Automation.AutomationElement]; $d=$a::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition); @($d|Where-Object {$_.Current.ClassName -like 'Chrome_WidgetWin*' -and !$_.Current.IsOffscreen}).Count"
+          ],{encoding:'utf8'}).trim());
+          (async()=>{
+            for(const mode of ['control','managed','settings']){
+              const root=fs.mkdtempSync(path.join(os.tmpdir(),'isolated-browser-'));
+              fs.mkdirSync(path.join(root,'Default'));
+              const settings=mode==='managed'?JSON.parse(fs.readFileSync('pref.temp','utf8')):{download_bubble:{partial_view_enabled:true}};
+              fs.writeFileSync(path.join(root,'Default','Preferences'),JSON.stringify(settings));
+              const server=require('node:http').createServer((req,res)=>{
+                if(req.url!=='/save')return res.end('<a href="/save" download="file.txt">save</a><button onclick="this.disabled=true">after</button>');
+                res.writeHead(200,{'Content-Type':'text/plain','Content-Length':7,'Content-Disposition':'attachment; filename=file.txt'});
+                res.write('fi');setTimeout(()=>res.end('xture'),900);
+              });
+              await new Promise(r=>server.listen(0,'127.0.0.1',r));
+              const ctx=await chromium.launchPersistentContext(root,{headless:false,channel:'chrome',args:['--force-renderer-accessibility','--no-first-run','--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1']});
+              try {
+                const page=ctx.pages()[0];
+                page.setDefaultTimeout(10000);
+                await page.goto('chrome://settings/downloads');
+                const flag=()=>page.evaluate(()=>new Promise(resolve=>chrome.settingsPrivate.getPref('download_bubble.partial_view_enabled',p=>resolve(p?.value))));
+                if(mode==='settings'){
+                  assert.equal(await flag(),true);
+                  assert.equal(await page.evaluate('('+code+')()'),true);
+                }
+                assert.equal(await flag(),mode==='control');
+                const cdp=await ctx.newCDPSession(page);
+                const folder=fs.mkdtempSync(path.join(os.tmpdir(),'staged-'));
+                await cdp.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:folder,eventsEnabled:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/');
+                await page.bringToFront();
+                const n=openWindows();
+                await page.click('a');
+                let name;
+                for(let i=0;i<100;i++){
+                  name=fs.readdirSync(folder).find(v=>/^[0-9a-f-]{36}$/.test(v));
+                  if(name)break;
+                  await page.waitForTimeout(50);
+                }
+                assert(name);
+                fs.renameSync(path.join(folder,name),path.join(folder,'file.txt'));
+                assert.equal(fs.readFileSync(path.join(folder,'file.txt'),'utf8'),'fixture');
+                await page.waitForTimeout(350);
+                const after=openWindows();
+                const contains=cp.execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
+                  "Add-Type -AssemblyName UIAutomationClient; $a=[Windows.Automation.AutomationElement]; $d=$a::RootElement.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition); @($d|Where-Object {$_.Current.Name -match '(?:file[.]txt|"+name+")' -and !$_.Current.IsOffscreen}).Count"
+                ],{encoding:'utf8'}).trim();
+                console.log('::notice::entries '+mode+' '+Number(contains));
+                assert(/^\d+$/.test(contains));
+                assert.equal(Number(contains)>0,mode==='control');
+                await page.click('button');
+                assert.equal(await page.locator('button').isDisabled(),true);
+                console.log('::notice::download mode='+mode+' before='+n+' after='+after+' content=true responsive=true');
+                if(mode!=='control')assert(after<=n);
+              } finally {await ctx.close();server.close();}
+            }
+          })().catch(err=>{console.error('::notice::download failure '+err.name+' '+(err.stack.match(/download-ui\.cjs:\d+/g)||[]).join(','));process.exit(1)});
+          '@ | Set-Content download-ui.cjs
+          node download-ui.cjs
+  report:
+    needs: [controls, profile, dispatch, windows, provenance, native, download-ui]
+    if: always() && contains(github.event.head_commit.message, '[candidate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble scrubbed comparisons and replay evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/audit-794-report.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        id: auditfile
+        with:
+          name: Build-794-audit
+          path: report
+          if-no-files-found: error
+          retention-days: 30
+      - name: Verify retained archive and total event counts
+        if: always() && steps.auditfile.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_ID: ${{ steps.auditfile.outputs.artifact-id }}
+        run: |
+          python - <<'PY'
+          import os,subprocess,zipfile,hashlib,io,csv,json,statistics,collections,math
+          repo=os.environ['GITHUB_REPOSITORY']
+          aid=os.environ['ARCHIVE_ID']
+          endpoint='repos/'+repo+'/actions/artifacts/'+aid
+          metadata=json.loads(subprocess.check_output(['gh','api',endpoint]))
+          blob=subprocess.check_output(['gh','api',endpoint+'/zip'])
+          z=zipfile.ZipFile(io.BytesIO(blob))
+          assert z.testzip() is None
+          sha=hashlib.sha256(blob).hexdigest()
+          assert metadata['digest']=='sha256:'+sha
+          def rows(name):return list(csv.reader(io.StringIO(z.read(name).decode('utf-8-sig'))))[1:]
+          def mint(name):return list(csv.DictReader(io.StringIO(z.read(name).decode('utf-8-sig'))))
+          print('::notice::archive',aid,sha,len(z.namelist()),metadata['expires_at'],collections.Counter(r[6] for r in rows('coverage.csv')),len(rows('historical.csv')))
+          print('::notice::priorities',collections.Counter(r[1] for r in rows('issues.csv')))
+          print('::notice::current issues',[(r[0],r[1]) for r in rows('issues.csv')])
+          print('::notice::locations',[(r[0],r[3],r[5],r[7]) for r in rows('historical.csv') if r[0] in ['794-W2','794-W3','794-D3']])
+          print('::notice::P0',len(rows('p0.csv')),sum(bool(r[7]) for r in rows('p0.csv')),sum(bool(r[11]) for r in rows('p0.csv')),[r[0] for r in rows('p0.csv') if not (r[7] or r[11])],len(rows('since779.csv')),collections.Counter(v for r in rows('routes.csv') for v in r[2:]),rows('entry-evidence.csv'))
+          pairs=mint('pairs.csv')
+          events=rows('events.csv')
+          current=sorted(set(r['运行'] for r in pairs))
+          for n in current:
+              for p in ['30','50']:
+                  vals={}
+                  for key in ['sendP95Ms','fillP95Ms','privateMiB','rssMiB','retainedMiB','longTasks','pssMiB','switchP95Ms','scrollP95Ms','cpuMs']:
+                      groups=[[float(r[key]) for r in pairs if r['运行']==n and r['页数']==p and r['角色']==role and r[key]] for role in 'AB']
+                      if all(len(t)==4 for t in groups):
+                          a,b=map(statistics.median,groups)
+                          vals[key]=[round(k,2) for k in (a,b,b-a)]+[round(100*(b-a)/a,2) if a else None]
+                  for role in 'AB':
+                      data=[r for r in events if r[0]==n and r[4]==p and r[3]==role]
+                      def summary(j):
+                          x=sorted(float(r[j]) for r in data)
+                          return [len(x),round(x[math.ceil(.99*len(x))-1],2),round(max(x),2),*[sum(i>k for i in x) for k in [300,500,1000]]]
+                      worst=max(data,key=lambda r:float(r[9]))
+                      vals[role]=[summary(9),summary(11),worst[5:9]]
+                  print('::notice::pair',n,p,vals)
+          print('::notice::weekly',[r for r in rows('soak.csv') if r[1]=='weekly' and r[2] in ['1','450','834']],[r for r in rows('weekly-load.csv') if r[1]=='50'])
+          print('::notice::recovery',[(r[1],r[2],r[3],round(float(r[5]),1),round(float(r[6]),1)) for r in rows('net.csv') if r[3] in ['closed300000','idle','half300000']])
+          print('::notice::trace',[(k,next((r for r in rows('slow.csv') if r[1]==k),None)) for k in ['A-trace.jsonl','B-trace.jsonl']])
+          print('::notice::totals',len(pairs),len(events),len(rows('release.csv')),len(rows('slow.csv')),rows('seeds.csv'),rows('exceptions.csv')[:10])
+          assert len(rows('coverage.csv'))==832 and len(rows('historical.csv'))==335
+          assert len(rows('order.csv'))==16 and len(rows('route-times.csv'))>0 and len(rows('changed-files.csv'))>0
+          assert len(pairs)==112 and len(events)==16*141 and len(current)==2
+          assert len(rows('slow.csv'))==462 and len(rows('release.csv'))>=112
+          assert len(rows('seeds.csv'))==2 and not rows('exceptions.csv')
+          PY
+      - name: Compare stage durations and count required checks
+        if: always()
+        run: |
+          python - <<'PY'
+          import csv,statistics as st,os,collections
+          def rows(name):return list(csv.reader(open('report/'+name,encoding='utf-8-sig')))[1:]
+          current={r[0] for r in rows('runs.csv') if r[1]==os.environ['GITHUB_SHA']}
+          print('::notice::steps',collections.Counter((r[0],r[5]) for r in rows('steps.csv') if r[0] in current),[(r[1],r[4],r[5]) for r in rows('steps.csv') if r[0] in current and r[5] not in ['success','in_progress', '']][:18])
+          print('::notice::topology',len(rows('changed-files.csv')),len(rows('order.csv')),len(rows('route-times.csv')))
+          for k in ['A-trace.jsonl','B-trace.jsonl']:
+              for scroll in ['True','False']:
+                  sample=[r for r in rows('slow.csv') if r[1]==k and r[9]==scroll and r[2]=='50']
+                  if sample:print('::notice::flow',k,scroll,len(sample),[round(st.median(float(r[j]) for r in sample),2) for j in [6,11,12]],sample[0][2:7],sample[0][10:])
           PY

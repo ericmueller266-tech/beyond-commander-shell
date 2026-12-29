@@ -333,3 +333,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-M7	P1	从工具箱填入安全草稿时核对焦点和其他弹窗	tests/e2e/composer-lifetime.cjs	unrelated modal must keep the draft unchanged
 794-D3	P1	受管下载不自动弹出失效的暂存条目，工具栏仍可定位同名下载	tests/launch/DownloadBubble.cs	native download bubble exposes the staging name
 794-W2	P0	按住翻译期间回执到达，松手不得自动确认后来出现的译文	tests/e2e/safe-composer.cjs	pressing Translate must not confirm a later translation
+794-W3	P2	首次显示确认发送时绿盾同步显示目标语言	tests/e2e/signal-picker-focus.cjs	first confirmation must already identify the reviewed language
