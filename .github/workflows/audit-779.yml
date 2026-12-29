@@ -1205,6 +1205,47 @@ jobs:
           name: clock-779
           path: clock-results.txt
           retention-days: 14
+  export:
+    if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[export-779]') || contains(github.event.head_commit.message, '[soak-779]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.BASE }}
+          path: original
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/signal-chat-split.cjs
+            /installer/signal-tests/chat-split.test.mjs
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /Signal-web/signalwebapp-main.zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare the same transcript and day boundaries for both exporters
+        env:
+          TZ: America/New_York
+        run: |
+          set -eu
+          test "$(git -C original rev-parse HEAD)" = "$BASE"
+          for target in old new; do
+            unzip -q payload/Signal-web/signalwebapp-main.zip -d "$target"
+            root=.
+            if test "$target" = old; then root=./original; fi
+            node -e "require('$root/tools/signal-chat-split.cjs')('$target/signalwebapp-main')"
+          done
+          node .github/audit-779/export.mjs
+          node --test new/signalwebapp-main/test/chat-split.test.mjs
   prepared-clock:
     if: contains(github.event.head_commit.message, '[clock-779]') || contains(github.event.head_commit.message, '[imports-779]')
     runs-on: windows-latest
