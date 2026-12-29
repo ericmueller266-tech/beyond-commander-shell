@@ -696,7 +696,12 @@ jobs:
           try { ./tests/signal-independent.ps1 $panel | ForEach-Object { Write-Host "::notice title=Bridge start::$_" } }
           catch { Write-Host "::notice title=Bridge start::$($_.Exception.Message)"; throw }
           try { ./tests/signal-import.ps1 $panel 2>&1 | Tee-Object -FilePath prepared.txt }
-          finally { Get-Content prepared.txt | Select-String -Pattern 'encoding|^FAIL ' | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" } }
+          finally {
+            $failed = @(Get-Content prepared.txt | Select-String -Pattern '^FAIL ')
+            foreach ($failure in $failed) { Write-Host "::error title=PS51::$($failure.Line)" }
+            $records = @(Get-Content prepared.txt | Select-String -Pattern '^PASS prepared panel encoding')
+            Write-Host "::notice title=PS51::encoding count=$($records.Count) results=$($records.Line -join ' / ')"
+          }
           Get-Content prepared.txt | Select-String -Pattern 'prepared panel|^FAIL |^ALL PASS|^PASS signal import' | ForEach-Object { Write-Host "::notice title=PS51::$($_.Line)" }
           foreach ($check in 'PASS prepared panel excludes retained bridge data','PASS signal import') {
             if (!(Select-String -Quiet -Path prepared.txt -SimpleMatch $check)) {throw 'missing profile'}
