@@ -9,6 +9,13 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell.SignalPanel;
 
+// 同名账号在迁移或恢复旧表后可能已指向另一份资料。备注等显示设置不影响身份。
+internal readonly record struct AccountProfile(string Name, string Directory, int DataId, int WebPort)
+{
+    public static AccountProfile From(JsonObject row) => new(PanelStore.Str(row["name"]),
+        PanelStore.Str(row["dataDir"]), PanelStore.PsInt(row["cdpPort"]), PanelStore.PsInt(row["webPort"]));
+}
+
 // Signal 账号的启停和排队、网页桥更新、GIF 密钥与账号自启设置。
 // 照 build-523 SignalPanel.ps1 的 Start-One、Stop-One、Stop-BridgeProcess、Wait-ExistingSignal、Start-OfficialClient、
 // Install-BridgeZip、Resolve-Bridge、Get-Settings、Save-AutoStartAccounts、Get-GiphyKey、Save-GiphyKey、
@@ -632,7 +639,7 @@ internal sealed class AccountRunner
 internal sealed class StartQueue
 {
     readonly AccountRunner runner;
-    readonly List<string> waiting = new();
+    readonly List<(string Name, AccountProfile? Expected)> waiting = new();
     readonly object gate = new();
     bool closed;
     (string name, Task task, CancellationTokenSource cts)? current;
@@ -654,7 +661,7 @@ internal sealed class StartQueue
             {
                 var list = new List<string>();
                 if (current != null) list.Add(current.Value.name);
-                list.AddRange(waiting);
+                list.AddRange(waiting.Select(item => item.Name));
                 return list;
             }
         }
@@ -674,13 +681,15 @@ internal sealed class StartQueue
             if (cancelling[i].task.IsCompleted) { cancelling[i].cts.Dispose(); cancelling.RemoveAt(i); }
     }
 
-    public void Enqueue(string name)
+    public void Enqueue(string name) => Enqueue(name, null);
+
+    public void Enqueue(string name, AccountProfile? expected)
     {
         lock (gate)
         {
             if (closed || string.Equals(current?.name, name, StringComparison.OrdinalIgnoreCase) ||
-                waiting.Contains(name, StringComparer.OrdinalIgnoreCase)) return;
-            waiting.Add(name);
+                waiting.Any(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))) return;
+            waiting.Add((name, expected));
         }
     }
 
@@ -696,7 +705,7 @@ internal sealed class StartQueue
         lock (gate)
         {
             if (close) closed = true;
-            waiting.RemoveAll(Matches);
+            waiting.RemoveAll(item => Matches(item.Name));
             if (current != null && Matches(current.Value.name))
             {
                 current.Value.cts.Cancel();
@@ -729,7 +738,7 @@ internal sealed class StartQueue
             }
             // 被取消的旧任务还没收尾时不开始新的，免得两轮操作重叠
             if (waiting.Count == 0 || cancelling.Count > 0) return;
-            string next = waiting[0];
+            var (next, expected) = waiting[0];
             waiting.RemoveAt(0);
             if (!Regex.IsMatch(next, "^Account[0-9]+$", RegexOptions.IgnoreCase))
             {
@@ -741,6 +750,8 @@ internal sealed class StartQueue
             var run = Task.Run(async () =>
             {
                 var account = runner.FindAccount(next) ?? throw new PanelStoreException("账户已从面板移除");
+                if (expected is AccountProfile original && AccountProfile.From(account) != original)
+                    throw new PanelStoreException("账号资料已变化，请重新选择账号。", userFacing: true);
                 await runner.StartOne(account, source.Token);
             });
             current = (next, run, source);

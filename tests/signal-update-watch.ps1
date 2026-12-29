@@ -50,7 +50,7 @@ function Signal($id,$dir,[datetime]$at) {
 function Bridge($name) { [pscustomobject]@{Name='node.exe';ProcessId=700;CommandLine="node.exe server.js --signal-panel-account=$name";CreationDate=$t0} }
 function Tick([int]$sec) { $script:updClock=$t0.AddSeconds($sec); Watch-SignalUpdate }
 function Reset {
-    foreach ($v in 'updLive','updBridge','updNext','updExe','updExeAt','updStamp','updPending','updDefaultAt','updClock') { Set-Variable -Scope script -Name $v -Value $null }
+    foreach ($v in 'updLive','updBridge','updProfiles','updNext','updExe','updExeAt','updStamp','updPending','updDefaultAt','updClock') { Set-Variable -Scope script -Name $v -Value $null }
     $script:started=@(); $script:killed=@(); $script:logs=@(); $script:startQueue=@(); $script:startWorker=$null; $script:accountErrors=@{}; $script:installing=$false
 }
 $WorkerAccount=$null
