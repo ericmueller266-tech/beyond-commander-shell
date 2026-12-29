@@ -58,7 +58,7 @@ jobs:
                   notes[name]=(span,why,git('rev-parse',source+':'+name).decode().strip())
               return notes
           notes=read_notes('review.tsv',os.environ['BASE'])
-          revised=read_notes('candidate-review.tsv','f3012b310d6713049a124995a7dd48f4c72bcb3e')
+          revised=read_notes('candidate-review.tsv','7794966801f335bfc9ec0897eedb551c9eeed940')
           for label, rev in [('779', os.environ['BASE']), ('candidate', os.environ['GITHUB_SHA'])]:
               complete=partial=read_lines=0
               tree = git('ls-tree','-rz',rev).rstrip(b'\0').split(b'\0')
@@ -1577,7 +1577,7 @@ jobs:
   previous:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 70
     permissions:
       actions: read
       contents: read
@@ -1597,6 +1597,30 @@ jobs:
           AUDIT_STAGE: initial-nightly
           ARCHIVED_SHA: b09be46f100fa3db3cace407375d0af66e3ed8ec
         run: node .github/audit-779/receipt.cjs
+        - name: Let the preceding four ordered replays finish before requesting the concurrency group
+          if: contains(github.event.head_commit.message, '[after-1a66]')
+          env:
+            GH_TOKEN: ${{ github.token }}
+          run: |
+            python3 - <<'PY'
+            import json,os,subprocess,time
+            run='repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/runs/52429444007'
+            def read(route):
+                return json.loads(subprocess.check_output(['gh','api',run+route]))
+            for _ in range(60):
+                info=read('')
+                assert info['head_branch']=='codex/full-audit-779' and info['head_sha']=='1a66ea53b9f6106c9ef2aa828e00b5e4a00e8921'
+                if info['status']=='completed': break
+                time.sleep(60)
+            assert info['status']=='completed'
+            jobs={j['name']:j for j in read('/jobs?per_page=100')['jobs']}
+            for level in ('nightly','weekly','ab','ba'):
+                job=jobs[level+' / replay']
+                assert job['conclusion']=='success' and job['head_sha']==info['head_sha']
+                assert any(s['name']=='Read back archived replay before starting the next stage' and s['conclusion']=='success'
+                           for s in job['steps'])
+                print('::notice title=Prior replay::',level,job['id'])
+            PY
   crm:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     runs-on: windows-latest
@@ -1650,6 +1674,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
   nightly:
+    needs: previous
     permissions:
       contents: read
       actions: read

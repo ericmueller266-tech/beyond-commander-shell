@@ -20,16 +20,18 @@ tests/e2e/startup-forms.cjs	all	独立登录、聊天同页，宿主和兼容保
 tests/fixtures/regressions.tsv	all	旧 259 项与 53 条新增锚点，桌宠 K3、K4 分别核账号和次数，H3 动效恢复与 H4 首屏可见，原断言保留。
 tests/launch/StorageSnapshots.cs	all	临时目录、坏同步基线、新旧备份与健康删除、扩展清单回退。
 tests/reply-clock.test.cjs	all	独立会话、重开任务、到期迁移及网页桥四种发送路径。
-tests/stability-registry.cjs	all	保留全部历史记录及 17 条新增 P0，增加 I2 的定位检查。
+tests/stability-registry.cjs	all	保留全部历史记录及新增 53 条含 19 条 P0，包含 I2 与兼容路径的定位检查。
 tools/reply-clock.cjs	all	网页桥构建时按四个函数定位回执，校验会话后才处理发起时任务。
 .github/audit-779/font.py	all	锁定字库、索引、PNG 与注入路径校验。
 .github/audit-779/receipt.cjs	all	核对所有种子及逐轮结果，原始输入分段之和必须与总用时吻合，旧产物不假定有分段。
 .github/workflows/stability.yml	all	先核对基线，再串行运行，交换先后顺序。归档回读后放行下一阶段。
 tests/e2e/gv-layout.cjs	all	预览时序、切换、双草稿及自然焦点，合成接收器逐次记录 ID。未覆盖真实上传。
-.github/audit-779/summary.py	all	复核构建、明细和四级原始数据，分开记录 15 条 P0 后续标志和 V8。含工作台扫描和突发样本。
+.github/audit-779/summary.py	all	复核同次构建的摘要、清单、来源和四级原始数据，分开记录 15 条 P0 后续标志和 V8。含工作台扫描和突发样本。
 .github/audit-779/ranges.cjs	all	仅取唯一定位最窄 V8 区间的最大次数。不能证明单句断言结果。
-.github/workflows/audit-779.yml	all	分支只读临时机核验。含启动可见性、减动、记录隔离、账号恢复、资源对照、顺序长测和最终 ZIP 下载回读。
-.github/workflows/build.yml	all	仅检查，保留矩阵、ABI、安装升级和运行中升级，增加 PS 恢复断言，分支触发时排除正式与预览发布。
+.github/workflows/audit-779.yml	all	分支只读临时机核验。含启动可见性、减动、记录隔离、账号恢复、面板完整调用与诊断、资源对照、顺序长测和最终 ZIP 下载回读。
+.github/workflows/build.yml	all	仅检查，保留矩阵、ABI、首装和运行中升级，核对 PS 恢复断言、安装文件及摘要，分支触发时排除正式与预览发布。
+installer/Test-FirstInstall.ps1	all	标准用户首装启动前逐件检查文件内容和排除项，输出分组计数，沿用新用户及激活入口。
+installer/Test-FirstInstallRunner.ps1	all	仅限临时 Windows，按 Inno 分发来源生成对照，检查子进程回执、清单和退出，最后回收临时用户。
 src/Core/Core.F1_Tabs.cs	all	隐藏后再显示按队列顺序，首次停靠显示先探测，否则异步。复查归属。刚响应就停泵仍有风险。
 src/Core/Core.O_Lift.cs	all	按句柄异步隐藏，移除浮起恒假分支。拖动时仍走动画和 IPC 回执。
 src/Core/Tab.cs	all	待隐藏句柄由标签保存，窗口消失和重新显示时复位。
@@ -55,16 +57,16 @@ tests/translation-review.cjs	all	核对空值拒绝与数额、否定、语言�
 src/Host/Bridge.cs	all	页面内 request id 保持数值不变，先比较每次构建文档时的 documentId；过期回执不清理当前请求。
 src/Host/MainForm.cs	all	受信顶层页转发请求时同时捕获 documentId，仍保留实例比对，消息源换新不转发，未撤销已有副作用。
 tests/launch/WorkspaceReplies.cs	all	同一真实 WebView 两次加载，旧回执先到不完成新请求，新回执和同页反序结果分别只到原调用方。
-tests/signal-panel-store/StabilityTests.cs	all	七种坏编号和两个正常入口，D3–D5 保留，D11 比较修改回调、文件内容、迁移、坏副本与修复后恢复，保留嵌套删除覆盖。
+tests/signal-panel-store/StabilityTests.cs	all	七种坏编号和两个正常入口，D3–D5 保留，D11 比较修改回调、文件内容、迁移、坏副本、半字符截断和差异拒绝，保留嵌套删除覆盖。
 tests/signal-panel-store/BridgeDiffTests.cs	all	核对重名属性、坏字节、四组备份、恢复后 BOM 与原先两向各 178 次。ZIP 入口使用对应目录兼容脚本。
 src/SignalBridge/JsCompat.cs	all	磁盘模式在同一对象内按解码后的键检查重复，普通 JSON 兼容不变。
 src/SignalBridge/ContactStore.cs	all	独立快照解析避免歧义读写或迁移。时区只读显示索引不参与写入。
 src/SignalBridge/NotesStore.cs	all	旧备注表和新备注头分别拒绝歧义，保留用户正文，独立代理项兼容。
 installer/signal-durable-writes.patch	all	兼容包对合法 JSON 逐对象检查属性名，忽略字符串内转义，禁用重名字段文件的保存和迁移。
-tools/prepare-signal-node.cjs	all	准备旧面板、通道和转写，PS 读写与恢复检查编号和路径。D11 严格解码主表与副本及迁移配置。D12 两个独立模块再查目录关系。
-tests/signal-panel-store.ps1	all	实际旧面板的读取、恢复、旧资料跳号、端口冲突。D11 备份与原表带和不带 BOM，D12 两种嵌套顺序拒绝写入和读取。
+tools/prepare-signal-node.cjs	all	准备旧面板、通道和转写，PS 读写与恢复检查编号和路径。D11 严格解码主表与副本及迁移配置，坏编码只给逐字节截断副本恢复机会。D12 两个独立模块再查目录关系。
+tests/signal-panel-store.ps1	all	实际旧面板的读取、恢复、旧资料跳号、端口冲突。D11 带与不带 BOM 的主副本及切在中文字节内的完整和变异前缀，D12 两种嵌套顺序拒绝写入和读取。
 src/SignalPanel/PanelApp.Accounts.cs	all	新建时跳过遗留五类资料，原接口仍返回名称，新建即启动在同次存储变更中取得资料身份，拒绝排队后替换
-src/SignalPanel/PanelStore.cs	all	D5 统一主表、副本、保存与迁移编号核对。D11 账号和退役记录、存储指针严格读 UTF-8，运行状态保留原容错。
+src/SignalPanel/PanelStore.cs	all	D5 统一主表、副本、保存与迁移编号核对。D11 账号和退役记录、存储指针严格读 UTF-8，截断前缀核对与保留损坏件，运行状态保留原容错。
 src/SignalPanel/PanelApp.cs	all	手动启动按账号表快照排队，安装器可附账号身份，不一致409且不排队，兼容旧入口和批量启动
 src/SignalPanel/PanelAccounts.cs	all	启动前再次核对资料整数编号，不取整。启动队列持有更新前身份，出队重读后才启动，单参入口、取消和顺序保留。
 src/SignalPanel/PanelData.cs	all	删除前拒绝共用或嵌套资料，迁移、退役记录和路径严格读 UTF-8，坏字节不进入改写。
@@ -129,10 +131,10 @@ src/Js.cs	all	文本元素枚举保持多码点表情，更新原有逐码点注
 src/Core/Core.E_Signal.cs	all	相邻面板版本标记最后更新，每轮独立备份，文件占用时逆序还原和保留重试。仍需验证硬中断和回退中再失败。
 .gitattributes	all	常用记录补丁固定 LF，避免 Windows 签出导致应用失败。
 installer/Prepare-SignalBridge.ps1	all	固定网页桥先打来源补丁再分离常用记录。准备原生服务后跑 Node 回归再删开发文件、渲染和验证清单。
-installer/signal-recent.patch	all	请求按 LAN 标记选择服务，锁内重读和原子替换，失败 409 允许重试。更新旧模拟文件系统保留旧断言并验证锁已回收。
-tests/signal-recents.mjs	all	取准备版工厂和真实服务，两个桥共享目录，模拟重命名失败、坏文件和解锁恢复。未打开网络服务。
-src/SignalBridge/BridgeAdultGifs.cs	all	本机各账号保留共用文件，LAN 来访按桥内存隔离。提交时重读文件，失败保留原件，使用记录失败不再发送。
-tests/signal-panel-store/AdultGifTests.cs	all	临时目录内两个桥，模拟素材响应，核对本机与局域网记录隔离和只读共享下删除失败重试。
+installer/signal-recent.patch	all	请求按 LAN 标记选择服务，锁内重读和原子替换，空删除不创建记录，失败 409 允许重试。更新旧模拟文件系统保留旧断言并验证锁已回收。
+tests/signal-recents.mjs	all	取准备版工厂和真实服务，两个桥共享目录，模拟空删除、重命名失败、坏文件和解锁恢复。未打开网络服务。
+src/SignalBridge/BridgeAdultGifs.cs	all	本机各账号保留共用文件，LAN 来访按桥内存隔离。空删除保持幂等，提交时重读文件，失败保留原件，使用记录失败不再发送。
+tests/signal-panel-store/AdultGifTests.cs	all	临时目录内两个桥，模拟素材响应，核对本机与局域网记录隔离、目录未创建时空删除和只读共享下删除失败重试。
 tests/audit-hardening.test.cjs	all	启动探测前重新读取状态后按账号唯一、目录、两个端口核对复原身份。配合实际 PS 恢复。
 tests/signal-prepared-storage.mjs	all	嵌套目录和同一存储下兄弟目录分别测试，拒绝后核对来源与目标位置无变化。
 .github/audit-779/resources.py	all	两树核历史表、700题、图片、字库、第三方与生成物，T2 词表单独记两版。20 个嵌入 SVG 解码验证。逐件列出不在手读范围的行并拒绝未分类文件。

@@ -3,7 +3,7 @@ name: build
 # main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
   push:
-    branches: [ main, fix/av-friendly ]
+    branches: [ main, fix/av-friendly, codex/full-audit-779 ]
     # 只改说明文档（README 等 .md）不重新打包，省构建时长
     paths-ignore: [ '**.md' ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
@@ -650,6 +650,12 @@ jobs:
           (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
           $signature = Get-AuthenticodeSignature out/BeyondCommander-Setup.exe
           "installerAuthenticode=$($signature.Status)" | Add-Content build-provenance.txt
+          if ($env:GITHUB_REF -eq 'refs/heads/codex/full-audit-779') {
+            $size = (Get-Item out/BeyondCommander-Setup.exe).Length
+            "installerBytes=$size" | Add-Content build-provenance.txt
+            $digest = (Get-Content out/installer-sha256.txt -Raw).Trim()
+            Write-Host "::notice title=Test installer::bytes=$size SHA256=$digest signature=$($signature.Status)"
+          }
           Write-Host "Installer Authenticode: $($signature.Status)"
           Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
