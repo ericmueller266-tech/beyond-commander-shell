@@ -82,9 +82,9 @@ jobs:
                 fs.renameSync(path.join(folder,name),path.join(folder,'file.txt'));
                 assert.equal(fs.readFileSync(path.join(folder,'file.txt'),'utf8'),'fixture');
                 await page.waitForTimeout(350);
-      const stats=(await cdp.send('Browser.getHistograms',{query:'Download.Bubble'})).histograms.filter(h=>/^[.a-z0-9_]+$/i.test(h.name)).map(h=>[h.name,h.count,h.sum]);
-      console.log('::notice::download histogram '+mode+' '+JSON.stringify(stats).slice(0,900));
-      const after=openWindows();
+                const stats=(await cdp.send('Browser.getHistograms',{query:'Download.Bubble'})).histograms.filter(h=>/^[.a-z0-9_]+$/i.test(h.name)).map(h=>[h.name,h.count,h.sum]);
+                console.log('::notice::download histogram '+mode+' '+JSON.stringify(stats).slice(0,900));
+                const after=openWindows();
                 await page.click('button');
                 assert.equal(await page.locator('button').isDisabled(),true);
                 console.log('::notice::download mode='+mode+' before='+n+' after='+after+' content=true responsive=true');
