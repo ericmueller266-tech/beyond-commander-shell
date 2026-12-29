@@ -323,9 +323,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $passed = 0
+          # PS 5.1 decodes the standalone template as ANSI. Package it as UTF-8 with BOM like the installed panel.
+          $template = Join-Path $env:RUNNER_TEMP 'SignalUpdateWatch.ps1'
+          [IO.File]::WriteAllText($template, [IO.File]::ReadAllText((Resolve-Path 'installer/SignalUpdateWatch.ps1').Path), [Text.UTF8Encoding]::new($true))
           foreach ($legacy in $false,$true) {
             try {
-              ./tests/signal-update-watch.ps1 installer/SignalUpdateWatch.ps1 -Legacy:$legacy | ForEach-Object {
+              ./tests/signal-update-watch.ps1 $template -Legacy:$legacy | ForEach-Object {
                 Write-Host "::notice title=Legacy ${legacy}::$_"
                 if ($_ -eq 'PASS signal update watch') { $passed++ }
               }
@@ -339,7 +342,7 @@ jobs:
           $lines = dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-update-stops
           $result = $LASTEXITCODE
           $lines | ForEach-Object {
-            if ($_ -match 'update identity|error CS') { Write-Host "::notice title=Native update::$_" }
+            if ($_ -match 'update identity|queued update|error CS') { Write-Host "::notice title=Native update::$_" }
             else { Write-Host $_ }
           }
           if ($result -or @($lines -match '^PASS update identity').Count -ne 8) { throw 'Native update watcher failed' }

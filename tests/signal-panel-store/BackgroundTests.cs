@@ -109,6 +109,17 @@ static class BackgroundTests
                 ok=started.SequenceEqual(names)&&app.Queue.Pending.SequenceEqual(names);
                 Console.WriteLine($"{(ok?"PASS":"FAIL")} subsequent update restores both accounts and bridges after {path} {stage}");
                 if(!ok)fails++;
+                if (stage == "profile-after-desktop" && path == "/api/stop")
+                {
+                    // The bridge can wait behind another start while the account list is restored.
+                    app.Queue.Cancel(names[1]);
+                    ReplaceProfile();
+                    bool finished = SpinWait.SpinUntil(() => { app.Queue.Pump(); return !app.Queue.Busy; }, 5000);
+                    bool refused = finished && app.Queue.AccountErrors.TryGetValue(names[0], out string error)
+                        && error == "账号资料已变化，请重新选择账号。";
+                    Console.WriteLine($"{(refused?"PASS":"FAIL")} queued update rejects changed account before launch");
+                    if (!refused) fails++;
+                }
             }
             finally { dir.Delete(true); }
         }
