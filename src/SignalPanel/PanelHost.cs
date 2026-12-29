@@ -34,6 +34,19 @@ internal static class PanelHost
         catch { return false; }
     }
 
+    // 只在启动时排队，记录当时选中的资料，停止或替换后不能按名称重新打开。
+    internal static void QueueAutoStart(PanelApp app, bool skipAutoStart)
+    {
+        var settings = app.Runner.GetSettings();
+        bool all = settings?["autoStartAccounts"] is JsonValue av && av.TryGetValue(out bool b) && b;
+        var queued = app.Store.GetAccounts().OfType<JsonObject>()
+            .Where(a => all || (a["autoStart"] is JsonValue v && v.TryGetValue(out bool on) && on))
+            .Select(AccountProfile.From).DistinctBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        if (skipAutoStart || queued.Count == 0) return;
+        foreach (var profile in queued) app.Queue.Enqueue(profile.Name, profile);
+        app.Store.Log("auto-start accounts queued: " + queued.Count);
+    }
+
     public static int Run(string[] args)
     {
         string here = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? ".", "Signal-web");
@@ -71,17 +84,7 @@ internal static class PanelHost
             server.Start();
             store.Log("panel started (C#)");
 
-            // 只在启动时排队自动启动；停掉的账号不会自己再起来
-            var settings = app.Runner.GetSettings();
-            bool all = settings?["autoStartAccounts"] is JsonValue av && av.TryGetValue(out bool b) && b;
-            var queued = store.GetAccounts().OfType<JsonObject>()
-                .Where(a => all || (a["autoStart"] is JsonValue v && v.TryGetValue(out bool on) && on))
-                .Select(a => PanelStore.Str(a["name"])).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (!skipAutoStart && queued.Count > 0)
-            {
-                foreach (string n in queued) app.Queue.Enqueue(n);
-                store.Log("auto-start accounts queued: " + queued.Count);
-            }
+            QueueAutoStart(app, skipAutoStart);
 
             // 托盘图标默认不显示（面板跟着指挥舱开关）；放 show-tray-icon.flag 才显示
             using var notify = new System.Windows.Forms.NotifyIcon { Text = "出海指挥舱 · Signal", Visible = false };

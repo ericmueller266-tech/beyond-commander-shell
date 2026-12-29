@@ -120,7 +120,7 @@ internal sealed partial class PanelApp
                 if (status != "ready" && status != "linking" && !Queue.Pending.Contains(name, StringComparer.OrdinalIgnoreCase))
                 {
                     Queue.AccountErrors.TryRemove(name, out _);
-                    Queue.Enqueue(name);
+                    Queue.Enqueue(name, AccountProfile.From(account));
                     Queue.Pump();
                 }
                 break;

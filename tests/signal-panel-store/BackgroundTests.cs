@@ -141,6 +141,34 @@ static class BackgroundTests
                     Console.WriteLine($"{(refused?"PASS":"FAIL")} manual queue identity {route}");
                     if (!refused) fails++;
                 }
+                if (stage == "profile-before")
+                {
+                    foreach (string name in names) app.Queue.Cancel(name);
+                    string target = names[0];
+                    if (path == "/api/stop")
+                    {
+                        store.MutateAccounts(rows => rows[0]["autoStart"] = true);
+                        PanelHost.QueueAutoStart(app, true);
+                        if (app.Queue.Busy) throw new Exception("Installer skip-auto-start was ignored");
+                        PanelHost.QueueAutoStart(app, false);
+                        if (!app.Queue.Pending.SequenceEqual(new[] { target })) throw new Exception("Wrong auto-start list");
+                    }
+                    else
+                    {
+                        app.Queue.Enqueue(names[1]);
+                        var req = new HttpTests.FakeRequest { Method="POST", Path="/api/accounts", RawUrl="/api/accounts" };
+                        req.Headers["Authorization"]="Bearer fixture";
+                        req.Headers["X-Signal-Panel"]="1";
+                        if (server.Dispatch(req).GetAwaiter().GetResult().Status != 200) throw new Exception("Create failed");
+                        target = app.Queue.Pending.Except(names).Single();
+                    }
+                    store.MutateAccounts(rows => rows.OfType<JsonObject>().Single(row => (string)row["name"] == target)["webPort"] = -1);
+                    bool done = SpinWait.SpinUntil(() => { app.Queue.Pump(); return !app.Queue.Busy; }, 5000);
+                    bool refused = done && app.Queue.AccountErrors.TryGetValue(target, out string error)
+                        && error == "账号资料已变化，请重新选择账号。";
+                    Console.WriteLine($"{(refused?"PASS":"FAIL")} startup queue identity {(target == names[0] ? "automatic" : "created")}");
+                    if (!refused) fails++;
+                }
             }
             finally { dir.Delete(true); }
         }

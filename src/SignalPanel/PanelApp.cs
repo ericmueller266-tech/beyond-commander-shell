@@ -333,7 +333,7 @@ internal sealed partial class PanelApp
             {
                 string name = S(a["name"]);
                 Queue.AccountErrors[name] = "";
-                Queue.Enqueue(name);
+                Queue.Enqueue(name, AccountProfile.From(a));
             }
             Queue.Pump();
             return Done(View());

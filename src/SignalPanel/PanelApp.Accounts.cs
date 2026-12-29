@@ -35,14 +35,17 @@ internal sealed partial class PanelApp
         return false;
     }
 
-    public string NewAccount(JsonNode workspace = null, bool desktopOnly = false, string existingDir = "")
+    public string NewAccount(JsonNode workspace = null, bool desktopOnly = false, string existingDir = "") =>
+        NewProfile(workspace, desktopOnly, existingDir).Name;
+
+    AccountProfile NewProfile(JsonNode workspace, bool desktopOnly, string existingDir)
     {
-        string name = null;
+        AccountProfile profile = default;
         Store.MutateAccounts(items =>
         {
             if (workspace is JsonObject ws && BTBound(ws, items) is JsonObject bound)
             {
-                name = S(bound["name"]);
+                profile = AccountProfile.From(bound);
                 return;
             }
             if (existingDir != "" && items.Any(a => string.Equals(S(a?["dataDir"]), existingDir, StringComparison.OrdinalIgnoreCase)))
@@ -61,7 +64,7 @@ internal sealed partial class PanelApp
             int cdp = 9223;
             while (cdp <= 65535 && (used.Contains(cdp) || HasBridgeData(cdp))) cdp++;
             if (web > AccountRunner.MaxWebPort || cdp > 65535) throw new PanelStoreException("没有可用端口");
-            name = "Account" + n;
+            string name = "Account" + n;
             string dir = Path.Combine(Store.DataRoot, name);
             if (existingDir != "") dir = existingDir; else Directory.CreateDirectory(dir);
             var created = new JsonObject
@@ -72,8 +75,9 @@ internal sealed partial class PanelApp
             if (workspace != null) created["btWorkspace"] = workspace.DeepClone();
             if (existingDir != "") { created["autoStart"] = false; created["imported"] = true; }
             items.Add(created);
+            profile = AccountProfile.From(created);
         });
-        return name;
+        return profile;
     }
 
     // ---------------- 桌面快捷方式（直接打开这个账号的官方 Signal） ----------------
@@ -361,10 +365,11 @@ internal sealed partial class PanelApp
     {
         server.Map("POST", "/api/accounts", (req, res) =>
         {
-            string name = NewAccount();
+            var profile = NewProfile(null, false, "");
+            string name = profile.Name;
             Queue.LastError = "";
             Queue.AccountErrors[name] = "";
-            Queue.Enqueue(name);
+            Queue.Enqueue(name, profile);
             Queue.Pump();
             var view = View();
             view["addedAccountName"] = name;

@@ -342,11 +342,12 @@ jobs:
           $lines = dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-update-stops
           $result = $LASTEXITCODE
           $lines | ForEach-Object {
-            if ($_ -match 'manual queue|error CS|^FAIL') { Write-Host "::notice title=Native update::$_" }
+            if ($_ -match 'queue identity|error CS|^FAIL') { Write-Host "::notice title=Native update::$_" }
             else { Write-Host $_ }
           }
           if ($result -or @($lines -match '^PASS update identity').Count -ne 8 -or
-              @($lines -match '^PASS manual queue').Count -ne 2 -or !($lines -match '^PASS queued update')) { throw 'Native update watcher failed' }
+              @($lines -match '^PASS manual queue').Count -ne 2 -or @($lines -match '^PASS startup queue').Count -ne 2 -or
+              !($lines -match '^PASS queued update')) { throw 'Native update watcher failed' }
           Write-Host '::notice title=Native update::8 changes, 1 delayed start, both manual routes and the next update passed'
   rollback:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && (contains(github.event.head_commit.message, '[rollback-779]') || contains(github.event.head_commit.message, '[soak-779]'))
