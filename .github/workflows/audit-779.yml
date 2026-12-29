@@ -974,7 +974,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
   settings:
-    if: contains(github.event.head_commit.message, '[settings-779]')
+    if: contains(github.event.head_commit.message, '[settings-779]') || contains(github.event.head_commit.message, '[sync-779]')
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
@@ -984,7 +984,24 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.408
+      - name: Interrupt a sibling panel copy and retry with both fixtures isolated
+        if: contains(github.event.head_commit.message, '[sync-779]')
+        shell: pwsh
+        run: |
+          @'
+          namespace BeyondShell;
+          internal static class SyncAudit {
+              public static void Main() => Core.CheckPanelSync();
+          }
+          '@ | Set-Content -Encoding utf8NoBOM tests/launch/SyncAudit.cs
+          dotnet build tests/launch/LaunchSmoke.csproj -p:StartupObject=BeyondShell.SyncAudit -c Release -o proof
+          if ($LASTEXITCODE) {throw 'Panel fixture build failed'}
+          dotnet proof/LaunchSmoke.dll | Tee-Object -FilePath sync.txt
+          $code=$LASTEXITCODE
+          Get-Content sync.txt | Where-Object { $_ -match '^Panel sync ' } | ForEach-Object {Write-Host "::notice title=Panel::$_"}
+          if ($code -or !(Select-String -LiteralPath sync.txt -SimpleMatch 'Panel sync intact=True retry=True')) {throw 'Interrupted sync failed'}
       - name: Verify the channel store and synthetic diagnostic responses
+        if: contains(github.event.head_commit.message, '[settings-779]')
         shell: pwsh
         run: |
           dotnet build tests/key-recovery/KeyRecovery.csproj -c Release

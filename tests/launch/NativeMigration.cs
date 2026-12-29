@@ -28,6 +28,7 @@ internal static partial class DesktopShortcut
 
     internal static void CheckMigration()
     {
+        Core.CheckPanelSync();
         var root = Directory.CreateTempSubdirectory("链接 兼容-");
         try
         {
@@ -159,6 +160,32 @@ internal sealed partial class IdleConfigSaver
 
 internal static partial class Core
 {
+    internal static void CheckPanelSync()
+    {
+        var root = Directory.CreateTempSubdirectory("panel-sync-");
+        try
+        {
+            string source = root.CreateSubdirectory("source").FullName, target = root.CreateSubdirectory("target").FullName;
+            string version = Path.Combine(target, "SignalPanel.ps1"), page = Path.Combine(target, "panel.html");
+            string busy = Path.Combine(target, "start-hidden.vbs");
+            foreach (var (dir, rev) in new[] { (source, 2), (target, 1) })
+            {
+                File.WriteAllText(Path.Combine(dir, "SignalPanel.ps1"), $"panelBuild = 'signal-panel-media{rev}'");
+                File.WriteAllText(Path.Combine(dir, "panel.html"), $"page-{rev}");
+                File.WriteAllText(Path.Combine(dir, "start-hidden.vbs"), $"resource-{rev}");
+            }
+            using (File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (syncTranslatorSignal(source, target) != null) throw new Exception("Occupied destination reported success");
+            bool intact = panelBuildOf(version) == 1 && File.ReadAllText(page) == "page-1" && File.ReadAllText(busy) == "resource-1";
+            var retry = syncTranslatorSignal(source, target);
+            bool repaired = retry?.copied == 3 && panelBuildOf(version) == 2 && File.ReadAllText(page) == "page-2" &&
+                File.ReadAllText(busy) == "resource-2" && syncTranslatorSignal(source, target)?.copied == 0;
+            Console.WriteLine($"Panel sync intact={intact} retry={repaired}");
+            if (!intact || !repaired) throw new Exception("Panel sync left mixed versions");
+        }
+        finally { root.Delete(true); }
+    }
+
     static void CheckHotPaths()
     {
         IdleConfigSaver.CheckResponsive();
