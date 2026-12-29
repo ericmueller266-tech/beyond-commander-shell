@@ -35,7 +35,7 @@ $program = Join-Path $dest '出海指挥舱.exe'
 if (!(Test-Path -LiteralPath (Join-Path $dest 'BeyondGuard.dll') -PathType Leaf)) { throw 'Missing offline guard in installation' }
 if (!(Test-Path -LiteralPath $program)) { throw 'Default per-user install location missing.' }
 $manifest = Join-Path $PSScriptRoot 'expected-files.json'
-if ($env:GITHUB_ACTIONS -eq 'true' -and (Test-Path -LiteralPath $manifest -PathType Leaf)) {
+if (Test-Path -LiteralPath $manifest -PathType Leaf) {
     # 启动前核对，避免把运行时新建的配置误作安装内容。
     $expected = Get-Content -Raw -Encoding utf8 -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
     $verified = $expected.Count
