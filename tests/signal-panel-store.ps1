@@ -142,10 +142,9 @@ try {
             try { Get-Accounts | Out-Null } catch { $rejected=$true }
             Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) "prepared panel encoding rejects bad backup BOM=$bom"
             if (Test-Path -LiteralPath $ConfigPath) { Remove-Item -LiteralPath $ConfigPath }
-            [IO.File]::WriteAllBytes($copy,($utf.GetPreamble()+$good))
-            Check (@(Get-Accounts)[0].note -eq '备注') "prepared panel encoding valid retry BOM=$bom"
-            $bytes = $utf.GetPreamble() + $utf.GetBytes($json.Replace('sample','备注'))
+            [byte[]]$bytes = $utf.GetPreamble() + $good
             [IO.File]::WriteAllBytes($copy,$bytes)
+            Check (@(Get-Accounts)[0].note -eq '备注') "prepared panel encoding valid retry BOM=$bom"
             $text = $utf.GetString($bytes)
             $at = $text.IndexOf('备注')
             if ($at -lt 1) { throw 'missing split character fixture' }
@@ -205,6 +204,10 @@ try {
     # 注意：Windows 的通配符 atomic.json.* 也会匹配 atomic.json 本身，要排除掉
     $left = @(Get-ChildItem -LiteralPath $storage | Where-Object { $_.Name -like 'atomic.json?*' -and $_.Name -ne 'atomic.json' } | ForEach-Object { $_.Name })
     Check ($left.Count -eq 0) ('atomic write leaves no temp files ' + ($left -join ','))
+}
+catch {
+    Write-Host "FAIL panel fixture line=$($_.InvocationInfo.ScriptLineNumber) type=$($_.Exception.GetType().Name) cause=$($_.Exception.GetBaseException().GetType().Name)"
+    throw
 }
 finally { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }
 if ($script:fails) { throw "$($script:fails) Signal panel store test(s) failed" }
