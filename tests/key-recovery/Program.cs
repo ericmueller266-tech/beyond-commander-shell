@@ -184,13 +184,12 @@ try {
     bounds &= savedRow["key"]!.ToString()=="fixture-changed" && savedRow["baseUrl"]!.ToString()==entry["baseUrl"]!.ToString();
     Call("Remove",entry["id"]!.ToString());
     Console.WriteLine($"Fixture address change protected={bounds}");
-    var failure=type.Assembly.GetType("BeyondShell.AiScan",true)!.GetMethod("Failure",BindingFlags.Static|BindingFlags.NonPublic)!;
-    bool safe=true;
-    foreach(var body in new[]{"""{"error":{"message":"fixture-only"}}""","""{"message":"fixture-only"}"""}){
-        var message=(string)failure.Invoke(null,new object[]{403,body})!;
-        safe &= message.Contains("HTTP 403") && !message.Contains("fixture-only");
-    }
-    Console.WriteLine($"Fixture diagnostic text protected={safe}");
+    // 旧版排查会读取系统资料并可将报告交给模型。打包后不应再有这条通路。
+    var shell=type.Assembly.GetType("BeyondShell.Core",true)!;
+    bool safe = new[] { "AiScan", "Health", "HealthIssue" }.All(name=>type.Assembly.GetType("BeyondShell."+name)==null)
+        && !shell.GetMethods(BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public)
+            .Any(m=>m.Name is "healthSnapshot" or "healthMark" or "trHealthTick" or "checkGpuResets" or "registerIpcAiScan");
+    Console.WriteLine($"Fixture diagnostic collection absent={safe}");
     if(!stable || !bounds || !safe) throw new Exception("Channel fixture failed");
     // A stale saved option and a usable profile can share one key in the same environment.
     if(Directory.Exists(Path.Combine(AppContext.BaseDirectory,"patch-data")))throw new Exception("Unsafe import fixture path");

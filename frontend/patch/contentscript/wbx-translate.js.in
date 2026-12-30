@@ -1270,17 +1270,6 @@ function looksLikeAnswer(text, source) {
         if (!add.length) return;
         try { const cur = (await chrome.storage.local.get(btFailKey))[btFailKey]; await chrome.storage.local.set({ [btFailKey]: (Array.isArray(cur) ? cur : []).concat(add).slice(-300).map(btPrivacy.failure) }); } catch {}
     }
-    // R59：给指挥舱“体检”用的事件。只记类型和时间（中文发出去了 / 拦下了中文 / 网站改版禁止发送），不记任何聊天内容。
-    const btHealthKey = 'bt:health:' + location.host;
-    let btHealthBuf = [], btHealthTimer = 0;
-    function healthEvent(k) { btHealthBuf.push({ t: Date.now(), k }); if (btHealthBuf.length > 50) btHealthBuf.splice(0, btHealthBuf.length - 50); if (!btHealthTimer) btHealthTimer = setTimeout(healthFlush, 1500); }
-    async function healthFlush() {
-        clearTimeout(btHealthTimer); btHealthTimer = 0;
-        const add = btHealthBuf; btHealthBuf = [];
-        if (!add.length) return;
-        try { const cur = (await chrome.storage.local.get(btHealthKey))[btHealthKey]; await chrome.storage.local.set({ [btHealthKey]: (Array.isArray(cur) ? cur : []).concat(add).slice(-100) }); } catch {}
-    }
-    addEventListener('pagehide', () => { healthFlush(); });
     let lastSendGestureAt = 0;
     const leakSeen = new Set();
     document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target?.closest?.('[contenteditable]:not([contenteditable="false"]),textarea,input')) lastSendGestureAt = Date.now(); }, true);
@@ -1295,7 +1284,7 @@ function looksLikeAnswer(text, source) {
             if (now - lastSendGestureAt > 15000 || !leaksChinese(src) || leakSeen.has(src)) return;
             if (getSenderLabel(el) !== '我') return;
             leakSeen.add(src); if (leakSeen.size > 200) leakSeen.clear();
-            healthEvent('leak'); btLog('中文外发', '检测到一条含中文的自己发出的消息（' + src.length + ' 字）');
+            btLog('中文外发', '检测到一条含中文的自己发出的消息（' + src.length + ' 字）');
         } catch {}
     }
     async function btExportFailures() {
@@ -2034,7 +2023,6 @@ function requestLimits(){
     function siteChanged(info) {
         const why = info?.why || 'unknown';
         if (!siteLogged.has(why)) { siteLogged.add(why); btLog('网站结构异常', JSON.stringify(info).slice(0, 500)); }
-        healthEvent('site');   // R59
         const name = btSite.label || location.hostname;
         const reason = why === 'button' ? '翻译找不到这个聊天的发送按钮' : '翻译没有识别到这个聊天输入框';
         let n = document.getElementById('bt-site-changed');

@@ -535,32 +535,12 @@ internal static class Maint
             var v = J.At(extra, "versions", key);
             if (J.IsNum(v) && J.Num(v) == Math.Floor(J.Num(v))) versions[key] = v.DeepClone();
         }
-        static string Stamp(JsonNode value) => Regex.IsMatch(J.Str(value) ?? "", @"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?\z") ? J.Str(value) : "";
         static string Version(string value) => Regex.IsMatch(value ?? "", @"^(?:[RrVv]|build-)?\d{1,12}(?:\.\d{1,8}){0,4}\z") ? value : "";
         try { versions["patch"] = Version(J.S(JsonNode.Parse(File.ReadAllText(P(root, "resources/app/patch/manifest.json"), Encoding.UTF8)), "version")); } catch { }
         versions["commander"] = Version(InstalledBuild(root));
         versions["shell"] = Version(J.Str(J.At(extra, "versions", "shell")));
         add("版本.json", versions.ToJsonString(J.Pretty));
         add("状态（已隐藏密钥）.json", safeState(J.Get(extra, "state")).ToJsonString(J.Pretty));
-        // R58：体检记下的异常，只有类型 / 级别 / 时间 / 次数；R61：显卡驱动被重置的时间
-        if (J.Get(extra, "gpuResets") is JsonArray gr)
-        {
-            var at = J.Get(extra, "gpuChecked");
-            string head = J.Truthy(at) && J.IsNum(at) ? "查询时间：" + DateTimeOffset.FromUnixTimeMilliseconds((long)J.Num(at)).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + "\n" : "还没查询\n";
-            var list = gr.Select(J.Str).Where(x => x != null && Regex.IsMatch(x, @"^\d{4}-\d\d-\d\dT[\d:.]+Z?$")).ToList();
-            add("显卡驱动重置.txt", head + (gr.Count > 0 ? string.Join("\n", list) : "最近 2 天没有"));
-        }
-        if (J.Get(extra, "health") is JsonArray health)
-        {
-            var arr = new JsonArray();
-            foreach (var x in health)
-            {
-                string kind = J.Str(J.Get(x, "kind")), level = J.Str(J.Get(x, "level"));
-                if (x == null || kind == null || level == null || !Regex.IsMatch(kind, "^[a-z-]{1,20}$") || !Regex.IsMatch(level, "^(info|warn|bad)$")) continue;
-                arr.Add(new JsonObject { ["kind"] = kind, ["level"] = level, ["first"] = Stamp(J.Get(x, "first")), ["last"] = Stamp(J.Get(x, "last")), ["count"] = J.N0(x, "count") });
-            }
-            add("体检记录.json", arr.ToJsonString(J.Pretty));
-        }
         add("说明.txt", "出海指挥舱诊断包 · " + DateTime.Now.ToString("yyyy/M/d HH:mm:ss") + "\r\n包含：近期日志事件摘要、版本号、设置摘要、各浏览器连接状态。\r\n不包含：聊天内容、客户跟进、浏览器里的账号和 Cookie。\r\n");
         return writeZip(entries);
     }

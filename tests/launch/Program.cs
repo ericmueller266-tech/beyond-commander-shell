@@ -2397,6 +2397,8 @@ internal static partial class Core
                 ["health"] = new JsonArray(new JsonObject { ["kind"]="mark", ["level"]="warn", ["first"]=note, ["last"]=note })
             };
             using var zip = new ZipArchive(new MemoryStream(Maint.diagnosticZip(root,unsafeMeta)));
+            if (zip.GetEntry("体检记录.json") != null || zip.GetEntry("显卡驱动重置.txt") != null)
+                throw new Exception("Retired diagnostics included in the support archive");
             using var versionReader = new StreamReader(zip.GetEntry("版本.json").Open());
             string installed = JsonNode.Parse(versionReader.ReadToEnd())["commander"].GetValue<string>();
             if (string.IsNullOrEmpty(installed) || installed.Contains('+')) throw new Exception("Missing assembly build");

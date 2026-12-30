@@ -1,7 +1,7 @@
 'use strict';
 const WorkScenes = (() => {
   const cards = {overview: '工作区总览',secUnread:'待处理',secAll:'全部窗口'};
-  const tools = {btnCapture:'收进窗口',btnTheme:'切换深浅色',btnHealth:'体检'};
+  const tools = {btnCapture:'收进窗口',btnTheme:'切换深浅色'};
   const ids = Object.keys(cards);
   const fresh = name => ({name, order:[...ids], half:[], hidden:[], hideTools:[]});
   function clean(value) {

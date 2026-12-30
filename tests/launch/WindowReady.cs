@@ -349,7 +349,7 @@ internal static partial class Core
 
     static void CheckResourceChoice()
     {
-        var prior = (healthNow.cpu, healthNow.at, healthCpuHigh, resourceApprovedAt, resourceAsking, SynchronizationContext.Current);
+        var prior = (resourceCpu, resourceCpuAt, highCpuSamples, resourceApprovedAt, resourceAsking, SynchronizationContext.Current);
         using var reply = new System.Windows.Forms.Timer { Interval = 20 };
         var answer = DialogResult.No;
         int shown = 0;
@@ -367,9 +367,9 @@ internal static partial class Core
         };
         bool Request(string key)
         {
-            healthNow.cpu = 95;
-            healthNow.at = Now;
-            healthCpuHigh = 3;
+            resourceCpu = 95;
+            resourceCpuAt = Now;
+            highCpuSamples = 3;
             reply.Start();
             try { return resourceOkToOpen(key); }
             finally { reply.Stop(); }
@@ -392,8 +392,8 @@ internal static partial class Core
         }
         finally
         {
-            (healthNow.cpu, healthNow.at, healthCpuHigh, resourceApprovedAt, resourceAsking) =
-                (prior.cpu, prior.at, prior.healthCpuHigh, prior.resourceApprovedAt, prior.resourceAsking);
+            (resourceCpu, resourceCpuAt, highCpuSamples, resourceApprovedAt, resourceAsking) =
+                (prior.resourceCpu, prior.resourceCpuAt, prior.highCpuSamples, prior.resourceApprovedAt, prior.resourceAsking);
             SynchronizationContext.SetSynchronizationContext(prior.Current);
         }
     }

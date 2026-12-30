@@ -318,7 +318,7 @@ namespace BeyondShell
                 }
             }
             foreach (var url in new[]{"https://[::ffff:127.0.0.1]/v1","https://127.0.0.1./v1","https://test.local./v1"})
-                try { AiScan.CustomEndpoint(url,"chat","","full"); throw new Exception("invalid endpoint accepted"); }
+                try { AiKeys.CustomEndpoint(url,"chat","","full"); throw new Exception("invalid endpoint accepted"); }
                 catch (ArgumentException) { }
             foreach (long? length in new long?[]{null, 9})
             {

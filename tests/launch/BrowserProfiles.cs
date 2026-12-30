@@ -52,7 +52,7 @@ internal static partial class Core
     {
         var saved = (res.mem, res.memAt);
         const int mb = 1 << 20;
-        static string Summary() => J.S(J.Items(J.Node(healthSnapshot())["checks"]).Single(c => J.S(c, "id") == "bmem"), "text");
+        static double Total() => memoryRanking().Sum(t => res.mem[t.windowPid].priv);
         try
         {
             foreach (int count in new[] { 1, 5, 10, 20 })
@@ -68,11 +68,11 @@ internal static partial class Core
                 {
                     foreach (var t in fixture) res.mem[t.windowPid] = new MemInfo { priv = 10 * mb };
                     if (memoryRanking().Count != (count + 1) / 2 ||
-                        !Summary().Contains($"一共占 {(count + 1) / 2 * 10} MB"))
+                        Total() != (count + 1) / 2 * 10 * mb)
                         throw new Exception("Shared process was counted more than once");
                 }
                 finally { foreach (var t in fixture) tabs.Remove(t); }
-                if (!Summary().Contains("一共占 0 MB")) throw new Exception("Closed browser remained in the total");
+                if (Total() != 0 || memoryRanking().Count != 0) throw new Exception("Closed browser remained in the total");
             }
         }
         finally { (res.mem, res.memAt) = saved; }

@@ -107,7 +107,6 @@ async function checkConcurrentWindows(browser, theme, scale) {
         (window.__pendingSaves ||= []).push({ resolve, reject });
       });
       if (name === 'popupMenu' && window.__forceInline) return Promise.resolve({ fallback:true });
-      if (name === 'healthSnapshot') return new Promise(resolve => window.__finishHealth = resolve);
       if (name === 'selectStarting') window.__selections.push(args);
       if (name === 'select' || name === 'openWs') window.__calls.push([name, ...args]);
       return Promise.resolve(name === 'state' ? S : null);
@@ -327,13 +326,17 @@ async function checkConcurrentWindows(browser, theme, scale) {
       tab.getBoundingClientRect().right<=box.getBoundingClientRect().right+1;
   }),'the final selected tab must be visible after a rapid switch');
 
-  await page.evaluate(() => {
-    document.getElementById('btnHealth').click();
+  assert.equal(await page.locator('#btnHealth').count(), 0);
+  await page.evaluate(async () => {
+    window.__pendingSaves = [];
+    void aiKeyEditor({ provider:'deepseek', id:'demo', name:'demo', model:'demo' });
+    document.querySelector('#modalActions .primary').click();
     openModal('保留当前操作', [], []);
-    window.__finishHealth({checks:[],focus:[],issues:[]});
+    window.__pendingSaves[0].reject(new Error('旧操作失败'));
+    await Promise.resolve();
   });
   assert.equal(await page.locator('#modalTitle').textContent(), '保留当前操作',
-    '体检的延迟响应不能关闭后打开的弹窗');
+    '宿主迟到的错误不能覆盖新弹窗');
   await page.keyboard.press('Escape');
   const menuListeners = await page.evaluate(async () => {
     const active = new Set();

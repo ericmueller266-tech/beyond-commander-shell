@@ -1249,7 +1249,7 @@ internal static partial class Core
             }
     }
 
-    // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
+    // ---------------------------------------------------------------- 检查发送保护：聊天网页都注入好了、中文发送保护在
     static readonly Regex CHAT_URL = new(ChatSites.Check, RegexOptions.IgnoreCase);
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
     const string SEND_READY_JS = GUARD_PING_JS +

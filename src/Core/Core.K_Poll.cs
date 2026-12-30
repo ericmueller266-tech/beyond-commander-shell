@@ -30,11 +30,6 @@ internal static partial class Core
         catch { }
     }
 
-    // R55c：诊断“左上角小拼音框”：指挥舱在前台时，键盘焦点每换一次地方就记一行 focus owner
-    static string focusTraceLast = ""; static int focusTraceCount; static long focusTraceMinute;
-    sealed class FocusRec { public long at; public string where, tab; }
-    static readonly List<FocusRec> focusHistory = new();   // R58：体检里看最近几次焦点去了哪
-
     // R67 C#：键盘焦点是不是在指挥舱自己的界面里。Electron 的界面窗口属于指挥舱自己的进程；WebView2 的网页窗口却是
     // msedgewebview2.exe 的（挂在界面控件下面的子窗口）。以前按“同一个进程”认，界面里的焦点全被当成“别的窗口”：
     // 切窗口 / 输入法握手时不把键盘交给网页、被挤到界面上的焦点也不放回网页（打字跑到指挥舱上、左上角冒小框）
@@ -44,48 +39,6 @@ internal static partial class Core
         nint web = 0; try { if (mainWin != null && !mainWin.IsDestroyed && mainWin.Web != null && mainWin.Web.IsHandleCreated) web = mainWin.Web.Handle; } catch { }
         if (web != 0 && (h == web || W.IsChild(web, h))) return true;
         return W.IsChild(hostHwnd, h) && win32.pid(h) == (uint)Environment.ProcessId;
-    }
-
-    static string focusWhere(Tab t)
-    {
-        nint f = W.ForegroundFocus();
-        if (f == 0) return "none";
-        if (f == hostHwnd) return "commander-frame";
-        if (t != null && focusInsideBrowser(t, f)) return "browser " + t.type + " " + win32.cls(f);
-        if (isOwnUi(f)) return "commander-ui " + win32.cls(f);
-        return "other " + win32.cls(f) + (W.IsChild(hostHwnd, f) ? " child-of-commander" : "");
-    }
-
-    static string focusText(string where)
-    {
-        if (string.IsNullOrEmpty(where)) return "指挥舱不在最前面";
-        if (where == "none") return "没有任何地方拿着键盘";
-        if (where == "commander-frame") return "在指挥舱窗口上（不在任何输入框里）";
-        if (where.StartsWith("browser ", StringComparison.Ordinal))
-        {
-            string kind = where.Split(' ')[1];
-            return "在网页里（" + (kind switch { "chrome" => "谷歌分身", "ads" => "ADS 环境", "bit" => "比特环境", _ => kind }) + "）";
-        }
-        if (where.StartsWith("commander-ui", StringComparison.Ordinal)) return "在指挥舱的界面里";
-        return "在别的窗口里" + (where.Contains("child-of-commander") ? "（嵌在指挥舱里的）" : "");
-    }
-
-    static void traceFocusOwner()
-    {
-        try
-        {
-            if (hostHwnd == 0 || mainWin == null || mainWin.IsDestroyed) return;
-            var t = activeTab(); nint fgw = W.GetForegroundWindow();
-            if (fgw != hostHwnd && !(t != null && t.lifted && fgw == t.hwnd)) { focusTraceLast = ""; return; }
-            string where = fgw == hostHwnd ? focusWhere(t) : "browser " + t.type + " lifted";
-            if (where == focusTraceLast) return;
-            focusTraceLast = where;
-            focusHistory.Add(new FocusRec { at = Now, where = where, tab = t != null ? t.type : "" }); if (focusHistory.Count > 12) focusHistory.RemoveAt(0);
-            long minute = Now / 60000;
-            if (minute != focusTraceMinute) { focusTraceMinute = minute; focusTraceCount = 0; }
-            if (++focusTraceCount <= 30) log("focus owner", where, t != null && t.shellEditing ? "shell-editing" : "");
-        }
-        catch { }
     }
 
     static void startPoll() => setInterval(pollOnce, 50);
@@ -176,7 +129,6 @@ internal static partial class Core
             }
             if (removed) { layout(); push(); }
             if (gone != null) toast((gone.Count == 1 ? $"「{gone[0]}」的窗口" : $"「{string.Join("」「", gone.Take(3))}」{(gone.Count > 3 ? "等 " + gone.Count + " 个" : "")}窗口") + "关掉了。如果不是你关的，可能是浏览器崩溃了，在左边点它可以重新打开。", "warn");
-            traceFocusOwner();
             imeLiftTick();   // R59
             // 弹窗开着时浏览器不许露出来：监视器跟着弹窗开关；每一圈再兜底查一次（Core.F3_Cover.cs）
             coverWatch(coverWanted());

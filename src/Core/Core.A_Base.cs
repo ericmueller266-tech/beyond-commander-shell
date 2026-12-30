@@ -19,7 +19,6 @@ internal static partial class Core
     const string DATA_URL = Paths.DATA_URL;
 
     static void log(params object[] a) => Log.Write(a);
-    static bool healthDirty;
 
     static Task sleep(double ms) => Js.Sleep(ms);
     static bool exists(string p) => Paths.Exists(p);

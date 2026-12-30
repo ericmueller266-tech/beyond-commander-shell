@@ -563,9 +563,6 @@ internal sealed class MainForm : Form
                 if ((int)m.WParam == 4 /*PBT_APMSUSPEND*/) Core.OnSuspend();
                 else if ((int)m.WParam == 0x12 /*PBT_APMRESUMEAUTOMATIC*/ || (int)m.WParam == 7 /*PBT_APMRESUMESUSPEND*/) Core.OnResume();
                 break;
-            case 0x0312 /* WM_HOTKEY */:
-                Core.OnHotKey((int)m.WParam);
-                return;
             case WM_DISPLAYCHANGE:
             case WM_DPICHANGED:
                 base.WndProc(ref m);
