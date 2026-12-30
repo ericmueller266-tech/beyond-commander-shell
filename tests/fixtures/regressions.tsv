@@ -345,3 +345,7 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-P3	P1	长列表在关闭气泡翻译时仍提醒单字中文与复用行	tests/e2e/sites-bubbles.cjs	single Han and recycled messages with translation off
 794-G5	P1	通配域名仍遵守站点范围和会话路径	tests/launch/Program.cs	MatchesChatDocument(new Uri(url),"*.example.test/messages/*")
 794-G6	P1	高负载下核验私有内存原始样本，限制跨版本退化和长测后半段持续增长	tests/performance-budget.cjs	privateMiB differs from raw counters
+794-G7	P1	当前窗口检查不能排在五十个后台窗口之后	tests/launch/Program.cs	PASS visible page checked in first batch of 50 due windows
+794-C4	P1	多个页面并发保存联系人别名时合并不同编号	tests/e2e/wa-bare-ids.cjs	不同页面同时记住客户编号不覆盖彼此
+794-C5	P0	Signal 资料或备注被锁时两份内容都要保留并支持重试	tests/signal-panel-store/ReadDiffTests.cs	followup: retry after unlock commits both changes once
+794-S1	P1	Signal 拦下残缺表情且正常表情只发送一次	tests/signal-panel-store/ReadDiffTests.cs	paired emoji reaches bridge once

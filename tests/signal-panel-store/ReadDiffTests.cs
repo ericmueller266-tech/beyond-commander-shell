@@ -236,19 +236,6 @@ static partial class BridgeDiffTests
         await CheckFollowup(contacts,notes);
     }
 
-    public static async Task<int> Safety(string mode)
-    {
-        var root=Directory.CreateTempSubdirectory();
-        try
-        {
-            if(mode=="--unicode-safety") await CheckUnicodeSafety();
-            else await CheckFollowup(new ContactStore(Path.Combine(root.FullName,"contacts")),
-                new LocalNotesStore(Path.Combine(root.FullName,"legacy.json"),Path.Combine(root.FullName,"notes")));
-            return fails;
-        }
-        finally { root.Delete(true); }
-    }
-
     static async Task CheckUnicodeSafety()
     {
         var reader=new ReaderFixture(new JsonObject { ["data"]=J("""{"ok":true}""") });

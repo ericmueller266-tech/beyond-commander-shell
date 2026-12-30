@@ -425,6 +425,17 @@ internal static partial class Core
         if (calls != 2 || !states.SequenceEqual(["enabled"]))
             throw new Exception("manual recheck lost to the previous inspection");
         Console.WriteLine("PASS manual recheck ignores pending status and runs on next tick");
+
+        var queue = Enumerable.Range(0, 50).Select(_ => new Tab { type = "chrome" }).ToList();
+        var inspected = new List<Tab>();
+        var foreground = queue[^1];
+        var crowded = new PatchMonitor(t => { inspected.Add(t); return Task.FromResult("ready"); },
+            queue.Contains, (_, _, _) => { }, shown: t => t == foreground);
+        foreach (var t in queue) crowded.RecheckSoon(t, 0);
+        await crowded.tick(queue);
+        if (!inspected.SequenceEqual(new[] { foreground, queue[0], queue[1] }))
+            throw new Exception("Visible patch probe queued behind background pages or exceeded the batch limit");
+        Console.WriteLine("PASS visible page checked in first batch of 50 due windows");
     }
 
     static async Task CheckInjectionRepair()
