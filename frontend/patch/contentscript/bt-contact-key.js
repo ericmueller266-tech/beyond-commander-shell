@@ -1,7 +1,7 @@
 /* Resolves only observable WhatsApp thread identifiers; display names are never keys here.
    WhatsApp is moving chats from phone ids (@c.us) to private ids (@lid). One chat can show both kinds
    (older messages with the phone id, newer ones with the lid). That is still one customer: the phone id
-   wins and the lid is reported as an alias so later views that only show the lid map to the same key. */
+   wins for that view. Only paired identifiers on the active contact can establish a new persistent alias. */
 (() => {
 'use strict';
 const ID = /^(?:true|false)_([0-9][0-9-]{4,39})@(c\.us|s\.whatsapp\.net|lid|g\.us)_/;
@@ -86,9 +86,10 @@ function headerPhones(headerLinks) {
   }
   return phones;
 }
-// [lid, phone] when a chat shows exactly one of each.
+// Describe only the supplied evidence. A pair in a recycled list is not
+// proof that both identifiers belong to the active contact.
 function aliasFrom(messageIds) {
-  const { cus, lid, grp } = parse(withChat(messageIds));
+  const { cus, lid, grp } = parse(messageIds || []);
   return !grp.size && cus.size === 1 && lid.size === 1 ? [[...lid][0], [...cus][0]] : null;
 }
 // Shape of what was seen, for the "copy diagnostics" button: digits are masked.

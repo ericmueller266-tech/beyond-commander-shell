@@ -337,6 +337,7 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-P2	P2	POF 长列表避免反复枚举实时子集合，换序后保留可见正文	tests/e2e/pof-membership.cjs	stable long POF lists must not enumerate live children again
 794-C1	P0	同名会话没有可靠编号时不自动展示另一人的客户资料	tests/e2e/crm-identity.cjs	name-only binding exposed another customer
 794-C2	P1	会话标题与旧消息身份冲突时不得绑定错误别名	tests/e2e/crm-identity.cjs	['88888888@lid'],undefined
+794-C3	P0	旧手机号和新私密编号短暂共存时禁止新建客户别名或自动合并	tests/e2e/crm-identity.cjs	mixed message rows must not link two customers
 794-M8	P2	相同客户快照共享存储，分叉后仍按各窗口独立合并	tests/launch/StorageSnapshots.cs	50 matching browser snapshots share one immutable payload
 794-W4	P1	点击发送时只核验待发正文，不因引用含中文拒绝正常回复	tests/e2e/sites-send-safety.cjs	quote language is independent of the reviewed body on click
 794-W5	P1	复用读稿函数时仍逐次读取编辑器现场内容	tests/e2e/safe-composer.cjs	independent editor checks use the registered browser reader

@@ -590,9 +590,13 @@ const GM = { xmlHttpRequest: o => {
         let key;
         if(root===waKeyMemo?.root&&quick===waKeyMemo.quick)key=waKeyMemo.key;
         else{const ids=[...root.querySelectorAll('[data-id]')].map(n=>n.getAttribute('data-id'));
-            const pair=(active.length && BTContactKey.aliasFrom?.(active)) || BTContactKey.aliasFrom?.(ids);
+            // 新旧消息行会短暂共存。只有当前联系人的两个编号才能建立新别名，
+            // 否则一次过渡渲染就可能触发两份客户档案的自动合并。
+            const pair=BTContactKey.aliasFrom(active);
+            const mixed=BTContactKey.aliasFrom(ids);
             const aliases=pair&&!waAliases[pair[0]] ? {...waAliases,[pair[0]]:pair[1]} : waAliases;
             key=BTContactKey.fromEvidence(ids,links,aliases);
+            if(mixed && aliases[mixed[0]]!==mixed[1])key='';
             const live=active.length ? BTContactKey.fromEvidence(active,[],aliases) : '';
             if(active.length && (!live || live!==key))key='';
             // 切换会话时标题可能先到。确认一致之前不能展示旧资料或记住新的编号关联。
