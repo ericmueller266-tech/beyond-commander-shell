@@ -4,6 +4,8 @@ const {chromium}=require('playwright');
 const {html,mount}=require('../fixtures/safe-editors.cjs');
 const host=require('./inject-host.cjs');
 const panel=require('../fixtures/safe-panel.cjs');
+const portalContents=require('../fixtures/page-structure.cjs');
+const capturedEdit=require('../fixtures/wa-edit-portal.json');
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   const page=await browser.newPage({viewport:{width:1280,height:820}});
@@ -485,6 +487,30 @@ const panel=require('../fixtures/safe-panel.cjs');
     const badge=page.locator('#bt-rail .bt-rail-brand');
     assert.equal(await badge.locator('strong').textContent(),'EN');
     const tab=page.locator('#ct-tab');
+    // Repair a stale title on the next heartbeat without waking observers
+    // attached to unchanged language, visibility and channel controls.
+    const railWrites=await page.evaluate(async()=>{
+      const tab=document.querySelector('#ct-tab'),title=tab.title;
+      const targets=document.querySelectorAll('#bt-rail,.bt-rail-brand,#ct-bar .ct-st,#ct-bar .ct-dest');
+      if(!title||!document.querySelector('#ct-bar .ct-st'))throw Error('Missing rail controls');
+      const writes=[];
+      const observer=new MutationObserver(records=>{
+        for(const r of records)writes.push([r.target.id||r.target.className,r.attributeName||r.type]);
+      });
+      for(const node of targets)observer.observe(node,{attributes:true,attributeFilter:['title','hidden','data-state'],childList:true});
+      try{
+        tab.title='stale';
+        await new Promise((resolve,reject)=>{
+          const limit=setTimeout(()=>{changed.disconnect();reject(Error('Rail heartbeat did not restore title'));},6000);
+          const changed=new MutationObserver(()=>{
+            if(tab.title===title){clearTimeout(limit);changed.disconnect();resolve();}
+          });
+          changed.observe(tab,{attributes:true,attributeFilter:['title']});
+        });
+        return writes;
+      }finally{observer.disconnect();}
+    });
+    assert.deepEqual(railWrites,[],'stable rail re-rendered during heartbeat');
     await page.locator('#bt-rail [data-bt-action="more"]').click();
     await page.locator('#bt-more-tools button').filter({hasText:'收起'}).click();
     await tab.waitFor({state:'visible'});
@@ -1220,25 +1246,32 @@ const panel=require('../fixtures/safe-panel.cjs');
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
     // A portal edits a previous message while the chat underneath still has both drafts.
+    const editMarkup=portalContents(capturedEdit,new URL(url).hostname);
+    for(const extra of [{tag:'script'},{onclick:'invalid'},{parent:999},{classes:['unknown']}])
+      assert.throws(()=>portalContents({...capturedEdit,nodes:[capturedEdit.nodes[0],{...capturedEdit.nodes[1],...extra}]},capturedEdit.host));
     const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark',initial='Morning',webRow=false,splitPreview=false)=>{
       await load();
       await fill('待发草稿');
       await page.evaluate(()=>draft('old draft'));
-      await page.evaluate(({heading,icon,initial,webRow,splitPreview})=>{
+      await page.evaluate(({heading,icon,initial,webRow,splitPreview,editMarkup})=>{
         const dialog=document.createElement('div');
         dialog.id='edit-dialog';
         dialog.setAttribute('role','dialog');
         dialog.style.cssText='position:fixed;top:80px;left:300px;width:560px;background:white;padding:20px;z-index:30';
         if(webRow){
-          // Preserve the exported edit portal's heading, message row, and two distinct control roles.
-          const glyph='<span aria-hidden="true"><svg width="20" height="20"><title></title><path d="M1 10 L8 17 L18 3"/></svg></span>';
-          dialog.innerHTML='<div><div><div><div class="copyable-area">'+
-            '<header><div><button type="button">'+glyph+'</button><h2><span>'+heading+'</span></h2></div></header>'+
-            '<div><div><div><div role="row"><div class="copyable-text"><span class="selectable-text copyable-text"></span>'+glyph+'</div></div></div>'+
-            '<div><div></div><div class="line"><div style="flex:1"><div><div contenteditable="true" role="textbox" id="caption"></div></div></div>'+
-            '<div role="button" id="edit-emoji">'+glyph+'</div>'+
-            '<button type="button" id="save-edit"><div><div><div>'+glyph+'</div><div></div></div></div></button>'+
-            '</div></div></div></div></div></div></div></div><div></div>';
+          // Only synthetic labels and the local click targets are added to the captured shape.
+          dialog.innerHTML=editMarkup;
+          dialog.querySelector('header h2 span').textContent=heading;
+          const caption=dialog.querySelector('[role=textbox]');
+          caption.id='caption';
+          caption.parentElement.parentElement.style.flex='1';
+          dialog.querySelector('[role=button]').id='edit-emoji';
+          dialog.querySelector('.line button').id='save-edit';
+          for(const icon of dialog.querySelectorAll('svg')){
+            icon.setAttribute('width','20');
+            icon.setAttribute('height','20');
+            icon.querySelector('path').setAttribute('d','M1 10 L8 17 L18 3');
+          }
           dialog.querySelector('.selectable-text').textContent=initial+' 😍';
           window.emojiOpened=0;
           dialog.querySelector('#edit-emoji').onclick=()=>emojiOpened++;
@@ -1275,7 +1308,7 @@ const panel=require('../fixtures/safe-panel.cjs');
           }
         }
         dialog.querySelector('#caption').focus();
-      },{heading,icon,initial,webRow,splitPreview});
+      },{heading,icon,initial,webRow,splitPreview,editMarkup:webRow?editMarkup:null});
       await page.waitForFunction(text=>captionText()===text,initial+' 😍');
       await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value===initial+' 😍');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');

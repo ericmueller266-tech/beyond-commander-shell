@@ -15,7 +15,7 @@ internal static partial class Core
         ["sidebarOrder"] = new JsonArray(), ["adsAll"] = new JsonArray(), ["bitAll"] = new JsonArray(),
         ["autoLaunch"] = new JsonArray(), ["mutedBrowsers"] = new JsonArray(),
         ["engines"] = new JsonObject { ["signalHealth"] = new JsonObject(), ["hy"] = new JsonObject() },
-        ["health"] = new JsonObject(), ["bgModes"] = new JsonObject(), ["bgLevels"] = new JsonObject()
+        ["bgModes"] = new JsonObject(), ["bgLevels"] = new JsonObject()
     };
     static void h(string name, Func<A, object> fn) => Bridge.H(name, fn);
 

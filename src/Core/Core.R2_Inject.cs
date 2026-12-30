@@ -972,9 +972,6 @@ internal static partial class Core
                         ReplyCard.Update(page,reminder,token.ToString(),label.Length>0?label:"当前会话",op=="replyRead");
                     }
                     break;
-                case "petTyping":
-                    if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
-                    return;
                 case "hello":
                     if (ctx <= 0 || page.ctx != ctx || page.cdp.Closed || quitting) return;
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
@@ -1252,7 +1249,7 @@ internal static partial class Core
             }
     }
 
-    // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
+    // ---------------------------------------------------------------- 检查发送保护：聊天网页都注入好了、中文发送保护在
     static readonly Regex CHAT_URL = new(ChatSites.Check, RegexOptions.IgnoreCase);
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
     const string SEND_READY_JS = GUARD_PING_JS +

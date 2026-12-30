@@ -10,10 +10,12 @@ const UI = path.resolve(process.argv[2]);
     page.setDefaultTimeout(6000);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
+      localStorage.setItem('commander:comfort:v1','smooth');
       const S = { engines: { chrome: true, ads: true, adsInstalled: true, bit: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
         profilesRoot: 'D:\\p', activeId: null, embedding: true, lock: { on: false } };
       const impl = { state: async () => S, versionInfo: async () => ({ label: '2.0', build: 'build-300' }) };
-      impl.healthSnapshot=async()=>({embedded:2,disconnected:1,checks:[{id:'patch',level:'warn',name:'补丁',text:'private detail'}]});
+      window.comfortCalls=[];
+      impl.setComfort=async mode=>{window.comfortCalls.push(mode);return true;};
       window.releaseFixture={current:510,latest:510};
       impl.releaseCheck=async()=>window.releaseFixture;
       impl.releaseDownload=async build=>{window.downloaded=build;return window.job={phase:'download',bytes:63*1366213,total:100*1366213,build};};
@@ -82,6 +84,7 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await chinese.textContent(),'中文（允许发送中文原文）');
     await inGroup('浏览器与账号', ['Signal', '谷歌 Chrome 分身保存目录', '比特浏览器', '重新检测']);
     await inGroup('版本与诊断', ['2.0', '检查更新', '导出诊断包', '浏览器顶栏']);
+    assert.doesNotMatch(await page.locator('#modalBody').textContent(),/体检|电脑排查|故障修复中心/);
     assert.doesNotMatch(await page.locator('.set-panel:not([hidden])').textContent(), /导入更新包|撤销上次更新|选择更新包/);
     const check=page.getByRole('button',{name:'检查更新',exact:true});
     await check.click();
@@ -128,7 +131,12 @@ const UI = path.resolve(process.argv[2]);
     await nav.getByRole('button', { name: '流畅与省电', exact: true }).click();
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
     const modes=page.getByLabel('性能模式',{exact:true});
-    assert.deepEqual(await modes.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['auto','balanced','eco','smooth']);
+    assert.deepEqual(await modes.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['auto','balanced','eco']);
+    assert.equal(await modes.inputValue(),'balanced','retired animation mode returns to balanced');
+    await modes.selectOption('eco');
+    assert.deepEqual(await page.evaluate(()=>[document.documentElement.dataset.comfort,window.comfortCalls.at(-1)]),['eco','eco']);
+    await modes.selectOption('balanced');
+    assert.deepEqual(await page.evaluate(()=>[document.documentElement.dataset.comfort,window.comfortCalls.at(-1)]),['balanced','balanced']);
     const more=page.locator('[data-group="smooth"] details');
     assert.equal(await more.evaluate(d=>d.open),false);
     await page.locator('.set-search').fill('兼容显示');
@@ -172,18 +180,8 @@ const UI = path.resolve(process.argv[2]);
     await page.getByText('知道了',{exact:true}).click();
     await page.evaluate(()=>{window.notice='515';return showUpdateNotes();});
     assert.equal(await page.locator('#modalRoot').isVisible(),false);
-    await page.evaluate(()=>{void recoveryCenter()});
-    await page.locator('#modalBody select[aria-label="性能模式"]').selectOption('eco');
-    const [download]=await Promise.all([
-      page.waitForEvent('download'),
-      page.getByText('导出脱敏摘要',{exact:true}).click()
-    ]);
-    assert.equal(download.suggestedFilename(),'指挥舱体检摘要.json');
-    const {created,...report}=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
-    assert(Number.isFinite(Date.parse(created)));
-    assert.deepEqual(report,{mode:'eco',connected:2,disconnected:1,checks:[{id:'patch',level:'warn'}]});
-    await page.keyboard.press('Escape');
-    await page.locator('#modalRoot').waitFor({state:'hidden'});
+    assert.equal(await page.locator('#btnHealth').count(),0);
+    assert.deepEqual(await page.evaluate(()=>[typeof recoveryCenter,typeof healthPanel]),['undefined','undefined']);
     await page.evaluate(() => { void settings(); });
     await nav.getByRole('button', { name:'外观', exact:true }).click();
     await page.evaluate(() => {

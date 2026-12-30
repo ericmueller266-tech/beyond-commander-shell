@@ -29,6 +29,30 @@ async function until(page, fn, timeout = 8000) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
       window.wallEvents=[];
+      if(sessionStorage.abortWallRead){
+        delete sessionStorage.abortWallRead;
+        window.wallReads=[];
+        // 把首次读取安排在加载完成后，避免初始化时的第二次 apply 掩盖中断。
+        const open=IDBFactory.prototype.open;
+        IDBFactory.prototype.open=function(name,...args){
+          const request=open.call(this,name,...args);
+          if(name==='cmd-wall-video')request.addEventListener('success',ev=>{
+            if(document.readyState!=='loading')return;
+            ev.stopImmediatePropagation();
+            document.addEventListener('DOMContentLoaded',()=>request.onsuccess(ev),{once:true});
+          });
+          return request;
+        };
+        const get=IDBObjectStore.prototype.get;
+        IDBObjectStore.prototype.get=function(id){
+          const request=get.call(this,id);
+          if(this.transaction.db.name==='cmd-wall-video'&&this.transaction.mode==='readonly'){
+            window.wallReads.push(id);
+            if(window.wallReads.length===1)this.transaction.abort();
+          }
+          return request;
+        };
+      }
       for(const type of ['error','playing','loadeddata','pause','stalled','abort'])addEventListener(type,e=>{
         if(e.target.tagName==='VIDEO')wallEvents.push(type);
       },true);
@@ -37,7 +61,7 @@ async function until(page, fn, timeout = 8000) {
       Object.defineProperty(navigator, 'getBattery', { value: async () => battery });
       const S = { engines: { chrome: true, hy: {} }, workspaces: ['chrome','ads','bit'].map((type,i)=>({type,key:type,name:type,state:'closed',id:i+1})), external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
       localStorage.setItem('cmd:smooth', JSON.stringify('off'));   // 4 核的测试机上“自动”会打开流畅模式（视频本来就该暂停）
-      const impl = { resizeBackdrop: image=>{window.poster=image;}, state: async () => S, signalWallpaper: async (...args) => {window.lastFrame=args;return true;}, configurePet: async () => true };
+      const impl = { resizeBackdrop: image=>{window.poster=image;}, state: async () => S, signalWallpaper: async (...args) => {window.lastFrame=args;return true;} };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? (name,fn)=>{if(name==='resizing')window.resizeMode=fn;} : impl[k] || (() => Promise.resolve(null)) });
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
@@ -114,7 +138,15 @@ async function until(page, fn, timeout = 8000) {
     await page.evaluate(()=>{const key='cmd:appearance:v1',p=JSON.parse(localStorage.getItem(key));delete p.playVideo;localStorage.setItem(key,JSON.stringify(p));});
     // 重开：视频从本机存储读回来接着播
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
-    await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused && v.readyState>=2 && v.currentTime>0; });
+    const restored = () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused && v.readyState>=2 && v.currentTime>0; };
+    await until(page,restored);
+    await until(page,()=>document.documentElement.hasAttribute('data-shared-wall')&&window.lastFrame?.[1]===true&&window.lastFrame[2]===81);
+    await page.evaluate(()=>{sessionStorage.abortWallRead='once';});
+    await page.reload();
+    await page.evaluate(() => document.querySelector('.splash')?.remove());
+    await until(page,restored);
+    assert.deepEqual(await page.evaluate(()=>window.wallReads),[saved.wallVideo,saved.wallVideo]);
+    console.log('PASS interrupted wallpaper read recovers with one fresh transaction');
     await until(page,()=>document.documentElement.hasAttribute('data-shared-wall')&&window.lastFrame?.[1]===true&&window.lastFrame[2]===81);
     const turnOff=page.evaluate(()=>CommanderAppearance.edit());
     await page.getByLabel('播放动态壁纸').uncheck();

@@ -22,6 +22,8 @@ function sample(change=()=>{}) {
       Object.assign(summary,{mean:summary.p95,median:summary.p95,max:summary.p95,over500:0});
     Object.assign(row,{listeners:250,layouts:60,taskMs:420});
     raw.renderers={};
+    raw.stalls=fill.map(()=>[]);
+    raw.stalls[0]=[{startTime:60,duration:55,stage:'input'},{startTime:140,duration:70,stage:'submit'}];
     for(const key of ['longTasks','nodes','hiddenControls','heapMiB','retainedMiB','listeners','layouts','taskMs']){
       const unit=key.replace('MiB','Bytes').replace('taskMs','taskSeconds');
       raw.renderers[unit]=Array(pages).fill(0);
@@ -70,6 +72,10 @@ test('detects retained contexts, page targets and incomplete renderer measuremen
   verifyRelease(good,50);
   for(const key of ['closed','contexts','targets'])assert.throws(()=>verifyRelease({...good,[key]:1},50),/incomplete page release/);
   assert.throws(()=>sample(row=>row.longTasks=0),/raw mismatch/);
+  assert.throws(()=>sample((_,raw)=>raw.stalls.pop()),/missing stall timeline/);
+  assert.throws(()=>sample((_,raw)=>raw.stalls[0].pop()),/stall count mismatch/);
+  assert.throws(()=>sample((_,raw)=>raw.stalls[0][0].duration=-1),/invalid stall time/);
+  assert.throws(()=>sample((_,raw)=>raw.stalls[0][0].stage='unknown'),/unknown interaction/);
   assert.throws(()=>sample((_,raw)=>raw.renderers.nodes.pop()),/renderer samples/);
   assert.throws(()=>sample(row=>row.retainedMiB--),/raw mismatch/);
 });

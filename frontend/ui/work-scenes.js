@@ -1,9 +1,9 @@
 'use strict';
 const WorkScenes = (() => {
   const cards = {overview: '工作区总览',secUnread:'待处理',secAll:'全部窗口'};
-  const tools = {btnCapture:'收进窗口',btnTheme:'切换深浅色',btnHealth:'体检'};
+  const tools = {btnCapture:'收进窗口',btnTheme:'切换深浅色'};
   const ids = Object.keys(cards);
-  const fresh = name => ({name, order:[...ids], half:[], hidden:[], hideTools:[], quiet:false});
+  const fresh = name => ({name, order:[...ids], half:[], hidden:[], hideTools:[]});
   function clean(value) {
     const names=new Set();
     const scenes=[];
@@ -15,7 +15,7 @@ const WorkScenes = (() => {
       const choices=(field,keys)=>[...new Set((Array.isArray(item[field])?item[field]:[]).filter(id=>keys.includes(id)))];
       const order=[...new Set([...choices('order',ids),...ids])];
       const hidden=choices('hidden',ids);
-      scenes.push({name,order,hidden:hidden.length===ids.length?[]:hidden,half:choices('half',ids),hideTools:choices('hideTools',Object.keys(tools)),quiet:item.quiet===true});
+      scenes.push({name,order,hidden:hidden.length===ids.length?[]:hidden,half:choices('half',ids),hideTools:choices('hideTools',Object.keys(tools))});
     }
     if(!scenes.length)scenes.push(fresh('默认'));
     const active=scenes.some(s=>s.name===value?.active)?value.active:scenes[0].name;
@@ -33,7 +33,6 @@ const WorkScenes = (() => {
       node.classList.toggle('scene-hidden',scene.hidden.includes(id));
     });
     for(const id of Object.keys(tools))document.getElementById(id)?.classList.toggle('scene-hidden',scene.hideTools.includes(id));
-    document.documentElement.toggleAttribute('data-quiet-pet',scene.quiet);
     let picker=home.querySelector('.scene-switch');
     if(value.items.length===1){picker?.remove();return;}
     if(!picker){picker=el('label',{class:'scene-switch'},el('span',{text:'工作场景'}),el('select',{'aria-label':'切换工作场景'}));home.prepend(picker);}
@@ -76,8 +75,7 @@ const WorkScenes = (() => {
     });
     const toolbar=el('div',{class:'appearance-actions'},el('b',{text:'工具栏'}));
     for(const [id,text] of Object.entries(tools))toolbar.append(el('label',{},el('input',{type:'checkbox',checked:!s.hideTools.includes(id),onchange:()=>{toggle(s.hideTools,id);change();}}),text));
-    return el('div',{class:'set-sec'},el('h4',{text:'工作场景与首页布局'}),actions,rows,toolbar,
-      el('label',{},el('input',{type:'checkbox',checked:s.quiet,onchange:e=>{s.quiet=e.target.checked;change();}}),'隐藏桌宠提醒圆点'));
+    return el('div',{class:'set-sec'},el('h4',{text:'工作场景与首页布局'}),actions,rows,toolbar);
   }
   return {clean,apply,editor};
 })();

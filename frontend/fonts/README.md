@@ -1,6 +1,6 @@
 # 通知和安全框的离线表情
 
-网页安全框首次需要表情时从本机宿主读取内嵌的 `Pictographs.woff2`。请求不携带聊天内容。Signal 桌面端和兼容扩展保留自带字库，均不依赖外部网络。
+常用表情先在本地比较系统字形与缺字符号的尺寸。该检查是启发式判断，无法证明组合表情一定能连成一个字形。较新的表情、疑似缺字或无法测量时，网页安全框从本机宿主读取内嵌的 `Pictographs.woff2`，每页最多请求一次。请求不携带聊天内容。Signal 桌面端和兼容扩展保留自带字库，均不依赖外部网络。
 
 安全框的彩色 WOFF2 子集改编自 [OpenMoji](https://openmoji.org/)，© HfG Schwäbisch Gmünd，依 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 共享。原始版权、许可、来源和改编说明随字库分发。
 

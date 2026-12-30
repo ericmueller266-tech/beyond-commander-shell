@@ -129,7 +129,7 @@ internal static partial class Core
         });
     }
 
-    // 在屏幕上的某一点弹出指挥舱的菜单（界面里的右键菜单、桌宠的右键菜单共用这一套样式），返回点中的那一项的 id（没选是 null）
+    // 在屏幕上的某一点弹出指挥舱的菜单，返回点中的那一项的 id（没选是 null）
     static Task<object> showMenuAt(JsonNode itemList, int screenX, int screenY, string theme, Cdp downloads = null)
     {
         {

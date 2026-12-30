@@ -36,7 +36,6 @@ internal static partial class Core
         appLock = new AppLock(Path.Combine(ROOT, "lock.json"), on =>
         {
             overlay = on || modalOverlay;
-            desktopPet?.SuspendPet(on);
             googleWindow?.Suspend(on);
             if (on) { WarnCard.Dismiss(); UnreadCard.Dismiss(); ReplyCard.HideForLock(); finishMenu(null); }
             layout(); push();
@@ -115,7 +114,6 @@ internal static partial class Core
             if(sdLaunches.ContainsKey(key))starting.Add(key);
             workspaces.Add(merge(new JsonObject { ["key"]=key,["type"]=SdType,["name"]="信号桌面端 · "+J.Str(pair.Value),["alias"]=get(config.aliases,key),["note"]=get(config.notes,key),["icon"]=iconOf(key),["group"]=groupOf(key) },wsState(key,open,starting)));
         }
-        var hl = Health.Mon.List();
         var bgLevels = new JsonObject();
         if (bgSaver != null) foreach (var t in tabs.Where(t => !string.IsNullOrEmpty(t.key))) bgLevels[t.key] = bgSaver.levelOf(t.windowPid);
         return new JsonObject
@@ -130,7 +128,6 @@ internal static partial class Core
             ["workspaces"] = workspaces,
             ["mutedBrowsers"] = J.Node(config.mutedBrowsers), ["autoLaunch"] = J.Node(config.autoLaunch),
             ["lightStartup"] = lightStartup, ["greenMode"] = greenGlobal, ["greenOverrides"] = J.Get(config.extra, "greenOverrides")?.DeepClone() as JsonObject ?? new JsonObject(),
-            ["health"] = new JsonObject { ["level"] = Health.Mon.Level(), ["n"] = hl.Count(x => x.kind != "mark" && x.level != "info" && Now - x.last < 600000) },
             ["bgModes"] = J.Node(config.bgModes ?? new Dictionary<string, string>()), ["bgSaver"] = config.bgSaver != false, ["bgSaverReady"] = bgSaver != null, ["bgLevels"] = bgLevels,
             ["groups"] = J.Node(config.groups),
             ["sidebarOrder"] = J.Node(config.sidebarOrder),

@@ -1,11 +1,10 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// main.js 第 4511~4650 行：界面调过来的请求（第二批）：体检、分组、侧栏排序、图标、ADS / 比特、捕获、目录、Key、角标、改名
+// main.js 第 4511~4650 行：界面调过来的请求（第二批）：分组、侧栏排序、图标、ADS / 比特、捕获、目录、Key、角标、改名
 internal static partial class Core
 {
     static string groupName(string n) => Js.Slice((n ?? "").Trim(), 0, 30);
@@ -14,33 +13,13 @@ internal static partial class Core
     static string comfortMode="balanced";
     static void registerIpc2()
     {
-        h("healthSnapshot", a => healthSnapshot());
         h("coverShown", a => { if (coverWait != null && a.IsNum(0) && coverWait.Value.id == a.N(0)) coverWait.Value.done(); return true; });   // R59
-        h("healthClear", a => { Health.Mon.Clear(); push(); return true; });
-        h("healthMark", a => healthMark("button"));
-        h("healthFix", a =>
+        h("setComfort", a =>
         {
-            string id = a.Str(0);
-            if(id is "eco" or "balanced" or "smooth"){
-                comfortMode=lightStartup?"eco":id;
-                if(desktopPet!=null)desktopPet.Performance=id;
-                return true;
-            }
-            if(id=="repairLocal"){
-                var tab=activeTab();
-                if(quitting || restoringSession || themeSyncBusy || awaitingHostRect || appLock?.Locked==true)return false;
-                if(tab!=null && isBrowserTab(tab))patchMonitor?.RecheckSoon(tab,0);
-                var epoch=selectionEpoch;
-                setTimeout(()=>{
-                    if(quitting || restoringSession || epoch!=selectionEpoch || tab!=activeTab() || tab==null ||
-                       away() || overlay || themeSyncBusy || awaitingHostRect || !tab.OwnsWindow || appLock?.Locked==true)return;
-                    layout();
-                },250);
-                return true;
-            }
-            if (id == "taskmgr") { try { Process.Start(new ProcessStartInfo { FileName = "taskmgr.exe", UseShellExecute = true })?.Dispose(); } catch { } return true; }
-            if (id == "saverOff") { config.bgSaver = false; saveConfig(); try { bgSaver?.setEnabled(false, tabs); } catch { } push(); toast("后台省电已关闭（设置里可以再打开）。", "ok"); return true; }
-            return false;
+            var mode = a.Str(0);
+            if (mode is not ("eco" or "balanced")) return false;
+            comfortMode = lightStartup ? "eco" : mode;
+            return true;
         });
         h("setBgSaver", a => { config.bgSaver = a.T(0); saveConfig(); try { bgSaver?.setEnabled(a.T(0), tabs); } catch { } push(); return true; });
         h("setNote", a => { setNote(a.Str(0), J.Truthy(a[1]) ? a.S(1) : null); return null; });

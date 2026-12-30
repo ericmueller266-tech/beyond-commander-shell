@@ -114,9 +114,6 @@ internal static partial class Core
     }
     const string SHOW_EVENT = @"Local\BeyondCommanderShell-Show";
 
-    [DllImport("user32.dll")] static extern bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
-    [DllImport("user32.dll")] static extern bool UnregisterHotKey(nint hwnd, int id);
-    const int HOTKEY_MARK = 1;
     static void SdActivateShortcut(){
         if(!sdLaunchReady||sdLaunch==null||quitting)return;
         string key=sdLaunch;sdLaunch=null;
@@ -136,8 +133,6 @@ internal static partial class Core
     public static void OnSystemLock() { try { appLock?.SystemEvent("system lock"); } catch { } }
     public static void OnSuspend() { log("power suspend"); try { appLock?.SystemEvent("suspend"); } catch { } }
     public static void OnResume() { log("power resume"); stallTick = Now; }
-    // R58：Ctrl+Alt+D 记下此刻（小框出现、输入法不对时按，不用点别处）
-    public static void OnHotKey(int id) { if (id == HOTKEY_MARK) healthMark("hotkey"); }
 
     // 同一个文件夹里还有别的指挥舱在跑（旧版，或者改了名留着备用的那一份）：两个一起开会抢同一份设置、同一批浏览器资料
     static bool otherCommanderRunning()
@@ -193,7 +188,7 @@ internal static partial class Core
 
     static void registerIpc()
     {
-        registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu(); registerIpcAiScan(); registerIpcShortcut(); registerIpcRelease();
+        registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu(); registerIpcAiKeys(); registerIpcShortcut(); registerIpcRelease();
     }
 
     static bool lightStartup;
@@ -284,7 +279,6 @@ internal static partial class Core
             ReleaseInstance();
             Environment.Exit(1); return;
         }
-        Log.OnHealthDirty = () => healthDirty = true;
         COMPAT_DISPLAY = lightStartup || config.compatDisplay == true;
         DISPLAY_MODE = COMPAT_DISPLAY ? "compat" : exists(Path.Combine(ROOT, "display-nodcomp.on")) ? "gpu-nodcomp" : "gpu";
         // R55：后台省电（没在看的浏览器窗口降低优先级，照常收消息）。R56c：电脑卡死后先停掉“让出内存”，只保留降优先级
@@ -295,9 +289,7 @@ internal static partial class Core
 
         // main.js 加载时就开始的几个循环
         startPoll();
-        setInterval(healthSample, 5000);
-        setTimeout(() => Js.Fire(checkGpuResets()), 60000); setInterval(() => Js.Fire(checkGpuResets()), 600000);
-        setInterval(() => Js.Fire(Js.Catch(trHealthTick())), 20000);
+        setInterval(sampleResourceCpu, 5000);
 
         // 第二次打开：把已经开着的叫出来；正在退出的话，退完再重新打开
         var show = showRequest;
@@ -360,14 +352,13 @@ internal static partial class Core
             BrandDialog.Show("指挥舱窗口没能打开。请再打开一次；如果还是不行，请把程序目录里的 commander.log 发给客服。\n\n技术信息：" + e.Message, "窗口没能打开", MessageBoxButtons.OK, MessageBoxIcon.Error);
             quitting = true; finishExit(); return;
         }
-        try { bool ok = RegisterHotKey(hostHwnd, HOTKEY_MARK, 0x0001 /* ALT */ | 0x0002 /* CONTROL */ | 0x4000 /* NOREPEAT */, 'D'); log("health hotkey", ok ? "ok" : "taken"); } catch { }
         setTimeout(()=>{if(!quitting&&mainWin!=null&&!mainWin.IsDestroyed&&hostRect!=null)StartupReady();},45000);
         startBrowserDragGuard();
         setInterval(() => { if (!quitting) guardSync(); }, 500);   // R67 C#：窗口清单交给守护进程
         setInterval(() => { if (!quitting) Js.Fire(Js.Catch(refreshSignalHealth())); }, 10000);
         setInterval(() => Js.Fire(pollUnread()), 3000);
         setInterval(() => {if(!away()&&!quitting)Js.Fire(navTick());}, 1000);   // R42：自己的顶栏（只读当前显示的那个浏览器）
-        // R80：补丁由指挥舱直接注入网页：体检看聊天网页是否都注入好、中文发送保护在不在
+        // 网页未完成注入或发送保护失效时，仍要及时提示用户。
         patchMonitor = new PatchMonitor(
             inspector: inspectPatch,
             isCurrent: t => !quitting && tabs.Contains(t),

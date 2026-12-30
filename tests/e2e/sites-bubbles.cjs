@@ -73,7 +73,13 @@ function layout(site,contextTest=false){
      await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:html}):r.abort());
      await attach(await p.context().newCDPSession(p),[]);
      await p.goto(url);
-     await p.locator('li.outgoing [data-bt-han-warning]').waitFor({timeout:8000});
+     // The warning must identify the affected outgoing message even when
+     // translation is off. Don't imply a manual override or flag the sender.
+     const warning=p.locator('li.outgoing [data-bt-han-warning]');
+     await warning.waitFor({timeout:8000});
+     assert.equal(await p.locator('[data-bt-han-warning]').count(),1);
+     assert.match(await warning.innerText(),/这条消息的原文含中文.*撤回/);
+     assert.doesNotMatch(await warning.innerText(),/放中文/);
      assert.equal(await p.locator('li.incoming .ct-row').count(),0);
      assert.deepEqual(requests,[]);
    }finally{await p.close();delete store[key];}

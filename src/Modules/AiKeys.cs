@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// 指挥舱统一的 AI 密钥：在首页填一次，所有环境的网页翻译、电脑排查都能用（Signal 网页端见 SharedFile）。
+// 指挥舱统一的 AI 密钥：在首页填一次，所有环境的网页翻译都能用（Signal 网页端见 SharedFile）。
 // 保存：<程序目录>\ai-keys.json，Windows DPAPI 加密（只有这台电脑的这个 Windows 账号能解开）。
 // 给网页翻译用的方式：补丁读自己的翻译设置时，指挥舱在返回的设置里“叠加”这些密钥（Overlay）；
 // 补丁存设置时再把叠加进去的去掉（Strip），所以各环境自己的设置文件里不会多出一份，改了 / 删了统一的密钥马上处处生效。
@@ -19,7 +19,29 @@ internal static class AiKeys
     static byte[] cachedBytes;
     static List<JsonObject> cache;
 
-    // 全局翻译密钥。电脑排查另外按 AiScan.Builtin 筛选。
+    // 照翻译补丁的 customEndpoint：只接受公开的 HTTPS 域名
+    internal static string CustomEndpoint(string baseUrl, string format, string model, string addressMode)
+    {
+        var u = new UriBuilder(new Uri(baseUrl.Trim(), UriKind.Absolute));
+        string host = u.Uri.IdnHost.TrimEnd('.').Trim('[', ']').ToLowerInvariant();
+        if (u.Scheme != "https" || !string.IsNullOrEmpty(u.Uri.UserInfo) || u.Uri.IsLoopback || u.Uri.HostNameType != UriHostNameType.Dns || !host.Contains('.') || host.EndsWith(".local") || host.EndsWith(".lan")
+            || host.EndsWith(".internal") || host.EndsWith(".localhost") || System.Net.IPAddress.TryParse(host, out _))
+            throw new ArgumentException("自定义接口须为公开的 HTTPS 域名");
+        u.Fragment = "";
+        string p = u.Path.TrimEnd('/');
+        if (addressMode == "full" && format != "gemini") return u.Uri.ToString();
+        string ending = format == "anthropic" ? "/messages" : "/chat/completions";
+        if (format == "gemini")
+        {
+            if (System.Text.RegularExpressions.Regex.IsMatch(p, @":generateContent$")) p = System.Text.RegularExpressions.Regex.Replace(p, @"/[^/]+:generateContent$", "");
+            else p = (p == "" ? "/v1beta" : p) + (p.EndsWith("/models") ? "" : "/models");
+            if (!p.EndsWith("/models")) p += "/models";
+            u.Path = p + "/" + Uri.EscapeDataString(model) + ":generateContent";
+        }
+        else if (!p.EndsWith(ending)) u.Path = (p == "" ? "/v1" : System.Text.RegularExpressions.Regex.IsMatch(p, @"/v\d+(beta)?$") ? p : p + "/v1") + ending;
+        return u.Uri.ToString();
+    }
+
     public static readonly string[] Providers = { "openai", "anthropic", "gemini", "deepseek", "openrouter", "groq", "together", "fireworks", "mistral", "venice", "deepl", "custom" };
     static readonly Regex CustomId = new("^custom:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$");
 
@@ -93,9 +115,6 @@ internal static class AiKeys
         baseUrl = J.S(r, "baseUrl"), apiFormat = J.S(r, "apiFormat"), mask = Mask(J.S(r, "key")),
     }).ToList();
 
-    // 桌宠的 AI 形象 / AI 动作用：首页「AI 密钥」里保存的第一个 OpenAI 密钥（没有就是 null）。密钥只在主程序里用，不交给界面
-    public static string OpenAiKey() => All().Where(r => J.S(r, "provider") == "openai").Select(r => J.S(r, "key")).FirstOrDefault(k => k.Length > 0);
-
     public static string Mask(string key) => key.Length > 8 ? "•••• " + key[^4..] : "••••••••";
 
     // 新增或修改（id 为空 = 新增；key 为空 = 不改密钥）
@@ -146,7 +165,7 @@ internal static class AiKeys
             if (format is not ("chat" or "anthropic" or "gemini")) throw new Exception("请选择接口协议");
             if (model == "") throw new Exception("自定义接口要填写模型名称");
             string baseUrl = J.S(input, "baseUrl").Trim();
-            AiScan.CustomEndpoint(baseUrl, format, model, "auto");   // 地址不对会抛出说明
+            CustomEndpoint(baseUrl, format, model, "auto");   // 地址不对会抛出说明
             record["apiFormat"] = format; record["baseUrl"] = baseUrl;
             AiBalance.Configure(record,input);
         }
@@ -193,7 +212,16 @@ internal static class AiKeys
         {
             "api.deepl.com" or "api-free.deepl.com" => "deepl",
             "api.venice.ai" => "venice",
-            _ => AiScan.ProviderForHost(host)
+            "api.openai.com" => "openai",
+            "api.anthropic.com" => "anthropic",
+            "generativelanguage.googleapis.com" => "gemini",
+            "api.deepseek.com" => "deepseek",
+            "openrouter.ai" => "openrouter",
+            "api.groq.com" => "groq",
+            "api.together.xyz" => "together",
+            "api.fireworks.ai" => "fireworks",
+            "api.mistral.ai" => "mistral",
+            _ => null
         };
         var candidates = All().Where(r => keys.Contains(J.S(r,"key"))).ToList();
         var matches = candidates.Where(r => J.S(r,"provider") == "custom"

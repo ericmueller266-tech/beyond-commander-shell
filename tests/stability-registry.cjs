@@ -68,7 +68,12 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
   checkResult('--seed=10','PASS 10 130 operations 12 independent simulated submissions\n');
   assert.throws(()=>checkResult('--seed=11','PASS 10 130 operations 12 independent simulated submissions\n'));
   const resource={heapMiB:100,nodes:100,listeners:50,processes:16,cpuMs:10,rssMiB:2000,anonymousMiB:900,privateMiB:800};
-  checkResult('--soak=1','RESOURCES 1 '+JSON.stringify(resource)+'\nPASS round 1 events 12 elapsedMs 90');
+  const prior='RESOURCES 1 '+JSON.stringify(resource)+'\nPASS round 1 events 12 elapsedMs 90';
+  const complete=prior+'\nSOAK_RETAINED '+JSON.stringify(Array(12).fill(100))+
+    '\nRELEASE {"pages":12,"closed":12,"contexts":0,"targets":0}\nAFTER_CLOSE {"processes":4}';
+  checkResult('--soak=1',complete);
+  assert.throws(()=>checkResult('--soak=1',prior),/SOAK_RETAINED/);
+  assert.throws(()=>checkResult('--soak=1',complete.replace('"targets":0','"targets":1')),/incomplete page release/);
   assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs 90'),/missing soak/);
   assert.throws(()=>checkResult('--soak=2','PASS round 1 events 12 elapsedMs 90'));
   assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs '));

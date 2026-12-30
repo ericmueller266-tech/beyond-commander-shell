@@ -35,7 +35,7 @@ internal static partial class Core
         var previous = navConn(t);
         if (previous != null && !previous.Closed) return;
         var endpoint = record.navRetryUrl;
-        // 顶栏和补丁体检共享连接。握手可能比最短退避时间长。
+        // 顶栏和发送保护状态检查共享连接。握手可能比最短退避时间长。
         t.navRetryAt = long.MaxValue;
         try
         {

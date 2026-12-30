@@ -96,6 +96,14 @@ Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal"; Flags: deletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.beyondcommander.signalpreview"; Flags: deletekey
 
 [InstallDelete]
+; 仅清理安装目录中的内置文件，用户的旧版个性化数据留在原处。
+Type: files; Name: "{app}\resources\app\ui\pet-bunny.webp"
+Type: files; Name: "{app}\resources\app\ui\pet-cat.webp"
+Type: files; Name: "{app}\resources\app\ui\pet-dog.webp"
+Type: files; Name: "{app}\resources\app\ui\pet-editor.js"
+Type: files; Name: "{app}\resources\app\ui\pet-library.js"
+Type: files; Name: "{app}\resources\app\ui\fflate.js"
+Type: files; Name: "{app}\resources\app\ui\fflate.js.LICENSE"
 ; 升级时删掉旧版 Electron 留下、现在不再随安装包提供的文件（C# 版从不加载；其中两个 PowerShell 脚本容易被杀毒软件误报）
 Type: files; Name: "{app}\resources\app\app-lock.js"
 Type: files; Name: "{app}\resources\app\background-saver.js"
@@ -141,7 +149,7 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -N
 
 [UninstallDelete]
 ; 界面组件（WebView2）的缓存，不是你的资料。
-; 注意：{localappdata}\BeyondCommander 里还有界面设置（名称、侧栏、关闭方式）、自定义图标、桌宠、连接规则，
+; 注意：{localappdata}\BeyondCommander 里还有界面设置（名称、侧栏、关闭方式）、自定义图标、连接规则，
 ; 这些算你的资料：只有卸载时选了“连资料一起删”才删（见 DeleteData）
 Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\Default\Cache"
 Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\Default\Code Cache"
@@ -842,7 +850,7 @@ begin
   DelTree(App + '\backups', True, True, True);
   DelTree(App + '\patch-data', True, True, True);
   DelTree(App + '\LocalHY', True, True, True);
-  // 界面设置、自定义图标、桌宠、连接规则（和 WebView2 的其余数据）
+  // 界面设置、自定义图标、连接规则（和 WebView2 的其余数据）
   DelTree(ExpandConstant('{localappdata}\BeyondCommander'), True, True, True);
 end;
 
@@ -857,7 +865,7 @@ begin
     DeleteUserData := False;
     if not UninstallSilent() then
       DeleteUserData := MsgBox('要不要连你的资料一起删掉？' + #13#10 +
-        '（设置、谷歌分身的登录状态和网页数据、客户跟进、备份、日志、自定义名称和图标、桌宠）' + #13#10#13#10 +
+        '（设置、谷歌分身的登录状态和网页数据、客户跟进、备份、日志、自定义名称和图标）' + #13#10#13#10 +
         '点“否”会留在 ' + App + ' 里，以后重新安装还能接着用；' + #13#10 +
         '在指挥舱里给谷歌分身建的桌面快捷方式也照样能直接用 Chrome 打开分身。',
         mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;

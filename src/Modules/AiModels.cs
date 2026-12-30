@@ -82,7 +82,7 @@ internal static class AiModels
             if(check && provider=="custom")
             {
                 wire=J.S(old,"apiFormat");
-                var target=new UriBuilder(AiScan.CustomEndpoint(J.S(old,"baseUrl"),wire,J.S(old,"model"),"auto"));
+                var target=new UriBuilder(AiKeys.CustomEndpoint(J.S(old,"baseUrl"),wire,J.S(old,"model"),"auto"));
                 if(target.Query.Length!=0)return new {error="此自定义接口无法安全推断模型列表地址，请在统一通道中检测"};
                 string path=Regex.Replace(target.Path,@"/(chat/completions|messages|models/[^/]+:generateContent)$","/models");
                 if(path==target.Path)return new {error="此接口请在统一通道中检测"};

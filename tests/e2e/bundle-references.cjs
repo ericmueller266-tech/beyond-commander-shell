@@ -11,7 +11,7 @@ const globals=require('globals');
 const injected=['chrome','BTStorage','BTCustomChannels','BTContactKey','module'];
 const entries={
   'ui/app.js':['SidebarOrder','CHROME_ICON','bt','BRAND_ICONS','CommanderAppearance'],
-  'ui/personalize.js':['WorkScenes','PetLibrary','FastAverageColor','el','btn','createPetEditor','closeModal','openModal'],
+  'ui/personalize.js':['WorkScenes','FastAverageColor','el','btn','closeModal','openModal'],
   'patch/contentscript/wbx-crm.js':['chrome','BTContactKey'],
   'patch/beyond-shell-v2/data.js':['chrome'],
   'patch/contentscript/wbx-translate.js':['chrome'],

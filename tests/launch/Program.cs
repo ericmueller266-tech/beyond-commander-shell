@@ -1662,9 +1662,12 @@ internal static partial class Core
             CheckNativeTypography();
             CheckNotificationPictographs();
             WarnCard.CheckRouting();
-            var leak = TR_KIND["leak"].text("WhatsApp");
-            if(!leak.Contains("WhatsApp") || !leak.Contains("撤回") || leak.Contains("放中文"))
-                throw new Exception("Outgoing Chinese alert must identify the chat without assuming a manual override");
+            // Outgoing warnings belong to their source bubble (sites-bubbles.cjs).
+            // No second, cross-window notification collector should remain.
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            if (typeof(Core).GetField("TR_KIND", flags) != null || typeof(Core).GetField("trHealth", flags) != null)
+                throw new Exception("Retired translation health collector still registered");
             Js.Init();
             using var owner=new MainForm(800,560,false){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
             mainWin=owner;
@@ -2071,6 +2074,18 @@ internal static partial class Core
         if (!mainWin.UiReady || !mainWin.Visible) throw new Exception("Home is not ready or visible");
         if (await mainWin.ExecJs("!!document.querySelector('#btnSettings') && typeof window.bt.state === 'function'") != "true")
             throw new Exception("Missing settings or IPC");
+        // 重建 WebView 后也必须检查两端，隐藏按钮不能替代注销宿主接口。
+        var retired = new[] { "healthSnapshot", "healthClear", "healthMark", "healthFix",
+            "aiScanChannels", "aiScanCollect", "aiScanAsk", "configurePet", "generatePetPortrait",
+            "generatePetAction", "openPetGallery", "petNoticeAt", "petModels" };
+        var retained = new[] { "setComfort", "setBgSaver", "aiKeys", "repairChatInput", "diagExport" };
+        if (retired.Any(Bridge.Has) || !retained.All(Bridge.Has))
+            throw new Exception("Unexpected host commands after feature retirement");
+        var check = J.Stringify(retired) + ".every(k=>!(k in window.bt)) && " +
+            J.Stringify(retained) + ".every(k=>typeof window.bt[k]==='function')";
+        if (await mainWin.ExecJs(check) != "true")
+            throw new Exception("Workspace bridge differs from registered commands");
+        Console.WriteLine("PASS retired commands absent and shared controls available on native home");
     }
     static void CheckBackupRetention()
     {
@@ -2397,6 +2412,8 @@ internal static partial class Core
                 ["health"] = new JsonArray(new JsonObject { ["kind"]="mark", ["level"]="warn", ["first"]=note, ["last"]=note })
             };
             using var zip = new ZipArchive(new MemoryStream(Maint.diagnosticZip(root,unsafeMeta)));
+            if (zip.GetEntry("体检记录.json") != null || zip.GetEntry("显卡驱动重置.txt") != null)
+                throw new Exception("Retired diagnostics included in the support archive");
             using var versionReader = new StreamReader(zip.GetEntry("版本.json").Open());
             string installed = JsonNode.Parse(versionReader.ReadToEnd())["commander"].GetValue<string>();
             if (string.IsNullOrEmpty(installed) || installed.Contains('+')) throw new Exception("Missing assembly build");

@@ -1,9 +1,8 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// main.js 第 4400~4510 行：R60 资源优化（后台窗口让出内存、内存快满时减负、深度静默冻结）、R59 翻译补丁体检
+// 多开窗口的内存回收、低内存提醒和深度静默。
 internal static partial class Core
 {
     static BackgroundSaver bgSaver;
@@ -106,7 +105,7 @@ internal static partial class Core
                     res.guardToastAt = now;
                     string top = string.Join("、", memoryRanking().Take(3).Select(t => "「" + (!string.IsNullOrEmpty(t.name) ? t.name : t.type) + "」" + gb(res.mem[t.windowPid].priv)));
                     string text = "电脑内存快满了（只剩 " + gb(free) + "），请保存正在进行的工作。" + (top != "" ? "最占内存的：" + top + "，不用的可以关掉。" : "");
-                    toast(text, "warn"); Health.Mon.Add("memory-guard", "bad", text); healthDirty = true;
+                    toast(text, "warn");
                 }
             }
             else if (res.guardOn && pct > 0.18) { res.guardOn = false; log("resource", "memory guard off", Math.Round(pct * 100)); }
@@ -129,57 +128,5 @@ internal static partial class Core
         }
         catch (Exception e) { log("resource", e.Message); }
         finally { res.busy = false; }
-    }
-
-    // 翻译体检按事件类型和时间汇总，失败记录还可带通道标记。返回宿主的摘要不包含消息正文。
-    sealed class TrCount { public long at; public string key, kind; }
-    sealed class TrHealthState { public bool busy; public Dictionary<string, long> since = new(); public List<TrCount> counts = new(); }
-    static readonly TrHealthState trHealth = new();
-    static readonly Dictionary<string, (string level, Func<string, string> text)> TR_KIND = new()
-    {
-        ["leak"] = ("bad", n => "「" + n + "」自己发出的消息里含有中文，请核对聊天记录。如有误发，请尽快撤回。"),
-        ["site"] = ("bad", n => "「" + n + "」翻译找不到输入框 / 发送按钮，已禁止发送（网站可能改版了）"),
-        ["fail"] = ("warn", n => "「" + n + "」翻译失败"),
-        ["blocked"] = ("info", n => "「" + n + "」拦下了一条要发出去的中文"),
-    };
-    static string trHealthJs(long since) => "(async()=>{const s=chrome.storage.local;const keys=s.getKeys?await s.getKeys():Object.keys(await s.get(null));const want=keys.filter(k=>k.startsWith('bt:health:')||k.startsWith('bt:fail:'));if(!want.length)return [];const all=await s.get(want);const out=[];for(const [k,v] of Object.entries(all)){if(!Array.isArray(v))continue;if(k.startsWith('bt:health:')){for(const e of v)if(e&&e.t>" + since + ")out.push({k:String(e.k).slice(0,12),t:e.t});}else for(const e of v)if(e&&e.t>" + since + "&&e.outcome==='失败')out.push({k:'fail',t:e.t,lane:String(e.lane||'').slice(0,10)});}return out})()";
-
-    static async Task trHealthTick()
-    {
-        if (trHealth.busy || quitting) return;
-        trHealth.busy = true;
-        try
-        {
-            foreach (var t in tabs.Where(x => (x.type is "chrome" or "ads" or "bit") && !string.IsNullOrEmpty(x.key)).ToList())
-            {
-                var conn = navConn(t); if (conn == null) continue;
-                try
-                {
-                    // R80：补丁直接注入网页，健康记录从这个环境里一个已注入的聊天网页读（数据在指挥舱里）
-                    var page = patchPageFor(conn);
-                    long since = trHealth.since.TryGetValue(t.key, out var s0) ? s0 : appStartedAt;
-                    foreach (var w in page == null ? Array.Empty<PatchPage>() : new[] { page })
-                    {
-                        JsonNode r = null; try { r = await patchEval(w, trHealthJs(since), 4000); } catch { }
-                        if (J.At(r, "result", "value") is not JsonArray ev) continue;
-                        long last = since;
-                        foreach (var e in ev)
-                        {
-                            long et = (long)J.N0(e, "t");
-                            last = Math.Max(last, et);
-                            if (!TR_KIND.TryGetValue(J.Str(J.Get(e, "k")) ?? "", out var k)) continue;
-                            string nm = !string.IsNullOrEmpty(t.name) ? t.name : t.type;
-                            Health.Mon.Add("tr-" + J.Str(J.Get(e, "k")), k.level, k.text(nm)); trHealth.counts.Add(new TrCount { at = et != 0 ? et : Now, key = t.key, kind = J.Str(J.Get(e, "k")) });
-                            if (k.level != "info") { healthDirty = true; log("translate health", J.Str(J.Get(e, "k")), t.type); }
-                        }
-                        trHealth.since[t.key] = last;
-                        break;
-                    }
-                }
-                catch { }
-            }
-            long cut = Now - 3600000; trHealth.counts = trHealth.counts.Where(x => x.at > cut).ToList();
-        }
-        finally { trHealth.busy = false; }
     }
 }

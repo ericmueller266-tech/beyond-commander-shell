@@ -111,9 +111,6 @@ html[data-custom-logo][data-theme] { --beyond-mark:var(--user-logo) }
 .appearance-fields .preview span { display:inline-flex; gap:8px; align-items:center; padding:7px 12px; border-radius:8px; color:var(--g-ink); background:var(--reading-surface) }
 .appearance-fields .preview i { width:24px; height:24px; background:var(--beyond-mark) center/contain no-repeat }
 .appearance-fields .feedback { margin:0; min-height:1.5em }
-.pet-preview { width:96px;height:104px;background-repeat:no-repeat;align-self:center;margin:auto;animation:pet-frames 1.5s steps(8,end) infinite }
-@keyframes pet-frames { to { background-position-x:-768px } }
-@media(prefers-reduced-motion:reduce){.pet-preview{animation:none}}
 .scene-hidden {display:none!important}
 .scene-switch,.scene-card,.scene-cards {display:flex;align-items:center;gap:8px}
 .scene-switch {grid-column:1/-1;align-self:start;justify-self:start;background:var(--reading-surface);color:var(--g-ink);border-radius:10px;padding:6px 12px}
@@ -142,19 +139,10 @@ html[data-custom-logo][data-theme] { --beyond-mark:var(--user-logo) }
 }
 .appearance-fields :is(select,input[type=text]):focus-visible { outline:2px solid var(--g-accent);outline-offset:2px }
 .appearance-fields .setrow :is(input[type=text],select,input[type=range]) { width:min(196px,42vw);accent-color:var(--g-accent) }
-.appearance-fields .pet-tools { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-block:10px }
-.appearance-fields .pet-tools + .muted { text-align:center;margin:2px 0 10px }
 .appearance-fields .feedback:not(:empty) {
   position:sticky;bottom:0;padding:8px 12px;border-radius:12px;background:var(--reading-hover);color:var(--g-ink);font-size:12px
 }
 
-.pet-choices { display:flex; gap:10px; justify-content:center; margin:12px 0 }
-:root[data-theme] body .pet-choices .btn { display:grid;justify-items:center;gap:4px;min-width:min(108px,25vw);height:auto;padding:9px 12px;border-radius:14px;border:1px solid var(--g-edge-2) }
-.pet-icon { display:block;width:56px;height:56px;background-size:112px 112px;background-repeat:no-repeat }
-:root[data-theme] body .pet-choices [aria-pressed=true] { border-color:var(--g-accent);background:var(--g-accent-soft);color:var(--g-accent) }
-.pet-ai { margin:8px 0; padding:10px 12px;border-radius:12px;background:var(--reading-canvas);font-size:13px }
-.pet-ai summary { cursor:pointer;color:var(--g-ink-2) }
-.pet-ai input[type=password] { min-height:34px;border-radius:10px;border:1px solid var(--g-edge-2);background:var(--reading-surface);color:var(--g-ink);padding:4px 9px }
 
 /* Use the original SVG arcs and keep the text paths outside them. */
 :root[data-wallpaper][data-theme] body .scope {
@@ -184,16 +172,6 @@ html.bt-resizing .aurora { filter:none !important; }
 .aurora .wall-video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:none; }
 html[data-wallpaper][data-wall-video] .aurora .wall-video { display:block; }
 
-/* 桌宠右键菜单编辑：一行一项（名字 / 动作 / 说的话 / 排序删除） */
-.pet-menu-list { display:grid; gap:6px; margin:8px 0 }
-.pet-menu-row { display:grid; grid-template-columns:minmax(80px,1fr) minmax(86px,.8fr) minmax(120px,1.6fr) auto; gap:6px; align-items:center }
-.appearance-fields .pet-menu-row input, .pet-menu-row select { width:100%; max-width:none; min-width:0; min-height:32px; border-radius:10px; border:1px solid var(--g-edge-2); background:var(--reading-surface); color:var(--g-ink); padding:3px 8px; font:inherit; font-size:12.5px }
-.pet-menu-move { display:flex; gap:4px }
-.pet-menu-make { display:grid; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--g-edge-2) }
-.pet-menu-make .appearance-actions > b { min-width:5.5em; font-weight:600; color:var(--g-ink-2) }
-.pet-menu-make input, .pet-menu-make select { min-height:32px; border-radius:10px; border:1px solid var(--g-edge-2); background:var(--reading-surface); color:var(--g-ink); padding:3px 9px; font:inherit; font-size:12.5px }
-.appearance-fields .pet-menu-make input[type=text] { flex:1; min-width:12em; max-width:none }
-:root[data-theme] body .pet-menu-move .btn { min-width:0; height:30px; padding:0 9px; font-size:12px }
 
 /* 仅指挥舱自己的表单。首次渲染没有 data-theme 时，也保持同一套控件。 */
 :root body :is(#modalBody,.scene-switch) select {
@@ -210,7 +188,6 @@ html[data-wallpaper][data-wall-video] .aurora .wall-video { display:block; }
 .modal .scene-card > select { flex:none }
 :root body #modalBody .scene-card select { min-width:88px }
 :root body #modalBody .appearance-actions select { min-width:112px }
-:root body #modalBody .pet-menu-row select { padding-left:8px; padding-right:26px }
 .modal :is(input[type=text],input[type=password],input[type=search],textarea) { appearance:none; font-family:inherit }
 :root body #modalBody :is(.ai-key-custom,.field,.bit-proxy) input:not(:focus) {
   border:1px solid var(--g-edge-2); color:var(--g-ink); background:var(--reading-canvas,var(--fill)); border-radius:10px;

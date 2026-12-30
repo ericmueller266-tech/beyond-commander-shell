@@ -48,15 +48,15 @@
 746-47	P2	搜索翻译缓存回收	tests/signal-panel-store/AdultGifTests.cs	GIF search: failed lookup cannot evict its newer successful retry
 746-48	P1	候选与完成状态	tests/signal-panel-store/TranslationTests.cs	"candidates":[null,{"finishReason":"MAX_TOKENS"
 746-49	P2	账号与顶栏时区	tests/e2e/nav-clock.cjs	等待新顶栏时不能沿用另一个账号的时区
-746-50	P2	体检迟到与面板关闭	tests/e2e/host-loading.cjs	assert.equal(await page.locator('#modalTitle').textContent(), '保留当前操作'
+746-50	P2	体检已移除，旧操作迟到仍不得覆盖新弹窗	tests/e2e/host-loading.cjs	assert.equal(await page.locator('#modalTitle').textContent(), '保留当前操作'
 746-51	P1	离线编辑和共享库	tests/launch/Program.cs	First offline edit overwrote a shared reply with a colliding ID
 746-52	P1	环境数据校验	tests/launch/StorageSnapshots.cs	Malformed workspace collection not recovered
 746-53	P1	旧共享库备份	tests/launch/StorageSnapshots.cs	Reject(replies, library.Replace("\"phrases\":[]", "\"phrases\":[null]"))
 746-54	P1	升级回退不完整	tests/upgrade-panel-flag.ps1	Rollback changed an earlier file before checking the last backup
 746-55	P1	离线评测输出保留	tests/eval-run.cjs	evaluation preserves raw rows
 746-56	P2	分片续跑	tests/eval-run.cjs	checks resume identity and rejects invalid shards offline
-746-57	P2	桌宠切换与撤销	tests/e2e/pet-actions.cjs	cancel discards the preview even for the same skin id
-746-58	P2	桌宠合并	tests/e2e/pet-actions.cjs	one option per saved pet while editing
+746-57	P2	桌宠停用后旧选择不创建窗口	tests/e2e/personalization.cjs	legacy selection never loads a companion
+746-58	P2	旧主题不合入桌宠图集或覆盖本地数据	tests/e2e/personalization.cjs	old local assets survive reset and imported assets stay ignored
 746-59	P2	手动复查优先	tests/launch/Program.cs	manual recheck lost to the previous inspection
 746-60	P1	损坏数据隔离	tests/signal-panel-store/StabilityTests.cs	Reject("invalid mutation"
 746-61	P2	低采样率录音	tests/launch/Program.cs	wav.Length != 32044
@@ -73,7 +73,7 @@
 746-72	P3	托盘测试路径编码	tests/signal-tray.ps1	released badge still present
 746-73	P1	损坏的折叠状态	tests/e2e/host-loading.cjs	折叠记录格式异常时工作台仍能启动
 746-74	P2	账号行与分组	tests/e2e/host-loading.cjs	未分组的 Signal 桌面账号也要出现在罗盘中
-746-75	P2	追问保留新输入	tests/e2e/ai-scan.cjs	failed follow-up preserves newer input
+746-75	P2	排查追问已移除，旧设置及状态不得重新激活报告收集或追问	tests/e2e/retired-diagnostics.cjs	no collector or follow-up in a restored workspace
 746-76	P3	语言表和粤语	tests/e2e/settings-layout.cjs	粤语只能出现一次
 746-77	P2	顶栏文字	tests/e2e/host-loading.cjs	比特浏览器 编号 34
 746-78	P2	主题与动效	tests/e2e/host-loading.cjs	assert.equal(compass[mode][1], 'paused', mode)
@@ -240,7 +240,7 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-U1	P2	快捷方式图标更新失败不报成功，旧读取不覆盖新预览	tests/e2e/personalization.cjs	shortcut icon failure keeps last successful preview
 769-M2	P1	WhatsApp 媒体栏只打开原输入栏的附件菜单，拒绝误点发送和复用旧菜单	tests/e2e/sites-send-safety.cjs	WhatsApp attachment handoff only clicks the original composer action
 769-S5	P1	停止网页桥时核对账号和工作目录，避免运行表错配关闭其他账号	tests/signal-panel-store/AccountTests.cs	stop bridge: stale runtime row cannot terminate another panel worker
-769-U2	P2	桌宠入库失败不抢回新选择，能够找回生成的形象再保存	tests/e2e/personalization.cjs	late pet storage failure preserves newer selection
+769-U2	P2	停用后不再访问桌宠库或写入旧选择	tests/e2e/personalization.cjs	no legacy storage or account operations on reload
 769-H3	P1	下载完成无阻塞弹窗，顶栏进度与同名文件按连接隔离，锁屏不能打开文件位置	tests/launch/Program.cs	PASS nonmodal download list
 769-T2	P1	混元翻译刚排队时取消，后续请求仍能执行	tests/e2e/signal-translation.mjs	PASS Hy-MT cancellation releases the next translation
 769-S6	P1	动图搜索和推荐在请求前检查禁用词并过滤返回标签	tests/signal-panel-store/AdultGifTests.cs	PASS blocked GIF terms never reach suggestions
@@ -302,13 +302,13 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-D13	P0	客户资料包、整表和单条记录导入时拒绝坏编码，原表与撤销点不变，重选正常文件可继续	tests/e2e/crm-no-loss.cjs	CRM invalid bytes preserve table and rollback
 779-D14	P0	首页密钥表编号冲突时拒绝按编号删除，保留原表与备份	tests/key-recovery/Program.cs	Fixture duplicate identifier protected
 779-K1	P0	修改服务或更换自定义接口域名和端口须重新填写密钥，同站路径修改可沿用	tests/key-recovery/Program.cs	Fixture address change protected
-779-K2	P1	电脑排查的错误提示仅展示状态和本地文案，避免复述服务返回的敏感内容	tests/key-recovery/Program.cs	Fixture diagnostic text protected
+779-K2	P1	移除电脑排查与报告外发通路，服务错误不再回显报告内容	tests/key-recovery/Program.cs	Fixture diagnostic collection absent
 779-I2	P1	同步相邻翻译器时遇到占用，保留面板旧版本，恢复旧文件并允许重试	tests/launch/NativeMigration.cs	Panel sync left mixed versions
 779-D15	P0	局域网分享限当前账号，不能复用或修改本机多账号共用的常用动图记录	tests/signal-panel-store/AdultGifTests.cs	LAN account cannot read local recent selections
 779-D16	P1	常用动图文件写入失败时未移除的记录仍可重试，其他本机窗口重读时不得恢复旧项	tests/signal-panel-store/AdultGifTests.cs	recent delete retry reaches disk
 779-P3	P2	Signal 网页端分卷导出按本次会话时区复用日期格式，每条消息按顺序只导出一次	installer/signal-tests/chat-split.test.mjs	one day formatter per export and one occurrence per message
-779-K3	P0	桌宠有旧密钥时生成形象和查询模型均用刚保存的账号，保存失败不生成	tests/e2e/pet-actions.cjs	portrait uses newly saved account
-779-K4	P1	桌宠形象或动作保存密钥期间连续双击只保存一次，成功后只生成一次	tests/e2e/pet-actions.cjs	one key save and one portrait per selection
+779-K3	P0	移除桌宠形象与模型查询的账号访问	tests/e2e/retired-pet.cjs	no portrait account or model access
+779-K4	P1	移除重复调用桌宠动作和生成的入口	tests/e2e/retired-pet.cjs	no companion action or typing routes
 779-H3	P2	工作台卡片和账号菜单跟随减少动态效果偏好，关闭偏好后恢复原动效	tests/e2e/signal-entry.cjs	PASS home reduced motion and restored normal effects
 779-H4	P2	关闭动态效果后启动页标题、状态和进度仍须可见，加载完正常退出	tests/e2e/host-loading.cjs	reduced motion preserves title, status and progress
 779-L1	P1	同一顺序中出现的多次发送卡顿必须触发退化检查	tests/performance-budget.cjs	rejects the one-order send stalls

@@ -6,6 +6,30 @@ const {chatRoutes,editorKind,fixture,mountEditor}=require('./sites-send-safety.c
 const panel=require('../fixtures/safe-panel.cjs');
 const stress=require('../fixtures/random-input.cjs');
 
+// Do not force collection during timed operations or between soak rounds.
+async function retainedHeap(tabs){
+ const bytes=[];
+ for(let i=0;i<tabs.length;i+=3){
+   const batch=await Promise.all(tabs.slice(i,i+3).map(async ({session})=>{
+     await session.send('HeapProfiler.collectGarbage');
+     return (await session.send('Runtime.getHeapUsage')).usedSize;
+   }));
+   bytes.push(...batch);
+ }
+ return bytes;
+}
+async function releasePages(browser,tabs){
+ await Promise.all(tabs.map(t=>t.page.close()));
+ const probe=await browser.newBrowserCDPSession();
+ try{
+   const {targetInfos}=await probe.send('Target.getTargets');
+   const release={pages:tabs.length,closed:tabs.filter(t=>t.page.isClosed()).length,
+     contexts:browser.contexts().length,targets:targetInfos.filter(t=>t.type==='page').length};
+   console.log('RELEASE',JSON.stringify(release));
+   require('./performance-evidence.cjs').verifyRelease(release,tabs.length);
+ }finally{await probe.detach();}
+}
+
 async function run(browser,seed,count,rounds){
  const tabs=[],errors=[], switches=[];
  const resourceSample=async()=>{
@@ -65,14 +89,33 @@ async function run(browser,seed,count,rounds){
      await session.send('Performance.enable');
      await page.addInitScript(()=>{
        window.longTasks=0;
+       // Attribute a stall to the last interaction at task end. Observer
+       // delivery can lag behind a later click. Never record draft text or keys.
+       window.stalls=[];
+       const markers=[[0,'load']];
+       window.markStage=stage=>markers.push([performance.now(),stage]);
        // Measure the interval from the last user gesture to the fixture's approved click.
        for(const name of ['click','keydown'])window.addEventListener(name,e=>{
-         if(e.isTrusted)window.gestureAt=performance.now();
+         if(e.isTrusted){
+           window.gestureAt=performance.now();
+           markStage(name==='click'?'click':e.key==='Enter'?'enter':'key');
+         }
        },true);
        document.addEventListener('click',e=>{
-         if(e.target.id==='go')window.sendMs=performance.now()-window.gestureAt;
+         if(e.target.id==='go'){
+           window.sendMs=performance.now()-window.gestureAt;
+           markStage('submit');
+         }
        },true);
-       new PerformanceObserver(list=>longTasks+=list.getEntries().length).observe({type:'longtask'});
+       document.addEventListener('beforeinput',e=>{if(e.isTrusted)markStage('input');},true);
+       new PerformanceObserver(list=>{
+         const entries=list.getEntries();
+         longTasks+=entries.length;
+         for(const {startTime,duration} of entries){
+           const [,stage]=markers.findLast(([at])=>at<=startTime+duration);
+           stalls.push({startTime,duration,stage});
+         }
+       }).observe({type:'longtask'});
      });
    }
    await attach(session,[]);
@@ -102,6 +145,7 @@ async function run(browser,seed,count,rounds){
    let i=0,last;
    // Measure frame spacing during synthetic scrolling, separately from input latency.
    window.scrollFrames=[];
+   window.markStage?.('scroll');
    function move(now){
      if(window.loadFinished)return;
      if(last!=null)window.scrollFrames.push(now-last);
@@ -149,6 +193,10 @@ async function run(browser,seed,count,rounds){
      }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
+   const retained=await retainedHeap(tabs);
+   console.log('SOAK_RETAINED',JSON.stringify(retained));
+   await releasePages(browser,tabs);
+   console.log('AFTER_CLOSE',JSON.stringify(await resourceSample()));
    return;
  }
  for(let pass=0;pass<5;pass++){
@@ -202,22 +250,12 @@ async function run(browser,seed,count,rounds){
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
        window.loadFinished=true;
-       return {longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
+       return {longTasks,stalls,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
      })};
    }));
    const resources=await resourceSample();
-   // Sample the steady JS heap after all timed work. Bound the number of
-   // simultaneous collections so the measurement itself cannot flood the runner.
-   let retained=0;
-   const retainedBytes=[];
-   for(let i=0;i<tabs.length;i+=3){
-     const batch=await Promise.all(tabs.slice(i,i+3).map(async ({session})=>{
-       await session.send('HeapProfiler.collectGarbage');
-       return (await session.send('Runtime.getHeapUsage')).usedSize;
-     }));
-     retainedBytes.push(...batch);
-     retained+=batch.reduce((a,b)=>a+b,0);
-   }
+   const retainedBytes=await retainedHeap(tabs);
+   const retained=retainedBytes.reduce((a,b)=>a+b,0);
    function distribution(values){
      assert(values.length && values.every(n=>Number.isFinite(n) && n>=0));
      const sorted=values.slice().sort((a,b)=>a-b),n=sorted.length;
@@ -239,7 +277,7 @@ async function run(browser,seed,count,rounds){
      heapBytes:renderer('JSHeapUsedSize'),retainedBytes,listeners:renderer('JSEventListeners'),
      layouts:renderer('LayoutCount'),taskSeconds:renderer('TaskDuration')};
    console.log('SAMPLES',JSON.stringify({pages:count,routes,resources,renderers,fill:timings,fillSteps,send:sends,switch:switches,
-     scrollFrame:samples.map(s=>s.scrollFrames)}));
+     stalls:renderer('stalls'),scrollFrame:samples.map(s=>s.scrollFrames)}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
@@ -248,16 +286,7 @@ async function run(browser,seed,count,rounds){
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
      heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners'),
      hiddenControls:sum('hiddenControls')}));
-   // Only after every timed sample and the retained-heap diagnostic.
-   await Promise.all(tabs.map(t=>t.page.close()));
-   const probe=await browser.newBrowserCDPSession();
-   try{
-     const {targetInfos}=await probe.send('Target.getTargets');
-     const release={pages:count,closed:tabs.filter(t=>t.page.isClosed()).length,
-       contexts:browser.contexts().length,targets:targetInfos.filter(t=>t.type==='page').length};
-     console.log('RELEASE',JSON.stringify(release));
-     require('./performance-evidence.cjs').verifyRelease(release,count);
-   }finally{await probe.detach();}
+   await releasePages(browser,tabs);
  }
 }
 

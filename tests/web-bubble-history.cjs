@@ -58,6 +58,30 @@ test('hover promotes a pending history row once',async()=>{
  row.dispatchEvent(new Event('pointerenter'));
  assert.equal(promotions,1);
 });
+test('refresh releases old requests and hover listeners on an unhovered row',async()=>{
+ const {context:c,records}=fixture();
+ const {getEventListeners}=require('node:events');
+ const el={source:'Long thread',isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this}};
+ const pending=[];
+ c.request=()=>({promise:new Promise(resolve=>pending.push(resolve)),cancel(){}});
+ for(let i=0;i<100;i++){
+   c.translateBubble(el,true);
+   const current=records.get(el);
+   assert.equal(getEventListeners(current.row,'pointerenter').length,1);
+   if(i%2===0)continue;
+   pending[i-1]('obsolete');
+   await new Promise(setImmediate);
+   assert.equal(getEventListeners(current.row,'pointerenter').length,1);
+   pending[i]('current');
+   await new Promise(setImmediate);
+   assert.equal(current.output,'current');
+   assert.equal(getEventListeners(current.row,'pointerenter').length,0);
+   assert.equal(current.job,null);
+   assert.equal(current.release,null);
+   assert.equal(current.pk,null);
+   assert.equal(c.pendingBubbles.size,0);
+ }
+});
 test('changing target replaces an already translated Chinese row',async()=>{
  const {context:c,records,calls}=fixture();
  const el={source:'你好世界',isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this}};

@@ -1,104 +1,44 @@
 'use strict';
-const CommanderPetBreeds=Object.freeze({cat:'奶橘',dog:'柯基',bunny:'蜜桃兔'});
 const CommanderAppearance = (() => {
   const key = 'cmd:appearance:v1';
-  const defaults = {wallVideo:'',playVideo:false,wall:'',logo:'',petImage:'',petSkin:'',breed:'cat',accent:'',sample:'',position:50,surface:52,blur:0,pet:false,name:'奶橘',size:84,left:false};
+  const defaults = {wallVideo:'',playVideo:false,wall:'',logo:'',accent:'',sample:'',position:50,surface:52,blur:0};
   const root = document.documentElement;
   const validImage = s => typeof s === 'string' && s.length <= 2300000 && /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(s);
   const color = s => /^#[a-f0-9]{6}$/i.test(s || '') ? s : '';
   function normalize(value) {
     const p = {...defaults};
-    for (const k of ['wall','logo','petImage']) if(validImage(value[k])) p[k] = value[k];
+    for (const k of ['wall','logo']) if(validImage(value[k])) p[k] = value[k];
     for (const k of ['sample','accent']) p[k] = color(value[k]);
     // Ignore saved blur on every load/import. Retain zero as the surface migration marker.
-    for (const [k,min,max] of [['position',0,100],['surface',32,88],['size',36,144]])
+    for (const [k,min,max] of [['position',0,100],['surface',32,88]])
       if(Number.isFinite(value[k])) p[k] = Math.max(min,Math.min(max,value[k]));
-    if(typeof value.name === 'string' && value.name.trim()) p.name=value.name.trim().slice(0,24);
     // Migrate old near-opaque defaults while preserving relative slider choices.
     if(!Number.isFinite(value.blur)&&Number.isFinite(value.surface))
       p.surface=Math.min(88,Math.max(32,52+value.surface-88));
     p.sharedWall=value.sharedWall===true;
     p.windowOpacity=Number.isFinite(value.windowOpacity)?Math.max(65,Math.min(95,value.windowOpacity)):82;
-    p.pet=value.pet===true; p.left=value.left===true;
     if(p.wall&&typeof value.wallVideo==='string'&&/^v-[a-z0-9]{4,24}$/.test(value.wallVideo))p.wallVideo=value.wallVideo;
     // 旧版选了视频就会播放。未设置视频的用户只用静态背景。
     p.playVideo=!!p.wallVideo&&value.playVideo!==false;
-    if(typeof value.petSkin==="string" && /^[a-f0-9-]{36}$/i.test(value.petSkin))p.petSkin=value.petSkin;
-    if(Object.hasOwn(CommanderPetBreeds,value.breed))p.breed=value.breed;
     p.scenes=WorkScenes.clean(value.scenes);
     return p;
   }
   function load(){
     try { return normalize(JSON.parse(localStorage.getItem(key))||{}); } catch { return normalize({}); }
   }
-  let saved=load(), updateTimer, revision=0, lastSettings='', lastSkin=null, lastPetPng='';
-  window.bt?.on?.('petOff',()=>{
-    try{const next={...saved,pet:false};localStorage.setItem(key,JSON.stringify(next));saved=next;updatePet(next);}
-    catch{status('未能保存关闭桌宠设置。','warn');}
-  });
-  let currentAsset=null, legacyImage='', legacyAsset=null;
-  function imageFile(src,name){
-    const [meta,data]=src.split(',');
-    return new File([Uint8Array.from(atob(data),ch=>ch.charCodeAt(0))],name,{type:meta.slice(5,-7)});
-  }
-  // 只加载程序内置的脚本。并发打开预览和桌宠窗口时共享同一次加载，失败后可重试。
-  const petScripts=new Map();
-  function loadPetScript(file){
-    if(!petScripts.has(file)){
-      const ready=new Promise((resolve,reject)=>{
-        const script=document.createElement('script');
-        script.onload=()=>resolve();
-        script.onerror=()=>{petScripts.delete(file);script.remove();reject(Error('桌宠组件未能加载，请重试。'));};
-        script.src=file;
-        document.head.append(script);
-      });
-      petScripts.set(file,ready);
-    }
-    return petScripts.get(file);
-  }
-  async function resolveAsset(p){
-    await loadPetScript('pet-library.js');
-    if(p.petSkin){
-      if(currentAsset?.id===p.petSkin)return currentAsset;
-      const asset=await PetLibrary.get(p.petSkin);
-      if(!asset)throw Error('找不到所选桌宠，请重新选择或导入。');
-      currentAsset=asset;return asset;
-    }
-    if(p.petImage){
-      if(legacyImage!==p.petImage){
-        legacyImage=p.petImage;legacyAsset=PetLibrary.photo(imageFile(p.petImage,p.name));
-      }
-      return legacyAsset;
-    }
-    return PetLibrary.builtin(p.breed);
-  }
-  // The owner window draws the pet even when a native browser covers the WebView.
-  function updatePet(p){
-    const ticket=++revision;clearTimeout(updateTimer);
-    root.toggleAttribute('data-pet-enabled',p.pet);
-    if(!document.body || !window.bt?.configurePet)return;
-    if(!p.pet&&lastSettings==='off')return;
-    updateTimer=setTimeout(async()=>{
-      try{
-        const asset=p.pet?await resolveAsset(p):null;
-        if(ticket!==revision)return;
-        const id=asset?.id||'',quiet=root.hasAttribute('data-quiet-pet');
-        const behavior=asset?.behavior?JSON.stringify(asset.behavior):'';
-        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet,behavior,(asset?.png||'').length,(asset?.png||'').slice(-64)]);
-        if(key===lastSettings)return;
-        // 同一只桌宠加了新动作，图集变了也要重发（以前只在换桌宠时发图）
-        const png=asset?.png||'',samePng=lastSkin===id&&lastPetPng===png;
-        lastSettings='';
-        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,samePng?null:png,quiet,behavior,p.petImage&&!p.petSkin?'legacy-photo':id);
-        if(ok&&ticket===revision){lastSettings=p.pet?key:'off';lastSkin=p.pet?id:null;lastPetPng=p.pet?png:'';}
-        else if(!ok&&ticket===revision&&p.pet)throw Error('桌宠窗口未能打开。');
-      }catch(e){if(ticket===revision)status(e.message,'warn');}
-    },65);
+  let saved=load();
+  // 外观设置与旧版数据共用一个键。只更新当前字段，旧数据不参与预览和导出。
+  function persist(next){
+    const raw=localStorage.getItem(key);
+    let previous;
+    try{previous=JSON.parse(raw);}catch{}
+    const keep=previous&&typeof previous==='object'&&!Array.isArray(previous)?previous:{};
+    localStorage.setItem(key,JSON.stringify({...keep,...next}));
   }
   function switchTo(name){
     if(!saved.scenes.items.some(item=>item.name===name))return;
     const next={...saved,scenes:{...saved.scenes,active:name}};
-    try{localStorage.setItem(key,JSON.stringify(next));saved=next;}catch{status('工作场景未保存。','warn');}
+    try{persist(next);saved=next;}catch{status('工作场景未保存。','warn');}
     apply(saved);
   }
   function luminance(rgb) {
@@ -186,7 +126,7 @@ const CommanderAppearance = (() => {
     root.toggleAttribute('data-custom-accent',!!c);
     if(c){root.style.setProperty('--user-light',readable(c,true));root.style.setProperty('--user-dark',readable(c,false));}
     root.style.setProperty('--user-position',p.position+'%');root.style.setProperty('--user-surface',p.surface+'%');
-    renderWall(p);updatePet(p);WallVideo.show(p.playVideo?p.wallVideo:'',p.position);cacheResizeBackdrop(p);
+    renderWall(p);WallVideo.show(p.playVideo?p.wallVideo:'',p.position);cacheResizeBackdrop(p);
   }
   const palette=new FastAverageColor();
 
@@ -220,7 +160,18 @@ const CommanderAppearance = (() => {
   const WallVideo=(()=>{
     const DB='cmd-wall-video',STORE='files';
     function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error||Error('本机存储不可用'));});}
-    async function tx(mode,fn){const d=await db();try{return await new Promise((resolve,reject)=>{const t=d.transaction(STORE,mode),req=fn(t.objectStore(STORE));t.oncomplete=()=>resolve(req?.result);t.onerror=t.onabort=()=>reject(t.error||Error('本机存储写入失败'));});}finally{d.close();}}
+    async function tx(mode,fn){
+      const d=await db();
+      try{
+        return await new Promise((resolve,reject)=>{
+          const t=d.transaction(STORE,mode),req=fn(t.objectStore(STORE));
+          t.oncomplete=()=>resolve(req?.result);
+          // 请求错误会先于事务的 abort 事件冒泡，此时 t.error 可能仍为空。
+          t.onerror=e=>reject(e.target.error||t.error||Error('本机存储不可用'));
+          t.onabort=()=>reject(t.error||new DOMException('本机存储操作已中断','AbortError'));
+        });
+      }finally{d.close();}
+    }
     const put=(id,blob)=>tx('readwrite',s=>s.put(blob,id)), get=id=>tx('readonly',s=>s.get(id));
     // 清理旧视频与写入下一份预览可能交错，不能依据上次保存时的编号删除新文件。
     const previews=new Set();
@@ -322,7 +273,12 @@ const CommanderAppearance = (() => {
       if(video){video.pause();video.removeAttribute('src');video.load();video.remove();video=null;}
       if(!want)return;
       const ticket=loading={id:want};let blob=null;
-      try{blob=await get(ticket.id);}catch{}
+      // 页面恢复时读取被中断，只为仍在使用的预览重开一次只读事务。
+      // 缺失的文件和持久错误保留封面，不重放写入或删除操作。
+      for(let attempt=0;attempt<2&&loading===ticket;attempt++){
+        try{blob=await get(ticket.id);break;}
+        catch(error){if(error?.name!=='AbortError')break;}
+      }
       if(loading!==ticket)return;
       loading=null;
       if(!blob)return;
@@ -406,7 +362,7 @@ const CommanderAppearance = (() => {
         if(video)created.add(video);
         if(ticket!==selection)return;
         const next={...saved,wall:src,sample,accent:'',wallVideo:video,playVideo:!!video};
-        localStorage.setItem(key,JSON.stringify(next));saved=next;committed=true;apply(saved);
+        persist(next);saved=next;committed=true;apply(saved);
         status(note||(video?'动态壁纸已应用，切换窗口时继续播放。':'壁纸主题已应用。'),note?'warn':'info');
       }catch(e){if(ticket===selection)status(e.message,'warn');}
       finally{if(ticket===selection)picker.value='';await WallVideo.release(created,committed);}
@@ -414,53 +370,17 @@ const CommanderAppearance = (() => {
     return el('div',{class:'setrow'},el('b',{text:'壁纸主题'}),el('span',{},picker,btn('导入壁纸（图片或视频）',()=>picker.click())));
   }
   async function edit() {
-    let draft=structuredClone(saved), petEditor=null;
+    let draft=structuredClone(saved);
     const videos=new Set();
-    const session={alive:true,version:0,selectedAsset:null,staged:new Map(),removed:new Set()};
-    const {staged,removed}=session;
-    async function preparePet(p){
-      await Promise.all(['pet-library.js','fflate.js','pet-editor.js'].map(loadPetScript));
-      if(!session.alive)return;
-      petEditor??=await createPetEditor(session,{fields,feedback,save,apply,draw,defaultName:defaults.name,
-        cacheAsset:asset=>{currentAsset=asset;}});
-      return staged.get(p.petSkin)||await resolveAsset(p);
-    }
-    async function togglePet(e){
-      const enabled=e.target.checked,ticket=++session.version;
-      if(enabled){
-        fields.inert=save.disabled=true;
-        try{
-          const asset=await preparePet(draft);
-          if(!session.alive||ticket!==session.version)return;
-          session.selectedAsset=asset;
-        }catch(error){
-          if(session.alive&&ticket===session.version){e.target.checked=false;feedback.textContent=error.message;}
-          return;
-        }finally{if(session.alive&&ticket===session.version)fields.inert=save.disabled=false;}
-      }
-      draft.pet=enabled;apply(draft);draw();
-    }
+    const session={alive:true,version:0};
     const fields=el('div',{class:'appearance-fields'}), feedback=el('p',{class:'feedback',role:'status'});
-    const save=btn('保存',async()=>{
+    const save=btn('保存',()=>{
       save.disabled=true;
       fields.inert=true;
       const ticket=++session.version;
       try{
-        if(session.selectedAsset&&draft.petSkin&&draft.name.trim()&&session.selectedAsset.name!==draft.name.trim()){
-          session.selectedAsset={...session.selectedAsset,name:draft.name.trim()};currentAsset=session.selectedAsset;
-          staged.set(session.selectedAsset.id,session.selectedAsset);
-        }
-        if(session.selectedAsset&&staged.has(session.selectedAsset.id))currentAsset=session.selectedAsset=staged.get(session.selectedAsset.id);
-        if(staged.size)await PetLibrary.commit(staged.values(),[]);
-        if(!session.alive||ticket!==session.version)return;
-        draft.name=draft.name.trim()||defaults.name;
-        localStorage.setItem(key,JSON.stringify(draft));saved=draft;
-        petEditor?.savePreferences();
+        persist(draft);saved=draft;
         closeModal('save');
-        if(removed.size){
-          try{await PetLibrary.commit([],removed);}
-          catch{status('外观已保存，但旧桌宠移除失败。可再次打开个性化重试。','warn');}
-        }
       }catch{feedback.textContent='个性化未保存，本机存储空间不足或不可用。';}
       finally{fields.inert=false;if(session.alive&&session.version===ticket)save.disabled=false;}
     },'primary');
@@ -498,7 +418,7 @@ const CommanderAppearance = (() => {
           const doc=JSON.parse(await file.text());
           if(doc?.format!=='beyond.theme'||doc.version!==1||!doc.appearance||typeof doc.appearance!=='object'||Array.isArray(doc.appearance))throw Error('无法识别此主题包版本。');
           const next=normalize(doc.appearance);
-          for(const k of ['wall','logo','petImage']){
+          for(const k of ['wall','logo']){
             if(!doc.appearance[k])continue;
             if(!next[k])throw Error('主题包中的图片无效。');
             const [meta,data]=next[k].split(',');
@@ -508,38 +428,12 @@ const CommanderAppearance = (() => {
             next[k]=decoded.src;if(k==='wall')next.sample=decoded.sample;
           }
           if(!session.alive||ticket!==session.version)return;
-          const embedded=doc.appearance.petAsset;
-          if(embedded||next.petSkin)await loadPetScript('pet-library.js');
-          let asset=null;
-          if(embedded){
-            if(typeof embedded.png!=='string'||embedded.png.length>5000000||!/^data:image\/png;base64,/.test(embedded.png))throw Error('桌宠图集无效。');
-            const bmp=await createImageBitmap(imageFile(embedded.png,'pet.png'));
-            let rows=9;
-            try{if(bmp.width!==768||bmp.height%104||bmp.height/104<9||bmp.height/104>16)throw Error('桌宠图集尺寸无效。');rows=bmp.height/104;}
-            finally{bmp.close();}
-            const behavior=PetLibrary.cleanBehavior(embedded.behavior,rows);
-            asset={id:crypto.randomUUID(),name:String(embedded.name||next.name).slice(0,48),png:embedded.png,rows,...(behavior?{behavior}:{})};
-          }else if(next.petSkin)asset=await PetLibrary.get(next.petSkin);
-          if(!session.alive||ticket!==session.version)return;
-          if(asset&&embedded)staged.set(asset.id,asset);
-          next.petSkin=asset?.id||'';
-          if(next.pet)asset=await preparePet(next);
-          if(!session.alive||ticket!==session.version)return;
-          session.selectedAsset=currentAsset=asset;
           draft=next;apply(draft);draw();feedback.textContent='已预览导入的主题包，保存后生效。';
         }catch(e){if(session.alive&&ticket===session.version)feedback.textContent='导入失败：'+e.message;}
         finally{if(session.alive&&ticket===session.version)save.disabled=false;}
       }});
-      async function exportTheme(){
-        if(draft.petSkin&&!session.selectedAsset){
-          const ticket=++session.version;
-          try{
-            const asset=await resolveAsset(draft);
-            if(!session.alive||ticket!==session.version)return;
-            session.selectedAsset=asset;
-          }catch(error){feedback.textContent=error.message;return;}
-        }
-        const blob=new Blob([JSON.stringify({format:'beyond.theme',version:1,appearance:{...normalize(draft),...(session.selectedAsset&&!session.selectedAsset.breed?{petAsset:{name:session.selectedAsset.name,png:session.selectedAsset.png,...(session.selectedAsset.behavior?{behavior:session.selectedAsset.behavior}:{})}}:{})}})],{type:'application/json'});
+      function exportTheme(){
+        const blob=new Blob([JSON.stringify({format:'beyond.theme',version:1,appearance:normalize(draft)})],{type:'application/json'});
         const url=URL.createObjectURL(blob),link=el('a',{href:url,download:'指挥舱主题.json'});
         document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
       }
@@ -569,20 +463,12 @@ const CommanderAppearance = (() => {
           el('p',{class:'muted',text:'内嵌浏览器和 Signal 桌面端共用一张壁纸。窗口越透明，文字和图片也越淡。释放后恢复原样。'}),
           ...(draft.sharedWall?[slider('窗口不透明度','windowOpacity',65,95)]:[])),
         group('品牌图标',choose('选择指挥舱 Logo','logo'),shortcutIconRow()),
-        group('指挥舱桌宠',label('显示桌宠',el('input',{type:'checkbox',checked:draft.pet,onchange:togglePet})),
-          ...(draft.pet&&petEditor?petEditor.controls(draft,label,slider):[])),
         WorkScenes.editor(draft.scenes,()=>{apply(draft);draw();},feedback),
         group('主题包',el('div',{class:'appearance-actions'},pack,btn('导入预览',()=>pack.click()),btn('导出主题包',exportTheme))));
     }
-    if(draft.pet){
-      try{session.selectedAsset=await preparePet(draft);}
-      catch(error){feedback.textContent=error.message;}
-    }
     draw();
-    const result=await openModal('个性化',fields,[feedback,btn('恢复默认',()=>{++session.version;fields.inert=save.disabled=false;draft=normalize({});session.selectedAsset=null;apply(draft);draw();feedback.textContent='已预览默认外观。';}),btn('取消',()=>closeModal(null)),save],true);
+    const result=await openModal('个性化',fields,[feedback,btn('恢复默认',()=>{++session.version;fields.inert=save.disabled=false;draft=normalize({});apply(draft);draw();feedback.textContent='已预览默认外观。';}),btn('取消',()=>closeModal(null)),save],true);
     session.alive=false;
-    // 同一皮肤的预览可能已替换缓存。取消时让保存的配置重新读取持久化版本。
-    if(result!=='save'&&staged.has(currentAsset?.id))currentAsset=null;
     apply(saved);
     await WallVideo.release(videos,result==='save');
   }
@@ -592,7 +478,7 @@ const CommanderAppearance = (() => {
     const enabled=el('input',{type:'checkbox',checked:!!saved.sharedWall,'aria-label':'全局壁纸'});
     enabled.onchange=()=>{
       const next={...saved,sharedWall:enabled.checked};
-      try{localStorage.setItem(key,JSON.stringify(next));}
+      try{persist(next);}
       catch{enabled.checked=!!saved.sharedWall;status('无法保存全局壁纸设置。','warn');return;}
       saved=next;apply(saved);
       if(saved.sharedWall&&!saved.wall)status('请先导入壁纸，导入后会自动应用到所有内嵌窗口。','info');

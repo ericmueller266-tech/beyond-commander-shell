@@ -827,26 +827,6 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     }
 // #include core/translation-session.js
     function webLabel(){return __btContextInfo.label||labelFor(cfg.workbench,environmentScope(),__btContextInfo.identified?'当前工作区':'工作区未识别');}
-    function paintWebRail(label=webLabel()){
-        const id=editor?.isConnected && !btSite.pendingThread?.(context) && (messageRules.hasThread?.() ?? true) ? cfg.lang : null;
-        const language=id && (LANGS.find(([value])=>value===id)?.[1] || id);
-        const brand=rail?.querySelector('.bt-rail-brand');
-        paintRailLanguage(brand,id,LANGS);
-        paintRailLanguage(tab?.querySelector('.bt-rail-language'),id,LANGS,true);
-        if(brand)brand.title=(language?'发送语言 · '+language:'出海指挥舱')+' · '+label.title+' · '+BT_UI_VERSION;
-        if(tab)tab.title='展开侧边栏 · '+label.title+(language?' · '+language:'');
-    }
-    function paintWebEnvironment(){
-        const label=webLabel();
-        paintWebRail(label);
-        if(rail)rail.dataset.workspaceColor=label.color;
-        if(bar){
-            bar.dataset.workspaceColor=label.color;
-            const n=bar.querySelector('.bt-ws-name');
-            if(n)n.textContent=label.title;
-        }
-        if(tab)tab.dataset.color=label.color;
-    }
     const sharedLibrary=new TranslationLibraryClient(async payload=>{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_library_v46',request:payload});if(!result?.ok)throw Error(result?.error||'本机统一库未连接');return result.value;},cfg.workbench.sharedRevision);
     async function mergeWebLibrary(deletedId=null){if(typeof deletedId==='string')dropPendingWebShared(deletedId);for(const id of commanderIds(cfg.savedKeys)){
         if(cfg.workbench.pendingShared?.[id])dropPendingWebShared(id);
@@ -977,23 +957,6 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     function metric(lane, provider, status, extra = {}) {
         metrics.set(lane + ':' + provider, { status, ...extra });
         paintMetrics();
-    }
-    function paintMetrics() {
-        for (const lane of LANES) {
-            const node = barRefs[lane]?.st;
-            if (!node) continue;
-            const provider = cfg[lane], m = metrics.get(lane + ':' + provider);
-            node.textContent = provider === 'off' ? '' : !m ? '未测速'
-                : m.status === 'running' ? '翻译中 · ' + ((performance.now() - m.start) / 1000).toFixed(1) + '秒'
-                : m.status === 'done' ? (m.ms / 1000).toFixed(2) + '秒'
-                : m.status === 'memory' ? '人工修订' : m.status === 'cache' ? '缓存'
-                : m.status === 'queued' ? '排队中'
-                : m.status === 'timeout' ? '超时' : '失败';
-            const samples=recentChannelSamples.get(lane+':'+provider)||[];
-            const summary=samples.length?'本页最近 '+samples.length+' 次 · 所选通道成功率 '+Math.round(100*samples.filter(x=>x.ok).length/samples.length)+'% · 平均 '+(samples.reduce((s,x)=>s+x.ms,0)/samples.length/1000).toFixed(2)+' 秒':'';
-            node.title=provider==='off'?'':[summary,m?.why].filter(Boolean).join('\n');
-            node.dataset.state = provider === 'off' || !m ? '' : ['running', 'done', 'memory', 'cache', 'queued'].includes(m.status) ? m.status : 'fail';
-        }
     }
 // #include core/translation-style.js
     // 提示条不盖住输入框上方的回翻 / 预览栏：那一栏露着时放到它上方
@@ -1270,17 +1233,6 @@ function looksLikeAnswer(text, source) {
         if (!add.length) return;
         try { const cur = (await chrome.storage.local.get(btFailKey))[btFailKey]; await chrome.storage.local.set({ [btFailKey]: (Array.isArray(cur) ? cur : []).concat(add).slice(-300).map(btPrivacy.failure) }); } catch {}
     }
-    // R59：给指挥舱“体检”用的事件。只记类型和时间（中文发出去了 / 拦下了中文 / 网站改版禁止发送），不记任何聊天内容。
-    const btHealthKey = 'bt:health:' + location.host;
-    let btHealthBuf = [], btHealthTimer = 0;
-    function healthEvent(k) { btHealthBuf.push({ t: Date.now(), k }); if (btHealthBuf.length > 50) btHealthBuf.splice(0, btHealthBuf.length - 50); if (!btHealthTimer) btHealthTimer = setTimeout(healthFlush, 1500); }
-    async function healthFlush() {
-        clearTimeout(btHealthTimer); btHealthTimer = 0;
-        const add = btHealthBuf; btHealthBuf = [];
-        if (!add.length) return;
-        try { const cur = (await chrome.storage.local.get(btHealthKey))[btHealthKey]; await chrome.storage.local.set({ [btHealthKey]: (Array.isArray(cur) ? cur : []).concat(add).slice(-100) }); } catch {}
-    }
-    addEventListener('pagehide', () => { healthFlush(); });
     let lastSendGestureAt = 0;
     const leakSeen = new Set();
     document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target?.closest?.('[contenteditable]:not([contenteditable="false"]),textarea,input')) lastSendGestureAt = Date.now(); }, true);
@@ -1295,7 +1247,7 @@ function looksLikeAnswer(text, source) {
             if (now - lastSendGestureAt > 15000 || !leaksChinese(src) || leakSeen.has(src)) return;
             if (getSenderLabel(el) !== '我') return;
             leakSeen.add(src); if (leakSeen.size > 200) leakSeen.clear();
-            healthEvent('leak'); btLog('中文外发', '检测到一条含中文的自己发出的消息（' + src.length + ' 字）');
+            btLog('中文外发', '检测到一条含中文的自己发出的消息（' + src.length + ' 字）');
         } catch {}
     }
     async function btExportFailures() {
@@ -2034,7 +1986,6 @@ function requestLimits(){
     function siteChanged(info) {
         const why = info?.why || 'unknown';
         if (!siteLogged.has(why)) { siteLogged.add(why); btLog('网站结构异常', JSON.stringify(info).slice(0, 500)); }
-        healthEvent('site');   // R59
         const name = btSite.label || location.hostname;
         const reason = why === 'button' ? '翻译找不到这个聊天的发送按钮' : '翻译没有识别到这个聊天输入框';
         let n = document.getElementById('bt-site-changed');
@@ -2556,38 +2507,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
 
 // #include core/rail-language.js
 // #include core/rail-icons.js
-    // Reset the top inset left by older toolbar layouts.
-    function syncToolbarHeight() {
-        const root = document.documentElement;
-        if (root.style.getPropertyValue('--ct-bar-h') !== '0px') root.style.setProperty('--ct-bar-h', '0px');
-    }
-
-
-    function conversationVisible() { return messageRules.conversationVisible?.() ?? true; }
-    function applyBar() {
-        const active = composerAdapter.active() && conversationVisible();
-        if (ui) ui.hidden = !active;
-        const on = active && !cfg.barCollapsed;
-        const root = document.documentElement;
-        if (root.classList.contains('bt-railed') !== on) root.classList.toggle('bt-railed', on);
-        if (root.classList.contains('ct-has-bar')) root.classList.remove('ct-has-bar');
-        const docScroll = on && (document.scrollingElement?.scrollHeight || 0) > innerHeight + 4;
-        if (root.classList.contains('bt-docscroll') !== docScroll) root.classList.toggle('bt-docscroll', docScroll);
-        if (rail) rail.hidden = !on;
-        if (tab) tab.hidden = !active || on;
-        paintDock();
-        syncToolbarHeight();
-    }
-
-
-    function syncBar() {settings?.refreshChannelSummary?.();
-        paintWebRail();
-        if (!bar?.isConnected) return;
-        for (const w of LANES) { const r = barRefs[w]; if(r){const chosen=Array.from(r.sel.options).some(o=>o.value===cfg[w])?cfg[w]:'off';if(r.sel.value!==chosen)r.sel.value=chosen;} if (r?.dest) r.dest.textContent = laneDestination(cfg[w]); }
-        if (barLang && barLang.value !== cfg.lang) barLang.value = cfg.lang;
-        refreshSendMode?.();
-        paintMetrics();
-    }
+// #include core/rail-refresh.js
 
     function changeLane(which, value) {
         cfg[which] = value;
@@ -2826,23 +2746,6 @@ function setupShortcut(parent,current,update){
     function closeDock() {
         if (!cfg.dockOpen) return;
         cfg.dockOpen = false; save(); paintDock();
-    }
-    function paintDock() {
-        if (!dock) return;
-        const on = !!cfg.dockOpen && !cfg.barCollapsed && composerAdapter.active() && conversationVisible();
-        if (on && cfg.dockTab === 'translate' && !bar) buildTranslationPane();
-        if (dock.hidden === on) dock.hidden = !on;
-        const root = document.documentElement;
-        if (root.classList.contains('bt-dock-open') !== on) root.classList.toggle('bt-dock-open', on);
-        const title = DOCK_TABS[cfg.dockTab] || '';
-        if (dockTitle && dockTitle.textContent !== title) dockTitle.textContent = title;
-        for (const [id, pane] of Object.entries(dockPanes)) { const hide = id !== cfg.dockTab; if (pane.hidden !== hide) pane.hidden = hide; }
-        for (const [id, b] of Object.entries(railBtns)) {
-            // 小窗和模拟输入各自管理开关，面板重绘不能清掉它们的状态。
-            if (id === 'googleTranslate' || id === 'replyClock') continue;
-            const pressed = String(DOCK_TABS[id] ? on && cfg.dockTab === id : id === 'media' ? root.classList.contains('bt-media-open') : id === 'crm' ? crmOpen() : false);
-            if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
-        }
     }
     // The CRM panel (wbx-crm.js) shares the dock slot: opening one closes the other.
     document.addEventListener('bt-crm-state', e => {

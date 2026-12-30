@@ -64,6 +64,14 @@ function verifyLoad(lines){
       const total=xs.reduce((s,x)=>s+x,0);
       assert.equal(row[key],key.endsWith('MiB')?Math.round(total/1048576):key==='taskMs'?Math.round(total*1000):total,key+' raw mismatch');
     }
+    assert.equal(sample.stalls?.length,pages,'missing stall timeline');
+    for(const [k,tasks] of sample.stalls.entries()){
+      assert(Array.isArray(tasks)&&tasks.length===sample.renderers.longTasks[k],'stall count mismatch');
+      for(const {startTime,duration,stage} of tasks){
+        assert(Number.isFinite(startTime)&&startTime>=0&&Number.isFinite(duration)&&duration>0,'invalid stall time');
+        assert(['load','scroll','click','enter','key','input','submit'].includes(stage),'unknown interaction');
+      }
+    }
     for(const key of ['rssMiB','anonymousMiB','privateMiB','cpuMs','processes']){
       if(key.endsWith('MiB')){
         if(process.platform!=='linux'&&row[key]==null)continue;

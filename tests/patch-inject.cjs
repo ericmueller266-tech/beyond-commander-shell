@@ -35,7 +35,15 @@ test('workspace calls belong to the shipped host bridge', () => {
   const methods = vm.runInNewContext('('+literal[1]+')');
   const ui = fs.readFileSync(path.join(tmp,'../ui/app.js'),'utf8');
   const calls = new Set(Array.from(ui.matchAll(/\bapi\.(\w+)\s*\(/g),m=>m[1]));
-  assert.ok(calls.has('state') && calls.has('healthSnapshot'));
+  assert.ok(calls.has('state') && calls.has('diagExport'));
+  assert.equal(typeof methods.setComfort,'function');
+  for (const key of ['aiScanChannels','aiScanCollect','aiScanAsk','healthSnapshot','healthClear','healthMark','healthFix']) {
+    assert.equal(key in methods,false,key);
+    assert.ok(!cs.includes('h("'+key+'"'),key+' must also be unregistered in the host');
+  }
+  assert.doesNotMatch(cs,/trHealthTick|checkGpuResets|RegisterHotKey\(hostHwnd, HOTKEY_MARK|aiScanRunning|traceFocusOwner/);
+  for(const file of ['inject/bundle-isolated.js','inject/signal-desktop.js','contentscript/bt-translate-core.js'])
+    assert.doesNotMatch(fs.readFileSync(path.join(tmp,file),'utf8'),/bt:health:|btHealthTimer|healthFlush/);
   assert.deepEqual([...calls].filter(name=>typeof methods[name]!=='function'),[]);
 });
 

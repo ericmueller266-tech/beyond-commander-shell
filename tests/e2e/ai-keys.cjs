@@ -1,5 +1,5 @@
 // 首页「AI 密钥」：入口在状态那排；第一次打开先收集各分身里填过的；添加、修改（不回显密钥）、删除；
-// 电脑排查没有密钥时可以直接去添加。用法：node tests/e2e/ai-keys.cjs <payload 里的 ui 文件夹>
+// 用法：node tests/e2e/ai-keys.cjs <payload 里的 ui 文件夹>
 const { chromium } = require('playwright');
 const path = require('node:path'), assert = require('node:assert/strict');
 const UI = path.resolve(process.argv[2]);
@@ -29,7 +29,6 @@ const UI = path.resolve(process.argv[2]);
           const k = { ...r, id: 'commander-' + window.__keys.length }; window.__keys.push(k); return { ok: true, id: k.id };
         },
         aiKeyRemove: async id => { window.__keys = window.__keys.filter(k => k.id !== id); return true; },
-        aiScanChannels: async () => [],
       };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
     });
@@ -62,7 +61,8 @@ const UI = path.resolve(process.argv[2]);
     await page.evaluate(()=>document.querySelector('#home').dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));
     assert.equal(await page.locator('[data-bt-auto-title]').count(),0);
     const names = await page.locator('#engines > *').allTextContents();
-    assert.ok(names.findIndex(t => /AI 密钥/.test(t)) === names.findIndex(t => /电脑排查/.test(t)) - 1, 'AI keys sit right before the computer check');
+    assert.match(names.at(-1), /AI 密钥/);
+    assert.ok(!names.some(name=>name.includes('电脑排查')));
     // 添加
     await chip.click();
     await page.getByText('还没有填写 AI 密钥。').waitFor();
@@ -122,9 +122,8 @@ const UI = path.resolve(process.argv[2]);
     await page.getByText('已删除。').waitFor();
     await page.getByText('还没有填写 AI 密钥。').waitFor();
     await page.getByRole('button', { name: '关闭' }).click();
-    // 电脑排查没有密钥：可以直接去添加
-    await page.locator('#engines').getByRole('button', { name: '电脑排查' }).click();
-    await page.getByRole('button', { name: '去添加' }).click();
+    // 删除最后一个密钥后，仍能从原入口添加其他类型的翻译服务。
+    await chip.click();
     await page.getByRole('heading', { name: 'AI 密钥' }).waitFor();
     await page.getByRole('button',{name:'添加密钥'}).click();
     await page.getByLabel('AI 服务').selectOption('deepl');
@@ -155,6 +154,6 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await page.evaluate(()=>window.__saves.at(-1).key),'fixture-new');
     assert.equal(await page.evaluate(()=>window.__keys[0].baseUrl),'https://two.invalid/v1');
     assert.deepEqual(errors, []);
-    console.log('PASS AI keys: entry, import, add, edit without showing the key, delete, and the computer check shortcut');
+    console.log('PASS AI keys: entry, import, masked edits, deletion and adding a new service from the same entry');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

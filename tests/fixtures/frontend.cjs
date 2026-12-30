@@ -13,4 +13,3 @@ function readFunction(file, name) {
 
 exports.retryDeepL = readFunction('contentscript/wbx-translate.js', 'retryDeepL');
 exports.translationCache = readFunction('contentscript/wbx-translate.js', 'translationCache');
-exports.compositionFilter = readFunction('inject/bt-runtime.js', 'compositionFilter');

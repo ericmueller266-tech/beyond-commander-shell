@@ -30,8 +30,34 @@ function composerPictographs(){
 // Some native pickers use images for emoji newer than the installed system font.
 // Keep the actual Unicode text intact. Register a last resort once, without a URL.
 let pictographsRequested=false;
+// Check only the older emoji blocks. More recent symbols and uncertain
+// measurements always use the bundled fallback. Cache code points, never drafts.
+const coveredEmoji=new Set();
+function needsPictographs(value){
+    let ctx,missing,probes=0;
+    try{
+        for(const match of value.matchAll(/[\u{1f000}-\u{1fbff}]/gu)){
+            const code=match[0].codePointAt(0);
+            if(coveredEmoji.has(code))continue;
+            // A large paste must not trigger a measurement for every symbol.
+            if(code<0x1f300 || code>0x1f6d5 || ++probes>12)return true;
+            if(!ctx){
+                ctx=new OffscreenCanvas(1,1).getContext('2d');
+                ctx.font='32px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
+                missing=[ctx.measureText('\u0378'),ctx.measureText('\u{10ffff}')];
+            }
+            const glyph=ctx.measureText(match[0]);
+            if(!(glyph.width>=28 && glyph.actualBoundingBoxAscent>0) ||
+                missing.some(box=>box.width===glyph.width &&
+                    box.actualBoundingBoxAscent===glyph.actualBoundingBoxAscent &&
+                    box.actualBoundingBoxDescent===glyph.actualBoundingBoxDescent))return true;
+            coveredEmoji.add(code);
+        }
+        return false;
+    }catch{return true;}
+}
 function ensureComposerPictographs(value,layout){
-    if(pictographsRequested || !/[\ud83c-\ud83e]/.test(value))return;
+    if(pictographsRequested || !/[\ud83c-\ud83e]/.test(value) || !needsPictographs(value))return;
     pictographsRequested=true;
     void loadComposerPictographs(layout);
 }

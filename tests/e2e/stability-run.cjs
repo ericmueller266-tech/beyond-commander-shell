@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {spawnSync} = require('node:child_process');
-const {verifyLoad,verifySoak} = require('./performance-evidence.cjs');
+const {verifyLoad,verifySoak,verifyRelease} = require('./performance-evidence.cjs');
 
 const levels = {
   load:    {load:true},
@@ -38,6 +38,15 @@ function checkResult(option, output) {
     done.forEach((l,i)=>assert(l.startsWith('PASS round '+(i+1)+' events '+(i+1)*12+' elapsedMs ') &&
       / elapsedMs \d+$/.test(l)));
     verifySoak(lines,rounds);
+    const readOnce=prefix=>{
+      const found=lines.filter(line=>line.startsWith(prefix));
+      assert.equal(found.length,1,'expected one '+prefix);
+      return JSON.parse(found[0].slice(prefix.length));
+    };
+    const retained=readOnce('SOAK_RETAINED ');
+    assert(Array.isArray(retained)&&retained.length===12&&retained.every(size=>Number.isFinite(size)&&size>0));
+    verifyRelease(readOnce('RELEASE '),12);
+    assert(readOnce('AFTER_CLOSE ').processes>0);
   } else if (option.startsWith('--seed=')) {
     const seed = option.split('=')[1];
     assert(lines.some(l=>l.startsWith('PASS '+seed+' ') && / [1-9]\d* operations 12 independent simulated submissions$/.test(l)));

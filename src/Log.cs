@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace BeyondShell;
@@ -12,7 +11,6 @@ internal static class Log
     static long size = -1;
     static bool writing, scheduled;
     public static bool MainLoaded;
-    public static Action OnHealthDirty;
     static readonly object IoGate = new();
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     static extern int MessageBoxW(nint hwnd, string text, string title, uint flags);
@@ -25,7 +23,6 @@ internal static class Log
     {
         string line = string.Join(" ", a.Select(Js.S));
         if(line.Length>4096)line=line[..(char.IsHighSurrogate(line[4095])?4095:4096)]+"…";
-        try { var it = Health.Mon.FromLog(line); if (it != null && it.level != "info") OnHealthDirty?.Invoke(); } catch { }
         lock (Gate)
         {
             var kind = Maint.DiagnosticEvent(line) ?? "event";
@@ -148,93 +145,4 @@ internal static class Log
             try { Environment.Exit(1); } catch { }
         }
     }
-}
-
-// R58 指挥舱体检：日志里的异常事件顺手记进体检（只在内存里）。照 health.js
-internal sealed class HealthIssue
-{
-    public string kind, level, text, detail;
-    public long first, last;
-    public int count;
-}
-
-internal sealed class Health
-{
-    public static Health Mon = new();
-
-    sealed record Rule(System.Text.RegularExpressions.Regex re, string kind, Func<System.Text.RegularExpressions.Match, string> level, Func<System.Text.RegularExpressions.Match, string> text);
-    static Rule R(string re, string kind, string level, string text) => new(new(re), kind, _ => level, _ => text);
-    static Rule R(string re, string kind, Func<System.Text.RegularExpressions.Match, string> level, Func<System.Text.RegularExpressions.Match, string> text) => new(new(re), kind, level, text);
-    static Rule R(string re, string kind, string level, Func<System.Text.RegularExpressions.Match, string> text) => new(new(re), kind, _ => level, text);
-
-    static double StallMs(System.Text.RegularExpressions.Match match) =>
-        double.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) && double.IsFinite(ms) ? ms : 0;
-
-    static readonly Rule[] LOG_RULES =
-    {
-        R(@"^main thread stall ([0-9]+)", "stall", m => StallMs(m) >= 2000 ? "bad" : "warn", m => "指挥舱卡住了 " + (StallMs(m) / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " 秒（界面没反应）"),
-        R(@"^child process gone \S+ (?!clean-exit)", "crash", "bad", "指挥舱内部有个进程崩溃了（已自动恢复）"),
-        R(@"^(uncaught|unhandled rejection)", "error", "warn", "程序里出了一个错误（已拦下，没影响使用的话可以不管）"),
-        R(@"^input wake (failed|gave up)", "input", "warn", "切到窗口后，网页输入框没接上输入法"),
-        R(@"^ime typing on commander no-field", "ime-frame", "warn", "按键落在了指挥舱自己身上、没进网页（左上角小框就是这种时候出现）"),
-        R(@"^hy exit", "hy", "warn", "本地混元翻译停止了（重启指挥舱会再启动）"),
-        R(@"^hy error", "hy", "warn", "本地混元翻译出错"),
-        R(@"^background saver (?!ready|saving|deep|normal|trim|unavailable)", "saver", "warn", "后台省电出错"),
-        R(@"^background saver unavailable", "saver", "info", "后台省电在这台电脑上用不了"),
-        R(@"^reload failed page", "reload", "info", "有网页没加载出来，已自动重新加载"),
-        R(@"^unpark waits: window not responding", "hung", "bad", "有个浏览器窗口没响应"),
-        R(@"^page crashed .* gave up", "page-crash", "bad", "有个网页 10 分钟里崩溃了 3 次以上，不再自动刷新（多半是电脑内存不够，关掉几个不用的窗口）"),
-        R(@"^page crashed .* reload \d+", "page-crash", "warn", "有个网页崩溃了，已自动刷新（内存紧张时容易出现）"),
-        R(@"^browser window gone (ads|bit)", "gone", "warn", "有个 ADS / 比特浏览器窗口自己关掉了（可能是浏览器崩溃）"),
-        R(@"^ui unresponsive", "ui", "warn", "指挥舱界面有一阵没反应"),
-        R(@"^ui process gone (?!clean-exit)", "ui", "bad", "指挥舱界面崩溃了（已自动重新加载）"),
-        R(@"^ui reload gave up", "ui", "bad", "指挥舱界面 5 分钟内崩溃了 3 次，不再自动重新加载，请重启指挥舱"),
-        R(@"^restore \S+:\S+ ", "restore", "warn", "启动时有窗口没恢复成功（可以在左边点它重新打开）"),
-        R(@"^slow reveal \S+ (\d+)", "slow", "info", m => "切换窗口慢（" + m.Groups[1].Value + " 毫秒）"),
-    };
-
-    readonly List<HealthIssue> issues = new();
-    const int max = 200;
-    const long mergeMs = 60000;
-
-    public static int Rank(string l) => l switch { "info" => 1, "warn" => 2, "bad" => 3, _ => 0 };
-
-    public HealthIssue Add(string kind, string level, string text, string detail = "")
-    {
-        lock (issues)
-        {
-            long t = Js.Now;
-            var prev = issues.FirstOrDefault(x => x.kind == kind && x.text == text && t - x.last < mergeMs);
-            if (prev != null) { prev.last = t; prev.count++; if (!string.IsNullOrEmpty(detail)) prev.detail = detail; if (Rank(level) > Rank(prev.level)) prev.level = level; return prev; }
-            var it = new HealthIssue { kind = kind, level = level, text = text, first = t, last = t, count = 1, detail = detail ?? "" };
-            issues.Add(it); if (issues.Count > max) issues.RemoveRange(0, issues.Count - max);
-            return it;
-        }
-    }
-
-    public HealthIssue FromLog(string line)
-    {
-        foreach (var r in LOG_RULES)
-        {
-            var m = r.re.Match(line); if (!m.Success) continue;
-            return Add(r.kind, r.level(m), r.text(m));
-        }
-        return null;
-    }
-
-    // 最近 windowMs 里最严重的一级（给侧栏的小圆点用）
-    public string Level(long windowMs = 10 * 60000)
-    {
-        lock (issues)
-        {
-            long t = Js.Now; string best = "ok";
-            foreach (var x in issues) if (t - x.last <= windowMs && x.kind != "mark" && Rank(x.level) > Rank(best)) best = x.level;
-            return best;
-        }
-    }
-
-    public List<HealthIssue> List() { lock (issues) { var l = issues.ToList(); l.Reverse(); return l; } }
-    public void Clear() { lock (issues) issues.Clear(); }
-    static string Iso(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'");
-    public List<object> ExportSafe() { lock (issues) return issues.Select(x => (object)new { kind = x.kind, level = x.level, first = Iso(x.first), last = Iso(x.last), count = x.count }).ToList(); }
 }
