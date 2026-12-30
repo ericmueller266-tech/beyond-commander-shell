@@ -16,11 +16,32 @@
    opts.signal=opts.signal?AbortSignal.any([opts.signal,controller.signal]):controller.signal;
    return listen.call(this,type,fn,opts);
  };
+ // A teardown list must not become the last owner of a detached conversation.
+ // Active DOM targets keep their observers live until the guard disconnects them.
+ const tracked=new WeakMap();
+ const reclaimed=typeof WeakRef==='function' && typeof FinalizationRegistry==='function'
+   ? new FinalizationRegistry(ref=>watches.delete(ref)) : null;
  for(const key of ['MutationObserver','IntersectionObserver','ResizeObserver']){
    const Base=globalThis[key];if(!Base)continue;
    globalThis[key]=class extends Base{
-     observe(...args){if(!closed){watches.add(this);super.observe(...args);}}
-     disconnect(){watches.delete(this);super.disconnect();}
+     observe(...args){
+       if(closed)return;
+       super.observe(...args);
+       if(tracked.has(this))return;
+       const ref=reclaimed?new WeakRef(this):{deref:()=>this};
+       tracked.set(this,ref);
+       watches.add(ref);
+       reclaimed?.register(this,ref,ref);
+     }
+     disconnect(){
+       const ref=tracked.get(this);
+       if(ref){
+         reclaimed?.unregister(ref);
+         tracked.delete(this);
+         watches.delete(ref);
+       }
+       super.disconnect();
+     }
    };
  }
  const repeat=window.setInterval.bind(window),later=window.setTimeout.bind(window);
@@ -263,7 +284,8 @@
    beat(guardOnly=false){if(closed||controller.signal.aborted)return false;until=performance.now()+12000;return guardOnly||ready();},
    stop(){closed=true;until=0;controller.abort();
      for(const id of intervals)clearInterval(id);
-     for(const observer of watches)observer.disconnect();
+     for(const ref of watches)ref.deref()?.disconnect();
+     watches.clear();
      document.querySelectorAll('[data-tr-owned],#wa-crm-panel,#wa-crm-toggle,#bt-ui5-style').forEach(n=>n.remove());
      document.documentElement?.removeAttribute('data-bt-crm');document.documentElement?.classList.remove('bt-railed','bt-dock-open');
      document.querySelectorAll('#ct-ui,#bt-dock,.ct-row[data-tr-owned]').forEach(n=>n.remove());},

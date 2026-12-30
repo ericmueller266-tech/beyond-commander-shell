@@ -425,6 +425,17 @@ internal static partial class Core
         if (calls != 2 || !states.SequenceEqual(["enabled"]))
             throw new Exception("manual recheck lost to the previous inspection");
         Console.WriteLine("PASS manual recheck ignores pending status and runs on next tick");
+
+        var queue = Enumerable.Range(0, 50).Select(_ => new Tab { type = "chrome" }).ToList();
+        var inspected = new List<Tab>();
+        var foreground = queue[^1];
+        var crowded = new PatchMonitor(t => { inspected.Add(t); return Task.FromResult("ready"); },
+            queue.Contains, (_, _, _) => { }, shown: t => t == foreground);
+        foreach (var t in queue) crowded.RecheckSoon(t, 0);
+        await crowded.tick(queue);
+        if (!inspected.SequenceEqual(new[] { foreground, queue[0], queue[1] }))
+            throw new Exception("Visible patch probe queued behind background pages or exceeded the batch limit");
+        Console.WriteLine("PASS visible page checked in first batch of 50 due windows");
     }
 
     static async Task CheckInjectionRepair()
@@ -458,7 +469,7 @@ internal static partial class Core
         var switching=new List<string>();
         JsonNode earlyRegistration=null;
         bool rejectLock=false,changeScope=false;
-        int covered=0;
+        int covered=0, readerRefusals=0;
         c=new Cdp(raw=>{
             var msg=JsonNode.Parse(raw);
             var method=J.S(msg,"method");
@@ -484,6 +495,13 @@ internal static partial class Core
                 return;
             }
             var expr=J.S(msg["params"],"expression");
+            if(method=="Runtime.evaluate" && expr=="("+ReadSendEditor+")" && J.IsFalse(msg["params"]["returnByValue"])){
+                // A browser that declines remote handles must keep its active
+                // session and use the normal one-shot checks.
+                readerRefusals++;
+                c.Receive(J.Stringify(new{id=(int)msg["id"],error=new{code=-32000,message="unsupported handle"}}));
+                return;
+            }
             if(expr==inputLockSource.Value && J.N0(msg["params"],"contextId")==87){
                 covered++;
                 c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{result=new{type="undefined"}}}));
@@ -505,6 +523,7 @@ internal static partial class Core
             await CheckManualRecheck();
             await CheckWaRepair();
             await CheckSendEditorReasons();
+            await CheckEditorReader();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
             await CheckGreenRecovery();
             await CheckBrowserRecovery();
@@ -575,6 +594,8 @@ internal static partial class Core
                     throw new Exception("stale hello after reconnect");
                 await handlePatchMessage(page,43,hello);
                 if(!DraftSessionReady(page,43,key))throw new Exception("replayed handshake");
+                if(readerRefusals!=2 || page.editorReader!=null || c.Closed)
+                    throw new Exception("unsupported handles or stale hello changed session");
                 c.pages.Remove(sid);
                 if(DraftSessionReady(page,43,key))throw new Exception("detached session");
                 sdLinks[key]=page;
@@ -590,6 +611,21 @@ internal static partial class Core
             foreach(var host in new[]{"usc1.badoo.com","badoo.com","www.badoo.com","euw4.badoo.com"})
                 if(!CHAT_URL.IsMatch($"https://{host}/pt-BR/messages/42") || CHAT_URL.IsMatch($"https://{host}/messages/?q=1") ||
                    CHAT_URL.IsMatch($"https://{host}/messages/"))throw new Exception("Badoo chat detection");
+            foreach(var (url,expected) in new[]{
+                ("https://eu-1.chat.example.test/messages/42",true),
+                ("https://example.test/messages/42",false),
+                ("http://uk.example.test/messages/42",false),
+                ("https://uk.example.test/other/messages/42",false),
+                ("https://uk.example.test.invalid/messages/42",false),
+                ("https://other.test/messages/uk.example.test/messages/42",false),
+                ("https://uk.badoo.com/messages/42",false)})
+                if(MatchesChatDocument(new Uri(url),"*.example.test/messages/*")!=expected)
+                    throw new Exception("regional document path or domain mismatch");
+            foreach(var (url,expected) in new[]{
+                ("https://uk.badoo.com/messages/42",true),("https://evilbadoo.com/messages/42",false),
+                ("https://web.telegram.org/a/42",true),("https://web.telegram.org/else",false)})
+                if(ChatDocuments.Any(pattern=>MatchesChatDocument(new Uri(url),pattern))!=expected)
+                    throw new Exception("unexpected document scope");
             foreach(var resource in new[]{0,-1,5})
                 try { GuardClient.ReadAsset("",resource); throw new Exception("invalid resource"); }
                 catch(ArgumentOutOfRangeException) { }
@@ -1512,6 +1548,7 @@ internal static partial class Core
 
     static void CheckDownloadList(MainForm owner)
     {
+        CheckDownloadBubble();
         var dir=Directory.CreateTempSubdirectory("download-list-");
         var conn=new Cdp(_=>{}){downloadFolder=dir.FullName};
         var tab=new Tab {id=12,pipe=conn,type="chrome"};
@@ -1569,6 +1606,13 @@ internal static partial class Core
             menuWin=null;
             if(!CanShowDownloads(conn)||DownloadRows(conn).AsArray().Count!=2)
                 throw new Exception("missing files after unlock");
+            var selected=conn.recentDownloads[0];
+            if(selected.Id!=second || DownloadLocation(selected.Path).Arguments!="/select,\""+Path.Combine(dir.FullName,"fixture (1).txt")+"\""
+                || downloadMenu!=null || menuDone!=null || !W.IsWindowEnabled(owner.Handle))
+                throw new Exception("manual selection must use the final filename only");
+            File.Move(selected.Path,Path.Combine(dir.FullName,"moved.txt"));
+            try { DownloadLocation(selected.Path);throw new Exception("missing item opened an unrelated path"); }
+            catch(FileNotFoundException) {}
             string live=Begin();
             for(int i=0;i<32;i++)Progress(Begin(),"canceled");
             if(conn.recentDownloads.Count!=31||conn.downloads.Count!=1||conn.downloads[live].State!="inProgress")

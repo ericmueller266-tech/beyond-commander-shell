@@ -8,7 +8,7 @@ function manualContext(editor, button) {
         adapter.route(button)?.editor !== editor || draftConflict(editor) || !chinese(editor)) return null;
     if (button.dispatchEvent(new Event('bt-verify-manual-intent',{bubbles:true,cancelable:true}))) return null;
     const scope = editor.closest('form,footer,[role="dialog"]') || editor.parentElement;
-    if (quoteInfo(editor).nodes.length || scope?.querySelector('[data-testid*="attachment-preview" i],[data-testid*="media-preview" i]') ||
+    if (hasQuote(editor) || scope?.querySelector('[data-testid*="attachment-preview" i],[data-testid*="media-preview" i]') ||
         [...(scope?.querySelectorAll('input[type="file"]') || [])].some(field => field.files?.length)) return null;
     return true;
 }
@@ -208,24 +208,11 @@ function popupRoute(target) {
     return [];
 }
 
-// ---- 3. 引用块检查：被引用的消息含中文时，对方会在引用框里看到它 ----
+// 手动确认仅支持纯文字。引用是否存在只影响手动入口，不参与正文语言判断。
 const QUOTE_SEL = '[data-testid*="quote" i],[data-testid*="reply" i],[aria-label*="repl" i],[aria-label*="回复"],[aria-label*="回覆"],[aria-label*="返信"]';
 const QUOTE_SKIP = '.message-in,.message-out,[data-message-id],[role="row"],[role="log"],[data-testid="conversation-panel-messages"],[data-tr-owned]';
 const REPLY_HEAD = /^(?:replying to|reply to|正在回复|回复|回覆|正在回覆|返信先|返信中|responder a|respondiendo a|répondre à|antworten)/i;
-// 按文本节点分段（不依赖 innerText 的换行：作者名和正文即使是并排的行内元素也能分开）
-function textSegments(c) {
-    const out = [];
-    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
-        const t = (n.nodeValue || '').trim();
-        if (!t) continue;
-        const pe = n.parentElement;
-        if (!pe || pe.closest('button,[role="button"],svg,script,style,[data-tr-owned]')) continue;
-        out.push(t);
-    }
-    return out;
-}
-function quoteInfo(editor) {
+function hasQuote(editor) {
     const er = editor.getBoundingClientRect();
     let root = editor.closest('footer');
     if (!root) { root = editor; for (let i = 0; i < 7 && root.parentElement && root.parentElement !== document.body; i++) root = root.parentElement; }
@@ -235,22 +222,13 @@ function quoteInfo(editor) {
         const t = (el.textContent || '').trim();
         if (t && t.length < 80 && REPLY_HEAD.test(t)) cands.add(el.parentElement);
     }
-    const out = { chinese: false, key: '', nodes: [] };
     for (const c of cands) {
         if (c.contains(editor) || editor.contains(c) || c.closest(QUOTE_SKIP) || c.matches('button,[role="button"],input,svg')) continue;
         const r = c.getBoundingClientRect();
         // 引用框紧贴在输入框正上方；聊天记录里的引用不算。
         if (!r.width || !r.height || r.bottom > er.top + 8 || er.top - r.bottom > 200 || r.right <= er.left || r.left >= er.right) continue;
-        const segs = textSegments(c);
-        const body = segs;
-        out.nodes.push(c.outerHTML.slice(0, 400));
-        if (!out.chinese && body.some(l => forbidden.test(l))) { out.chinese = true; out.key = body.join('|'); }
+        return true;
     }
-    return out;
-}
-// R81：不再因为引用里有中文而拦。被引用的是对方（或自己已经发出）的消息，对方本来就看得到，
-// 拦了反而没法单独回复对方发来的中文消息。只检查自己要发出去的文字。
-function quoteGate(editor, e) {
     return false;
 }
 
@@ -263,12 +241,7 @@ window.addEventListener('keydown', e => {
         const editing = e.isComposing || e.keyCode === 229;
         const newline = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
         if (chinese(pop)) { block(e, editing || newline); if (!editing && !newline && !e.repeat) notice(POPUP_MSG); return; }
-        if (plainEnter(e)) quoteGate(pop, e);
-        return;
     }
-    if (!plainEnter(e)) return;
-    const el = adapter.editorAt(e.target);
-    if (el && !chinese(el)) quoteGate(el, e);
 }, true);
 window.addEventListener('keyup', e => {
     if (e.key === 'Enter' && !editingField(e) && chinese(popupEditorAt(e.target))) e.stopImmediatePropagation();
@@ -278,13 +251,7 @@ window.addEventListener('click', e => {
     const list = popupRoute(e.target);
     if (list.length) {
         if (list.some(chinese)) { block(e); if (e.detail <= 1) notice(POPUP_MSG); return; }
-        list.some(el => quoteGate(el, e));
-        return;
     }
-    // 完整页面：翻译脚本确认后会用程序点击发送按钮，最终都会落到这里。
-    const r = adapter.route(e.target);
-    if (r?.kind === 'text') quoteGate(r.editor, e);
-    else r?.editors.some(el => quoteGate(el, e));
 }, true);
 
 // ---- 调试探针：在页面控制台执行 localStorage['bt-guard-debug']='1' 后刷新，再用 __btGuardProbe() ----
@@ -293,7 +260,7 @@ try {
         window.__btGuardProbe = () => {
             const ae = document.activeElement;
             const ed = adapter.editorAt(ae) || popupEditorAt(ae);
-            const q = ed ? quoteInfo(ed) : null;
+            const q = ed ? hasQuote(ed) : null;
             const out = { host: location.hostname, surface: adapter.active() ? 'full' : popupSurface() ? 'popup' : 'none',
                 editor: ed ? ed.tagName : null, quote: !!q };
             console.log('[BT-GUARD-PROBE]', out);
@@ -391,8 +358,8 @@ function protectControl(e) {
     // Media buttons, including icon-only submits, may share a caption or quote with a form.
     const associated = form ? adapter.editors().filter(el => form.contains(el) && !contactControl(el)) :
         route?.kind === 'media' ? adapter.editors().filter(el => el.closest('[role="dialog"],footer')?.contains(b)) : [];
-    if (associated.some(chinese) || associated.some(el => quoteInfo(el).chinese)) {
-        block(e); if (e.type === 'click') notice('发送区的文字或引用含汉字，已拦截。');
+    if (associated.some(chinese)) {
+        block(e); if (e.type === 'click') notice('发送正文含汉字或无法核对，已拦截。');
     }
 }
 for (const type of ['pointerdown','mousedown','pointerup','mouseup','touchstart','touchend','click']) {
@@ -404,13 +371,13 @@ window.addEventListener('submit', e => {
     const fields = unknownFields(e.target);
     if (fields.length) { block(e); scReport(fields[0], 'submit'); return; }
     const editors = adapter.editors().filter(el => e.target.contains(el) && !contactControl(el));
-    if (editors.some(chinese) || editors.some(el => quoteInfo(el).chinese)) block(e);
+    if (editors.some(chinese)) block(e);
 }, true);
 for (const key of ['keypress','keyup']) {
     window.addEventListener(key, e => {
         if (!plainEnter(e)) return;
         const el = chatEditor(eventTarget(e));
-        if (el && (chinese(el) || quoteInfo(el).chinese)) block(e);
+        if (el && chinese(el)) block(e);
     },true);
 }
 document.addEventListener('bt-strict-send-guard-ready', e => e.preventDefault(), true);

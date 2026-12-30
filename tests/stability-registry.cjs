@@ -16,6 +16,7 @@ test('historical regression references still resolve; P0 entries name an actual 
     assert.match(priority,/^(P[0-3]|重点复查|构建失败|回归)$/);
     assert.match(file,/^(tests|src|installer)\/(?!.*\.\.)[\w./-]+$/);
     if(!sources.has(file)) sources.set(file,fs.readFileSync(path.join(__dirname,'..',file),'utf8'));
+    if (id==='R04'||id==='R06') assert.equal(sources.get(file).split(anchor).length,2,id+' requires one assertion');
     if(priority==='P0') {
       assert(file.startsWith('tests/'),id);
       assert.notEqual(anchor,'-',id);
@@ -27,6 +28,7 @@ test('historical regression references still resolve; P0 entries name an actual 
   // Historical IDs stay addressable when cases move or share a parameterized test.
   const ids = (prefix,count,pad=1)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(pad,'0'));
   for(const id of [
+    ...ids('794-W',6),...ids('794-D',3),...ids('794-M',8),...ids('794-G',7),...ids('794-P',3),...ids('794-C',5),'794-S1',
     '775-GV','775-UI','775-EM','779-F1','779-P1','779-U1',
     ...ids('779-L',5),
     ...ids('779-W',8),'779-Z1','779-P2','779-P3','779-I1','779-I2','779-T2','779-M2','779-C1',
@@ -39,7 +41,7 @@ test('historical regression references still resolve; P0 entries name an actual 
     ...'G1 G2 G3 A1 D1 F1 D2 M1 L1 S1 S2 Q1 Q2 W1 R1 H1 I1 Z1 T1 P1 N1 K1 D3 L2 Q3 H2 G4 S3 S4 D4 U1 M2 S5 U2 H3 T2 S6 Q4 U3 T3 D5 P2 U4 U5 S7 U6 U7 U8 U9 U10 U11'.split(' ').map(k=>'769-'+k)
   ]) assert(cases.has(id),id+' missing');
   for(const id of [
-    ...ids('779-D',15),'779-S3','779-V1','779-K1','779-K3',
+    '794-C1','794-C3','794-C5','794-D1','794-W2',...ids('779-D',15),'779-S3','779-V1','779-K1','779-K3',
     '746-23','746-24','746-25','746-33','746-35','749-R1','749-R2',...ids('749-C',3),
     ...ids('755-D',3),...ids('761-S',4),'761-S7','761-S8',...ids('761-D',7,2),'761-D12',
     '761-B1','761-B2','R01','R02','R08','R09','R10','769-G1','769-G2','769-G3','769-A1','769-D1','769-S1','769-S2','769-D4','769-D5'
@@ -65,7 +67,9 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
   for(const option of plan('weekly','2026-12-27')) assert.throws(()=>checkResult(option,''));
   checkResult('--seed=10','PASS 10 130 operations 12 independent simulated submissions\n');
   assert.throws(()=>checkResult('--seed=11','PASS 10 130 operations 12 independent simulated submissions\n'));
-  checkResult('--soak=1','PASS round 1 events 12 elapsedMs 90');
+  const resource={heapMiB:100,nodes:100,listeners:50,processes:16,cpuMs:10,rssMiB:2000,anonymousMiB:900,privateMiB:800};
+  checkResult('--soak=1','RESOURCES 1 '+JSON.stringify(resource)+'\nPASS round 1 events 12 elapsedMs 90');
+  assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs 90'),/missing soak/);
   assert.throws(()=>checkResult('--soak=2','PASS round 1 events 12 elapsedMs 90'));
   assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs '));
   assert.throws(()=>checkResult('--fixed','PASS 12 pages, 60 selections,'));
@@ -73,7 +77,20 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
   assert.throws(()=>checkResult('--load-full','LOAD {"pages":50}'));
   const report=[1,5,10,20,25,30,50].map(pages=>'LOAD '+JSON.stringify({pages,actionsMs:30,readyMs:25,
     fillMs:2,sendMs:3,fillP95Ms:4,sendP95Ms:6,heapMiB:24,retainedMiB:14,longTasks:0})).join('\n');
-  checkResult('--load-full',report);
+  assert.throws(()=>checkResult('--load-full',report),/missing samples/);
   for(const key of ['fillP95Ms','sendP95Ms','retainedMiB'])
     assert.throws(()=>checkResult('--load-full',report.replace(key,'missing')));
+});
+
+test('distinguishes warm-up from sustained late memory growth',()=>{
+  const {verifySoak}=require('./e2e/performance-evidence.cjs');
+  const rows=(step,privateStep=4)=>[1,...Array.from({length:16},(_,i)=>50*(i+1)),834].map((r,i)=>
+    'RESOURCES '+r+' '+JSON.stringify({rssMiB:2000,anonymousMiB:i===0?400:900+step*i,privateMiB:i===0?350:800+privateStep*i,
+      heapMiB:200,listeners:3,nodes:100,processes:4,cpuMs:100}));
+  verifySoak(rows(4),834);
+  assert.throws(()=>verifySoak(rows(4).slice(1),834),/missing soak/);
+  if(process.platform==='linux'){
+    assert.throws(()=>verifySoak(rows(30),834),/sustained late anonymous/);
+    assert.throws(()=>verifySoak(rows(4,30),834),/sustained late private/);
+  }
 });

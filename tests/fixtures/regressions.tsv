@@ -109,7 +109,7 @@
 749-S4	P2	窄屏渲染	tests/e2e/signal-translation-panels.cjs	translation controls dock vertically
 749-S5	P1	窄屏联系人	tests/e2e/signal-translation-panels.cjs	recipient visible alongside account and expanded rail
 749-C1	P0	同一会话编号跨账号隔离草稿与语言	tests/e2e/sites-send-safety.cjs	field.value==='共享编号草稿 '+path
-749-C2	P0	局部拆卸后重建工具栏保留草稿	tests/e2e/safe-composer.cjs	mode==='tab-and-root'
+749-C2	P0	局部拆卸后重建工具栏保留草稿	tests/e2e/safe-composer.cjs	assert.equal((await ui.snapshot()).field.value,'Reply in B','remount '+mode)
 749-C3	P0	相册改选和 srcset 变化取消配文	tests/e2e/wa-send-safety.cjs	['source','attachment','selection','srcset']
 749-C4	P1	跨区文件输入框	tests/e2e/sites-send-safety.cjs	assert.equal(state.file,mode==='other'?undefined:'previous.mp4',mode)
 749-C5	P2	引用与失联	tests/e2e/signal-desktop.cjs	assert.ok(log.includes('lost hello') && log.includes('hello'))
@@ -130,7 +130,7 @@
 761-async	构建失败	未读双行重排	tests/unread-card/Program.cs	async two-line resize restacks reply
 761-S1	P0	WhatsApp 保存前修改原消息或图片表情	tests/e2e/safe-composer.cjs	edit preview body, emoji and identity changes cancel save
 761-S2	P0	次级编辑弹窗图片表情变更	tests/e2e/sites-send-safety.cjs	media and edit isolation, changed image emoji
-761-S3	P0	加载时禁止未核验的编辑确认	tests/e2e/sites-send-safety.cjs	[saves,picks]),[0,1]
+761-S3	P0	加载时禁止未核验的编辑确认	tests/e2e/sites-send-safety.cjs	assert.deepEqual(await page.evaluate(()=>[saves,picks]),[0,1],site+' startup edit')
 761-S4	P0	最终复核时收件人改变	tests/e2e/sites-send-safety.cjs	native recipient change, missing ID and display-only navigation
 761-C1	P3	启动锁和兼容入口清理	tests/e2e/bundle-references.cjs	-
 761-D01	P0	多页保存不能覆盖先写入的跟进	tests/e2e/crm-no-loss.cjs	两页交错写入不得覆盖另一页
@@ -175,9 +175,9 @@
 R01	P0	备份完成后其他页新增跟进时取消整体替换	tests/e2e/crm-no-loss.cjs	面板备份后另一页已保存的跟进不得被整体替换
 R02	P0	翻译偏好并发保存后不允许旧整包导入和撤销	tests/launch/StorageSnapshots.cs	Stale undo erased an acknowledged settings change
 R03	P1	释放未结束时不能提前收回	tests/launch/BrowserProfiles.cs	释放期间的右键收回、侧栏点击、失败回滚与重试
-R04	P1	未读卡禁止跨页面复用摘要	tests/unread-card/Program.cs	CheckPreviewSource
+R04	P1	未读卡禁止跨页面复用摘要	tests/unread-card/Program.cs	新页面读取失败沿用了旧页面的消息摘要
 R05	P2	退出独立窗口后保留绿色设置	tests/e2e/green-mode.cjs	收回后沿用独立设置
-R06	P1	收回后迟到的列表不能在旧窗口补开标签	tests/launch/BrowserProfiles.cs	CheckTabRestoreOwnership
+R06	P1	收回后迟到的列表不能在旧窗口补开标签	tests/launch/BrowserProfiles.cs	收回期间旧的列表回执仍能补开网页
 R07	P2	Signal 网页点击发送后可连续打字且不抢焦点	tests/e2e/signal-translation-panels.cjs	button focus recovery and deliberate focus change
 R08	P0	编辑核验中原文换段或插入空段时不能保存	tests/e2e/safe-composer.cjs	paragraph changes cancel save
 R09	P0	Signal 附件未读完时阻止单发配文，读完后再次确认只发一份	tests/e2e/signal-translation-panels.cjs	caption cannot leave before its attachment
@@ -219,7 +219,7 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 769-Q2	回归	消息菜单选反应和更换或取消引用时逐帧保留选区	tests/e2e/safe-composer.cjs	menu actions preserve the selected draft range
 769-W1	P1	内嵌浏览器激活瞬间谷歌翻译框仍在上方并保留浏览器输入焦点	tests/launch/GoogleMini.cs	browser covered the tool during activation
 769-G3	P0	Google Voice 已选图片旁的加载占位不能夹带未确认附件	tests/e2e/gv-layout.cjs	a spinner with a hidden image cannot join an approved MMS
-769-S2	P0	Signal 资料目录互相包含时拒绝递归清理及迁移	tests/signal-panel-store/StabilityTests.cs	Nested account must survive cleanup
+769-S2	P0	Signal 资料目录互相包含时拒绝递归清理及迁移	tests/signal-panel-store/StabilityTests.cs	if (!rejected || !File.Exists(marker) || File.Exists(ledger))
 769-R1	P1	嵌套表单旁的稳定引用可回复，核验中换回同一引用仍须保留原稿	tests/e2e/sites-send-safety.cjs	stable sibling reply sends only the confirmed text
 769-H1	P1	无按钮回车仅放行当前安全框核准的中日粤正文且拒绝回放	tests/e2e/sites-send-safety.cjs	confirmed Han body on Enter-only path
 769-I1	P1	回退目标文件与目录冲突时复制前停止，排除冲突可重试	tests/upgrade-panel-flag.ps1	Rollback mixed versions on a file/directory conflict
@@ -316,3 +316,36 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 779-L3	P2	收起时避免在每个页面提前创建整套设置	tests/e2e/listen-pane.cjs	未打开翻译设置时不创建隐藏控件
 779-L4	P2	历史列表节点增删、属性和文本变化后刷新收集结果	tests/e2e/history-scan-benchmark.cjs	缓存的历史消息列表已失效
 779-L5	P1	监测多页面输入、发送耗时和内存	tests/performance-budget.cjs	rejects sustained load and memory regressions
+794-M1	P1	移除工具栏后释放尺寸观察器并支持恢复	tests/e2e/composer-lifetime.cjs	removed toolbar retains a composer observer
+794-M2	P1	选字后不持有已丢弃编辑器	tests/send-gate.cjs	IME keeps detached editor alive
+794-G1	P1	原始样本与资源和输入分段核对	tests/performance-budget.cjs	rejects forged peaks
+794-G2	P1	重复单条极慢和单路持续变慢	tests/performance-budget.cjs	detects recurring isolated slow sends
+794-G3	P1	长测样本完整性和后段持续增长	tests/stability-registry.cjs	distinguishes warm-up
+794-P1	P2	稳定重绘不重复写入输入提示、辅助功能、可见性和读写状态	tests/e2e/composer-render.cjs	stable layout must not rewrite composer labels, visibility or input state
+794-M3	P1	断线期间超时写入和取消请求在重连后不重放	tests/e2e/runtime-queue.cjs	reconnect must not replay expired writes or aborted fetches
+794-M4	P1	Signal 旧工具栏可回收且存活观察器随守护退出	tests/e2e/runtime-queue.cjs	observer registry must not pin discarded desktop editors
+794-G4	P1	高负载关闭后全部页面和隔离上下文已释放，资源汇总可逐页复算	tests/performance-budget.cjs	detects retained contexts
+794-M5	P2	宿主响应编码只读取有效字节，不重复分配整段响应	tests/launch/PatchBuffers.cs	redundant full response copy after final read
+794-D1	P0	主文件被占用或只读时保存失败必须保住上一份独立备份，解锁后可以重试	tests/securefile/Interrupted.cs	preserves prior backup
+794-D2	P1	POF 后台刷新保护未写配文的附件和已选文件	tests/e2e/sites-send-safety.cjs	keep a staged preview after the file input is cleared
+794-M6	P2	关闭工具箱释放列表，重开不丢术语或现有草稿	tests/e2e/composer-lifetime.cjs	closed toolbox retained a rendered library
+794-W1	P1	WhatsApp 查看收到的媒体时隐藏安全框，切图不发稿，关闭后保留原会话草稿	tests/e2e/media-viewer.cjs	viewer must hide the chat composer and shield
+794-M7	P1	从工具箱填入安全草稿时核对焦点和其他弹窗	tests/e2e/composer-lifetime.cjs	unrelated modal must keep the draft unchanged
+794-D3	P1	受管下载不自动弹出失效的暂存条目，工具栏仍可定位同名下载	tests/launch/DownloadBubble.cs	native download bubble exposes the staging name
+794-W2	P0	按住翻译期间回执到达，松手不得自动确认后来出现的译文	tests/e2e/safe-composer.cjs	pressing Translate must not confirm a later translation
+794-W3	P2	首次显示确认发送时绿盾同步显示目标语言	tests/e2e/signal-picker-focus.cjs	first confirmation must already identify the reviewed language
+794-P2	P2	POF 长列表避免反复枚举实时子集合，换序后保留可见正文	tests/e2e/pof-membership.cjs	stable long POF lists must not enumerate live children again
+794-C1	P0	同名会话没有可靠编号时不自动展示另一人的客户资料	tests/e2e/crm-identity.cjs	name-only binding exposed another customer
+794-C2	P1	会话标题与旧消息身份冲突时不得绑定错误别名	tests/e2e/crm-identity.cjs	['88888888@lid'],undefined
+794-C3	P0	旧手机号和新私密编号短暂共存时禁止新建客户别名或自动合并	tests/e2e/crm-identity.cjs	mixed message rows must not link two customers
+794-M8	P2	相同客户快照共享存储，分叉后仍按各窗口独立合并	tests/launch/StorageSnapshots.cs	50 matching browser snapshots share one immutable payload
+794-W4	P1	点击发送时只核验待发正文，不因引用含中文拒绝正常回复	tests/e2e/sites-send-safety.cjs	quote language is independent of the reviewed body on click
+794-W5	P1	复用读稿函数时仍逐次读取编辑器现场内容	tests/e2e/safe-composer.cjs	independent editor checks use the registered browser reader
+794-W6	P1	失效的读稿句柄不得继续使用，导航后释放	tests/launch/EditorReader.cs	remote editor reader checks fresh tags, expires and releases on navigation
+794-P3	P1	长列表在关闭气泡翻译时仍提醒单字中文与复用行	tests/e2e/sites-bubbles.cjs	single Han and recycled messages with translation off
+794-G5	P1	通配域名仍遵守站点范围和会话路径	tests/launch/Program.cs	MatchesChatDocument(new Uri(url),"*.example.test/messages/*")
+794-G6	P1	高负载下核验私有内存原始样本，限制跨版本退化和长测后半段持续增长	tests/performance-budget.cjs	privateMiB differs from raw counters
+794-G7	P1	当前窗口检查不能排在五十个后台窗口之后	tests/launch/Program.cs	PASS visible page checked in first batch of 50 due windows
+794-C4	P1	多个页面并发保存联系人别名时合并不同编号	tests/e2e/wa-bare-ids.cjs	不同页面同时记住客户编号不覆盖彼此
+794-C5	P0	Signal 资料或备注被锁时两份内容都要保留并支持重试	tests/signal-panel-store/ReadDiffTests.cs	followup: retry after unlock commits both changes once
+794-S1	P1	Signal 拦下残缺表情且正常表情只发送一次	tests/signal-panel-store/ReadDiffTests.cs	paired emoji reaches bridge once

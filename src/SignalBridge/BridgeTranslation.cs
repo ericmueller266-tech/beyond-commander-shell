@@ -350,10 +350,10 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             provider = requested;
             string text = Field(input,"text"), to = Field(input,"to","en"), key = Field(input,"key"), mode = Field(input,"mode","translate");
             var context = input.ContainsKey("context") ? input["context"] as JsonArray : new JsonArray();
-            if (text.Length > 16000 || JsTrim(text).Length == 0 || !Languages.Contains(to) || key.Length > 4096 ||
+            if (text.Length > 16000 || !JsCompat.WellFormedText(text) || JsTrim(text).Length == 0 || !Languages.Contains(to) || key.Length > 4096 ||
                 Field(input,"model").Length > 200 || mode is not ("translate" or "reply") ||
                 context == null || context.Count > (mode == "reply" ? 8 : 12) ||
-                context.Any(x => !IsString(x,out var v) || v.Length > 4000)) throw new Failure(Invalid);
+                context.Any(x => !IsString(x,out var v) || v.Length > 4000 || !JsCompat.WellFormedText(v))) throw new Failure(Invalid);
             bool manual = mode == "translate" && (input["manual"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled || Truthy(input["cache"]?["force"]));
             bool interactive = manual || mode == "reply" || input["interactive"] is JsonValue priority && priority.TryGetValue<bool>(out var high) && high;
             var isolation = new Isolation(text + "\n" + string.Join("\n",context.Select(x=>(string)x)) + "\n" + Field(input,"prompt"));

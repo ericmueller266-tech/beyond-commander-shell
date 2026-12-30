@@ -184,7 +184,18 @@ internal sealed class ContactStore
 
     static JsonObject Empty() => new() { ["revision"] = 0, ["fields"] = new JsonObject(), ["records"] = new JsonArray() };
 
-    public JsonObject Write(string id, JsonNode input)
+    // 读写都先锁资料、再锁备注。组合读取不能跨过另一次桌面保存。
+    internal JsonObject ReadWithNote(string id, Func<string> readNote)
+    {
+        lock (gate)
+        {
+            var result = Read(id);
+            result["fields"]["notes"] = readNote();
+            return result;
+        }
+    }
+
+    public JsonObject Write(string id, JsonNode input, Action<Action> withNote = null)
     {
         lock (gate)
         {
@@ -222,7 +233,10 @@ internal sealed class ContactStore
             var next = new JsonObject { ["revision"] = oldRevision + 1, ["fields"] = fields, ["records"] = records, ["updatedAt"] = (double)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
             System.IO.Directory.CreateDirectory(Directory);
             string file = FileFor(id);
-            JsCompat.WriteDurable(file, file + "." + Guid.NewGuid() + ".tmp", JsCompat.Utf8.GetBytes(JsCompat.Stringify(next)));
+            void Commit() => JsCompat.WriteDurable(file, file + "." + Guid.NewGuid() + ".tmp", JsCompat.Utf8.GetBytes(JsCompat.Stringify(next)));
+            // 只有资料版本、字段和记录都校验通过，才可以进入备注的提交区。
+            if (withNote == null) Commit();
+            else withNote(Commit);
             RememberZone(Path.GetFileName(file), next);
             return next;
         }

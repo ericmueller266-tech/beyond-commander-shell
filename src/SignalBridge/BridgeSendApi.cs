@@ -33,6 +33,7 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
     // Script=Han ranges from the bundled Node runtime plus public/han-guard.js punctuation.
     internal static string ChineseProblem(string text)
     {
+        if (!WellFormedText(text)) return "文字或表情不完整，请重新输入。";
         var hits = new List<Rune>(6);
         foreach (var ch in text.Normalize().EnumerateRunes())
         {
@@ -169,6 +170,7 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
         }
         if (body==null) return Bad("invalid-body");
         ct.ThrowIfCancellationRequested();
+        if (IsString(body["text"],out var draft) && !WellFormedText(draft)) return Bad("invalid-text");
         if (action=="review") return Review(body);
         if (action=="react")
         {

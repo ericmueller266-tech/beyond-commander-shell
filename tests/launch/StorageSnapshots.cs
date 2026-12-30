@@ -12,6 +12,32 @@ internal static partial class Core
             string file = Path.Combine(root, "crm-hub.json");
             const string live = """{"u":{"name":"Keep","records":[]}}""";
             const string older = """{"contacts":{"other":{}}}""";
+            // An acknowledged empty table must stay distinct from no snapshot.
+            // Multiple windows may share bytes but never a mutable edit.
+            var tables = new JsonObject();
+            for (int i=0;i<50;i++) tables["window-"+i]=JsonNode.Parse(live);
+            var index=new CrmBaselines(tables);
+            if (index.Count!=50 || index.DistinctSnapshots!=1 || index.Contains("new") ||
+                index.Read("new")!=null || index.Set("window-0",JsonNode.Parse(live).AsObject()))
+                throw new Exception("Identical CRM snapshots not shared");
+            var edited=index.Read("window-0");
+            edited["u"]["name"]="独立 📁";
+            if (!index.Set("window-0",edited) || !index.Set("empty",new JsonObject()) ||
+                index.DistinctSnapshots!=3 || index.Read("empty").Count!=0)
+                throw new Exception("CRM snapshot replacement or empty base lost");
+            edited["u"]["name"]="late edit";
+            var data=new JsonObject{["contacts"]=JsonNode.Parse(live),["rev"]=5,["future"]=null};
+            string roundtrip=Path.Combine(root,"many.json");
+            DurableFile.Write(roundtrip,SecureFile.Protect(index.Serialize(data)),keepBak:true);
+            var restored=ReadCrmHub(roundtrip,out bool repaired);
+            var after=restored["bases"].AsObject();
+            if (repaired || after.Count!=51 || !restored.ContainsKey("future") ||
+                restored["rev"].GetValue<int>()!=5 || after["empty"].AsObject().Count!=0 ||
+                after["window-0"]["u"]["name"].GetValue<string>()!="独立 📁" ||
+                !JsonNode.DeepEquals(after["window-1"],data["contacts"]) ||
+                !index.Set("window-0",index.Read("window-1")) || index.DistinctSnapshots!=2)
+                throw new Exception("CRM baselines changed across encrypted v1 round-trip");
+            Console.WriteLine("PASS 50 matching browser snapshots share one immutable payload and preserve divergent edits");
             foreach (var bad in new[] {
                 """{"u":{"name":"Keep","records":[null]}}""",
                 """{"u":{"records":[{"id":"r","content":"a"},{"id":"r","content":"b"}]}}""",
@@ -180,6 +206,17 @@ internal static partial class Core
             store = PatchStore.For(key);
             RejectStale(revision);
             Console.WriteLine("PASS stale CRM write refused across edits, deletion and environment recreation");
+            string aliases = store.AliasRevision, contactsVersion = store.CrmRevision;
+            store.Set(new JsonObject { [PatchStore.AliasKey] = new JsonObject { ["first"] = "saved" } }, aliases);
+            try
+            {
+                store.Set(new JsonObject { [PatchStore.AliasKey] = new JsonObject() }, aliases);
+                throw new Exception("Stale alias snapshot accepted");
+            }
+            catch (InvalidOperationException e) when (e.Message.Contains("其他页面")) { }
+            if (store.CrmRevision != contactsVersion || (string)store.Get(false, [PatchStore.AliasKey])[PatchStore.AliasKey]["first"] != "saved")
+                throw new Exception("Learning one alias invalidated a contact edit or lost the earlier mapping");
+            store.Remove([PatchStore.AliasKey]);
             const string undo = "bt:data:before-import";
             string added = AiKeys.TranslateConfigPrefix + "https://new.test";
             store.Set(new JsonObject { [undo] = "prior", [added] = "setting" });

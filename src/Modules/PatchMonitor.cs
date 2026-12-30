@@ -66,8 +66,10 @@ internal sealed class PatchMonitor
         var tabs = tabsIn.Where(t => !t.ordinary && (t.type is "chrome" or "ads" or "bit")).ToList();
         long time = Js.Now;
         foreach (var t in tabs) if (rec(t) == null) watch(t);
-        foreach (var t in tabs) { var r = rec(t); if (r != null && shown(t) && r.due - time > 20000) r.due = time + 3000; }
-        var due = tabs.Where(t => rec(t) is Rec r && r.due <= time).OrderBy(t => rec(t).due).Take(3).ToList();
+        // 一批最多检查三个窗口。当前页到期时优先，避免排在几十个后台窗口之后。
+        foreach (var t in tabs) { var r = rec(t); if (r != null && r.due - time > 20000 && shown(t)) r.due = time + 3000; }
+        var due = tabs.Where(t => rec(t) is Rec r && r.due <= time)
+            .OrderByDescending(shown).ThenBy(t => rec(t).due).Take(3).ToList();
         if (due.Count == 0) return;
         busy = true;
         try

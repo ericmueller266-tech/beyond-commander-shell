@@ -128,11 +128,46 @@ internal sealed class LocalNotesStore
             // 预览头仍可读时正文也可能已损坏。校验和版本比较共用同一份正文。
             string current = Read(id);
             if (checkBase && (!JsCompat.IsString(expected, out string text) || current != text)) return false;
-            System.IO.Directory.CreateDirectory(Directory);
-            string file = FileFor(id), temp = file + "." + Environment.ProcessId + "." + Guid.NewGuid() + ".tmp";
-            string header = JsCompat.Stringify(new JsonObject { ["version"] = 1, ["preview"] = NotePreview(note) });
-            JsCompat.WriteDurable(file, temp, JsCompat.Utf8.GetBytes(header + "\n" + note));
+            SaveNote(FileFor(id), note);
             return true;
+        }
+    }
+
+    void SaveNote(string file, string note, string backup = null)
+    {
+        System.IO.Directory.CreateDirectory(Directory);
+        string temp = file + "." + Environment.ProcessId + "." + Guid.NewGuid() + ".tmp";
+        string header = JsCompat.Stringify(new JsonObject { ["version"] = 1, ["preview"] = NotePreview(note) });
+        JsCompat.WriteDurable(file, temp, JsCompat.Utf8.GetBytes(header + "\n" + note), backup: backup);
+    }
+
+    internal void CommitWithContact(string id, string expected, string note, Action commit)
+    {
+        lock (gate)
+        {
+            if (Read(id) != expected) throw new BridgeHttpException("note changed", 409);
+            if (note == expected) { commit(); return; }
+            // 网页写备注使用同一把锁。保留原文件，资料落盘失败时改名恢复，不再申请写入空间。
+            // 首次从旧版单文件迁移时，撤销新文件即可重新读到旧备注。
+            string file = FileFor(id);
+            string backup = File.Exists(file) ? file + "." + Guid.NewGuid() + ".rollback" : null;
+            SaveNote(file, note, backup);
+            try { commit(); }
+            catch
+            {
+                try
+                {
+                    if (backup == null) File.Delete(file);
+                    else File.Move(backup, file, true);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    throw new BridgeHttpException("资料保存失败，备注无法自动恢复，请保留文件并核对。", 503, e);
+                }
+                throw;
+            }
+            if (backup != null)
+                try { File.Delete(backup); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 

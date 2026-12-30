@@ -154,6 +154,7 @@ internal sealed partial class BridgeTranslation
                     if (output.Length != 0) throw new HyFailure("译文太长被截断，没翻完");
                 }
                 if (output.Length == 0) return first??throw new HyFailure("模型没给出译文");
+                if (!JsCompat.WellFormedText(output)) throw new HyFailure("译文中的文字或表情不完整，请重试");
                 bool echo=PromptEcho(output,text);
                 if(echo && (background.Length>0 || refs.Count>0) && number<2){ background="";refs.Clear();continue; }
                 if (to is not ("zh-CN" or "ja") && Regex.IsMatch(output,"[㐀-䶿一-鿿]"))

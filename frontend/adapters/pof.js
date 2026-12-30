@@ -43,9 +43,12 @@ function pof() {
       // 只看屏幕上（上下各多看 200 像素）的条目：POF 整页滚动，长对话的几百条消息都在页面里，每次全扫太浪费。
       function pofTexts(list) {
         const out = new Set();
-        for (const li of list.children) {
+        // The cutoff is constant during this synchronous scan. Walk direct
+        // siblings in document order without retaining the list between scans.
+        const large = list.childElementCount >= 100;
+        for (let li = list.firstElementChild; li; li = li.nextElementSibling) {
           // The shared observer schedules another scan when a row comes into view.
-          if (list.childElementCount >= 100 && !nearScreen(li)) continue;
+          if (large && !nearScreen(li)) continue;
           const r = li.getBoundingClientRect();
           if (!r.height || r.bottom < -200 || r.top > innerHeight + 200) continue;
           // 有的账号把自己发的整条消息包在一个按钮里（MUI Button，点开有菜单）：按钮里的文字只认气泡，别的（按钮上的字）不翻

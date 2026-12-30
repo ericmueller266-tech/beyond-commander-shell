@@ -166,7 +166,7 @@ internal static partial class Core
         }).ToArray());
         o["workspaces"] = config.adsWorkspaces.Count + " ADS / " + config.bitWorkspaces.Count + " 比特";
         o["activeId"] = activeId;
-        try { var hub = crmHub(); o["crmSync"] = new JsonObject { ["contacts"] = (J.Get(hub, "contacts") as JsonObject)?.Count ?? 0, ["browsers"] = (J.Get(hub, "bases") as JsonObject)?.Count ?? 0, ["rev"] = J.Clone(J.Get(hub, "rev")) }; } catch { o["crmSync"] = null; }
+        try { var hub = crmHub(); o["crmSync"] = new JsonObject { ["contacts"] = (J.Get(hub, "contacts") as JsonObject)?.Count ?? 0, ["browsers"] = crmSync.baselines.Count, ["rev"] = J.Clone(J.Get(hub, "rev")) }; } catch { o["crmSync"] = null; }
         return o;
     }
 

@@ -159,6 +159,136 @@ async function orphanHistory(browser){
   }
 }
 
+// Track observer ownership independently of GC timing and the test's own DOM handles.
+async function removedFooter(browser){
+  const page=await browser.newPage({serviceWorkers:'block'});
+  try{
+    const site='www.messenger.com/t/123';
+    await page.route('**/*',r=>r.request().isNavigationRequest()?
+      r.fulfill({contentType:'text/html',body:fixture(site,true)}):r.abort());
+    const key='gm:translate:chat-tr-all-v3:https://www.messenger.com';
+    store[key]={...store[key],draft:'edge',reverse:'off',bubble:'off',lang:'en'};
+    const session=await page.context().newCDPSession(page);
+    await session.send('Page.enable');
+    await session.send('Page.addScriptToEvaluateOnNewDocument',{worldName:'bt_patch',source:`
+      globalThis.ResizeObserver=class extends ResizeObserver {
+        track=new Set();
+        observe(el,...options){
+          super.observe(el,...options);
+          if(el.id==='entry'&&!this.track.has(el)){
+            this.track.add(el);
+            el.dataset.watches=String(Number(el.dataset.watches||0)+1);
+          }
+        }
+        unobserve(el){
+          super.unobserve(el);
+          if(this.track.delete(el))el.dataset.watches=String(Number(el.dataset.watches)-1);
+        }
+        disconnect(){for(const el of this.track)this.unobserve(el);super.disconnect();}
+      };`});
+    await attach(session,[]);
+    await page.goto('https://'+site);
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    await page.locator('#entry').evaluate(mountEditor,'lexical');
+    const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+    await ui.until(s=>s.field.clickable);
+    await ui.fill('field','Preserve draft');
+    await page.waitForFunction(()=>Number(document.querySelector('#entry').dataset.watches)>=2);
+    await page.evaluate(()=>{
+      window.oldFooter=document.querySelector('footer');
+      oldFooter.remove();
+      dispatchEvent(new Event('resize'));
+    });
+    await ui.until(s=>!s.field.visible);
+    const retained=await page.evaluate(()=>Number(oldFooter.querySelector('#entry').dataset.watches));
+    console.log('::notice::detached editor observer count='+retained);
+    assert.equal(retained,0,'removed toolbar retains a composer observer');
+    await page.evaluate(()=>{
+      document.querySelector('main').append(oldFooter);
+      dispatchEvent(new Event('resize'));
+    });
+    await ui.until(s=>s.field.visible && s.field.clickable);
+    await page.waitForFunction(()=>Number(document.querySelector('#entry').dataset.watches)>=2);
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
+  }finally{await page.close();}
+}
+
+// The library is data, but a closed tool's last list and its handlers can be discarded.
+async function closedToolbox(browser){
+  const page=await browser.newPage({serviceWorkers:'block'});
+  const key='gm:translate:chat-tr-all-v3:https://www.messenger.com';
+  const original=store[key], errors=[];
+  page.on('pageerror',e=>errors.push(e.name));
+  try{
+    const site='www.messenger.com/t/123';
+    await page.route('**/*',r=>r.request().isNavigationRequest()?
+      r.fulfill({contentType:'text/html',body:fixture(site,true)}):r.abort());
+    const terms=Array.from({length:300},(_,i)=>({id:'term'+i,source:'Term '+i,target:'Value '+i,language:'en'}));
+    store[key]={...original,bubble:'off',draft:'edge',reverse:'off',lang:'en',
+      productivity:{version:1,phrases:[{id:"phrase",title:"Example",body:"Synthetic reply"}],terms,autoReview:false}};
+    const session=await page.context().newCDPSession(page);
+    await attach(session,[]);
+    await page.goto('https://'+site);
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    await page.locator('#entry').evaluate(mountEditor,'lexical');
+    const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+    await ui.until(s=>s.field.clickable);
+    await ui.fill('field','Keep this draft');
+    await page.locator('#bt-rail [data-bt-action="more"]').click();
+    await page.getByRole('button',{name:'固定术语',exact:true}).click();
+    const toggle=page.locator('#bt-rail [data-bt-action="tools"]');
+    const box=page.locator('#bt-translation-productivity');
+    const body=box.locator('.bp-body');
+    const samples=[];
+    for(const way of ['escape','button','insert']){
+      await toggle.click();
+      await box.waitFor({state:'visible'});
+      const count=await body.locator('.bp-card').count();
+      const before=await body.locator('*').count();
+      console.log('::notice::tool '+way+' list='+count+' open='+before);
+      assert.equal(count,300,'reopening should render the complete library');
+      assert.equal(await body.getByText('Term 299 → Value 299',{exact:true}).count(),1);
+      if(way==='escape')await page.keyboard.press('Escape');
+      else if(way==='button')await box.locator('.bp-head button').click();
+      else {
+        await box.getByRole('button',{name:'常用回复',exact:true}).click();
+        await body.getByRole('button',{name:'填入草稿',exact:true}).click();
+      }
+      await box.waitFor({state:'hidden'});
+      if(way!=='insert')assert.ok(await toggle.evaluate(b=>document.activeElement===b),'restore toolbox focus');
+      if(way!=='insert')await ui.until(s=>s.field.value==='Keep this draft');
+      samples.push(await body.locator('*').count());
+    }
+    console.log('::notice::closed toolbox child counts='+samples.join(','));
+    assert.deepEqual(samples,[0,0,0],'closed toolbox retained a rendered library');
+    await ui.until(s=>s.field.value==='Keep this draft\nSynthetic reply' && s.field.focused);
+    // Closing one modal must not allow appending through a different active dialog.
+    await toggle.click();
+    await box.getByRole('button',{name:'常用回复',exact:true}).click();
+    await page.evaluate(()=>{
+      const overlay=document.createElement('div');
+      overlay.id='second-dialog';
+      overlay.setAttribute('role','dialog');
+      overlay.textContent='Synthetic blocker';
+      document.body.append(overlay);
+    });
+    await body.getByRole('button',{name:'填入草稿',exact:true}).click();
+    await box.waitFor({state:'hidden'});
+    await page.locator('#ct-toast').filter({hasText:'安全框未接管'}).waitFor({state:'visible'});
+    await page.evaluate(()=>{
+      document.getElementById('second-dialog').remove();
+      dispatchEvent(new Event('resize'));
+    });
+    await ui.until(s=>s.field.clickable && s.field.visible);
+    assert.equal((await ui.snapshot()).field.value,'Keep this draft\nSynthetic reply','unrelated modal must keep the draft unchanged');
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
+    assert.deepEqual(errors,[]);
+  }finally{
+    store[key]=original;
+    await page.close();
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -167,6 +297,8 @@ async function orphanHistory(browser){
     await page.close();
     await history(browser);
     await orphanHistory(browser);
+    await removedFooter(browser);
+    await closedToolbox(browser);
     console.log('PASS live composer candidates and detached history cleanup');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -481,7 +481,7 @@ const GM = { xmlHttpRequest: o => {
     }
 
     // ===== 页面信息（多站点）=====
-    // WhatsApp 优先使用会话编号，只有用户明确按名称建档才允许回退到聊天显示名。
+    // WhatsApp 自动关联只认会话编号。按名称建立的旧档案仍可手动查找和合并。
     // Messenger / Instagram：客户键取地址栏里的会话编号，显示名只用于界面——
     // 同名客户不会串档，对方改昵称也不会丢记录。
     const CRM_SITE = (function () {
@@ -562,13 +562,32 @@ const GM = { xmlHttpRequest: o => {
         return '';
     }
 
-    let waEvidence='',waReadyAt=0,waRoot=null,waWake=null,waKeyMemo={root:null,quick:'',key:''};
-    // lid → phone aliases learned from chats that show both ids; chats the user chose to file by name.
-    let waAliases={}, waNameBind={}, waDiagText='', waDiagCopied=false;
-    const WA_ALIAS_KEY='bt:wa-lid-alias', WA_BIND_KEY='bt:wa-name-bind';
+    let waEvidence='',waReadyAt=0,waRoot=null,waWake=null,waKeyMemo=null;
+    // 旧名称档仍可手动核对、合并。同名本身不能作为客户身份。
+    let waAliases={}, waDiagText='', waDiagCopied=false;
+    const WA_ALIAS_KEY='bt:wa-lid-alias';
     const waObj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
-    chrome.storage.local.get([WA_ALIAS_KEY,WA_BIND_KEY]).then(r=>{waAliases={...waObj(r[WA_ALIAS_KEY]),...waAliases};waNameBind={...waObj(r[WA_BIND_KEY]),...waNameBind};waKeyMemo={root:null,quick:'',key:''};}).catch(()=>{});
-    chrome.storage.onChanged.addListener((ch,area)=>{if(area!=='local')return;if(ch[WA_ALIAS_KEY])waAliases=waObj(ch[WA_ALIAS_KEY].newValue);if(ch[WA_BIND_KEY])waNameBind=waObj(ch[WA_BIND_KEY].newValue);if(ch[WA_ALIAS_KEY]||ch[WA_BIND_KEY])waKeyMemo={root:null,quick:'',key:''};});
+    let aliasLoaded=false;
+    const pendingAliases=new Set();
+    chrome.storage.local.get([WA_ALIAS_KEY]).then(r=>{
+        if(!aliasLoaded){waAliases=waObj(r[WA_ALIAS_KEY]);aliasLoaded=true;waKeyMemo=null;}
+    }).catch(()=>{});
+    chrome.storage.onChanged.addListener((ch,area)=>{
+        if(area!=='local'||!ch[WA_ALIAS_KEY])return;
+        aliasLoaded=true;waAliases=waObj(ch[WA_ALIAS_KEY].newValue);waKeyMemo=null;
+    });
+    function learnAlias([lid,phone]){
+        if(pendingAliases.has(lid))return;
+        pendingAliases.add(lid);
+        __btWrite({op:'crm-wa-alias',lid,phone}).then(()=>{
+            // 已经收到的其他页面变更优先，迟到的回执不能把整张旧表放回去。
+            if(!Object.hasOwn(waAliases,lid))waAliases={...waAliases,[lid]:phone};
+            waKeyMemo=null;
+        }).catch(e=>btLog('客户资料','编号未保存：'+e.message)).finally(()=>{
+            pendingAliases.delete(lid);
+            onDomChange();
+        });
+    }
     function waLabel() {
         const span=document.querySelector('#main header span[title]') || document.querySelector('#main header span[dir="auto"]');
         return span?.getAttribute('title') || span?.textContent?.trim() || '';
@@ -576,16 +595,35 @@ const GM = { xmlHttpRequest: o => {
     function getCurrentName() {
         if (CRM_SITE!=='wa') return crmThreadKey();
         const root=document.querySelector('#main');
-        if (!root?.querySelector('header') || !globalThis.BTContactKey) return '';
-        // Reading every message id is O(messages); only redo it when the chat could have changed.
-        const quick=waLabel()+'|'+(root.querySelector('[data-id]')?.getAttribute('data-id')||'');
+        const header=root?.querySelector('header');
+        if (!header || !globalThis.BTContactKey) {
+            waRoot=waKeyMemo=null;waEvidence='';return '';
+        }
+        // 同名会话可能复用聊天区和第一行。标题链接和当前会话证据也必须参与缓存判断。
+        const links=[...header.querySelectorAll('a[href]')].map(n=>n.href);
+        const active=BTContactKey.chatEvidence?.() || [];
+        const quick=JSON.stringify([waLabel(),root.querySelector('[data-id]')?.getAttribute('data-id'),links,active]);
         let key;
-        if(root===waKeyMemo.root&&quick===waKeyMemo.quick)key=waKeyMemo.key;
+        if(root===waKeyMemo?.root&&quick===waKeyMemo.quick)key=waKeyMemo.key;
         else{const ids=[...root.querySelectorAll('[data-id]')].map(n=>n.getAttribute('data-id'));
-            const pair=BTContactKey.aliasFrom?.(ids);
-            if(pair&&waAliases[pair[0]]!==pair[1]){waAliases={...waAliases,[pair[0]]:pair[1]};chrome.storage.local.set({[WA_ALIAS_KEY]:waAliases}).catch(()=>{});}
-            key=BTContactKey.fromEvidence(ids,[...root.querySelectorAll('header a[href]')].map(n=>n.href),waAliases);
-            if(!key){const label=waLabel();if(label&&waNameBind[label])key='wa:name:'+label;}
+            // 新旧消息行会短暂共存。只有当前联系人的两个编号才能建立新别名，
+            // 否则一次过渡渲染就可能触发两份客户档案的自动合并。
+            const pair=BTContactKey.aliasFrom(active);
+            const mixed=BTContactKey.aliasFrom(ids);
+            const aliases=pair&&!waAliases[pair[0]] ? {...waAliases,[pair[0]]:pair[1]} : waAliases;
+            key=BTContactKey.fromEvidence(ids,links,aliases);
+            if(mixed && aliases[mixed[0]]!==mixed[1])key='';
+            const live=active.length ? BTContactKey.fromEvidence(active,[],aliases) : '';
+            if(active.length && (!live || live!==key))key='';
+            // 切换会话时标题可能先到。确认一致之前不能展示旧资料或记住新的编号关联。
+            if(key && links.length){
+                const phones=BTContactKey.headerPhones(links);
+                if(phones.size && (phones.size!==1 || !phones.has(key.slice(3))))key='';
+            }
+            if(key && aliases!==waAliases && key==='wa:'+pair[1]){
+                if(aliasLoaded)learnAlias(pair);
+                key='';
+            }
             waKeyMemo={root,quick,key};}
         const evidence=key+'|'+waLabel();
         if(root!==waRoot || evidence!==waEvidence){
@@ -603,7 +641,7 @@ const GM = { xmlHttpRequest: o => {
         return ['BT-WA-DIAG v1',location.host+location.pathname,'main:'+!!root+' header:'+!!root?.querySelector('header')+' label:'+waLabel().length+'字',
             'rows:'+(root?root.querySelectorAll('[role="row"]').length:0)+' data-id:'+ids.length+' in/out:'+(root?root.querySelectorAll('.message-in,.message-out').length:0),
             'shapes:',...(BTContactKey.describe?BTContactKey.describe(ids):[]),'id-like attributes:',...[...where].map(([k,v])=>k+' = '+v),
-            'aliases:'+Object.keys(waAliases).length+' name-bind:'+Object.keys(waNameBind).length].join('\n');
+            'aliases:'+Object.keys(waAliases).length].join('\n');
     }
 
     // 只用于显示。
@@ -656,8 +694,16 @@ const GM = { xmlHttpRequest: o => {
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
     }
 
+    // Only the opened customer's clocks need to stay live, regardless of history length.
+    let clockZone, shortClock, fullClock;
+    function customerClock(zone,full){
+        if(zone!==clockZone){clockZone=zone;shortClock=fullClock=null;}
+        const options={hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone||undefined};
+        if(!full)return shortClock??=new Intl.DateTimeFormat('zh-CN',options);
+        return fullClock??=new Intl.DateTimeFormat('zh-CN',{...options,year:'numeric',month:'2-digit',day:'2-digit',timeZoneName:'shortOffset'});
+    }
     function validTz(tz) {
-        try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; }
+        try { customerClock(tz,false); return true; }
         catch { return false; }
     }
 
@@ -1317,15 +1363,10 @@ const btRedact = btPrivacy.summary;
 
         if (!displayName) {
             const waNoId = CRM_SITE==='wa' && !!document.querySelector('#main header') && Date.now() >= waReadyAt;
-            const empty = make('div', CRM_SITE==='tn'?'未识别到这个 TextNow 对话的号码或会话编号。为避免同名串档，可在「查看所有客户」中查找旧记录。':CRM_SITE!=='wa'?'请先打开一个聊天':!document.querySelector('#main header')?'请先打开一个聊天':waNoId?'这个聊天没有读到客户编号（WhatsApp 页面里找不到号码）。可以先按聊天名称建档，或复制诊断信息发给客服。':'正在确认会话编号…', body);
+            const empty = make('div', CRM_SITE==='tn'?'未识别到这个 TextNow 对话的号码或会话编号。为避免同名串档，可在「查看所有客户」中查找旧记录。':CRM_SITE!=='wa'?'请先打开一个聊天':!document.querySelector('#main header')?'请先打开一个聊天':waNoId?'这个聊天没有读到客户编号。为避免同名串档，暂时无法自动关联资料。旧记录可在「查看所有客户」中查找。':'正在确认会话编号…', body);
             if (waNoId) {
                 const label = waLabel();
                 if (btWaDiagLogged !== label) { btWaDiagLogged = label; btLog('客户识别', '没读到 WhatsApp 客户编号\n' + waDiagnostics()); }
-                if (label) {
-                    const bind=make('button','按聊天名称“'+(label.length>24?label.slice(0,24)+'…':label)+'”建档',body);bind.type='button';bind.className='crm-btn crm-block';
-                    bind.title='以后打开同名聊天会自动显示这份资料；改了聊天名称后需要重新建档';
-                    bind.onclick=()=>{waNameBind={...waNameBind,[label]:true};chrome.storage.local.set({[WA_BIND_KEY]:waNameBind}).catch(()=>{});waKeyMemo={root:null,quick:'',key:''};waEvidence='';refresh();setTimeout(refresh,900);};
-                }
                 const diag=make('button','复制识别诊断（发给客服）',body);diag.type='button';diag.className='crm-btn secondary crm-block';
                 diag.onclick=async()=>{
                     const value=waDiagnostics(); diag.disabled=true;
@@ -1339,7 +1380,7 @@ const btRedact = btPrivacy.summary;
             const view=make('button','查看所有客户',body);view.type='button';view.className='crm-btn crm-block';view.onclick=showContactList;
             const backup=make('button','导出全部客户备份',body);backup.type='button';backup.className='crm-btn secondary crm-block';backup.onclick=()=>exportData();
             empty.className = 'crm-empty crm-empty-lg';
-            currentChat = null; session = null;
+            currentChat = waNoId ? '' : null; session = null;
             if (crmTitle) crmTitle.textContent = '跟进记录';
             setStatus('');
             return;
@@ -1466,6 +1507,11 @@ const btRedact = btPrivacy.summary;
         const noteLabel = make('label', '联系人备注', secProfile), note = make('textarea', null, noteLabel);
         note.value = s.contact.notes || '';
         note.addEventListener('input', () => { s.contact.notes = note.value; touchField(s, 'notes'); });
+        // Leaving the profile can precede destruction of the tab. Send the edit
+        // while this document can still receive the acknowledgement.
+        secProfile.addEventListener('focusout',e=>{
+            if(s.dirty && !s.saving && !secProfile.contains(e.relatedTarget))void saveSession(s);
+        });
 
         // —— 操作按钮 ——
         const controls = make('div', null, secProfile);
@@ -1676,9 +1722,7 @@ const btRedact = btPrivacy.summary;
         const ms=/^\d{10}(?:\d{3})?$/.test(value)?Number(value)*(value.length===10?1000:1):
           /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/i.test(value)?Date.parse(value):NaN;
         if(!Number.isFinite(ms))return '';
-        const options={hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:zone||undefined};
-        if(full)Object.assign(options,{year:'numeric',month:'2-digit',day:'2-digit',timeZoneName:'shortOffset'});
-        return new Intl.DateTimeFormat('zh-CN',options).format(ms);
+        return customerClock(zone,full).format(ms);
     }
     globalThis.__btCustomerStamp=node=>messageClock(node,customerZone(),true);
     const messageRows='.message-in,.message-out,.module-message,[data-message-id],gv-text-message-item,gv-message-item,li.conversation-message,[role="row"],[role="listitem"]';
@@ -1782,9 +1826,18 @@ const btRedact = btPrivacy.summary;
         updateToggleVisibility();
         window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
-        new MutationObserver(onDomChange).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-id','href','title','datetime','data-timestamp','data-time']});
+        new MutationObserver(changes=>{
+            if(waKeyMemo && changes.some(m=>m.attributeName==='data-id' && waRoot?.contains(m.target)))waKeyMemo=null;
+            onDomChange();
+        }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-id','href','title','datetime','data-timestamp','data-time']});
         // Typing in the composer and chat-list reshuffles cannot switch the open chat: skip them.
-        new MutationObserver(changes=>{if(document.hidden)return;if(changes.some(m=>!m.target.closest?.('[data-tr-owned],#wa-crm-panel,[data-crm-overlay],[contenteditable]:not([contenteditable="false"]),footer,#pane-side,#side,[role="navigation"]')))onDomChange();}).observe(document.body, { subtree: true, childList: true });
+        new MutationObserver(changes=>{
+            const hasId=n=>n.nodeType===1 && (n.hasAttribute('data-id') || n.querySelector('[data-id]'));
+            if(waKeyMemo && changes.some(m=>waRoot?.contains(m.target) &&
+                ([...m.addedNodes].some(hasId)||[...m.removedNodes].some(hasId))))waKeyMemo=null;
+            if(document.hidden)return;
+            if(changes.some(m=>!m.target.closest?.('[data-tr-owned],#wa-crm-panel,[data-crm-overlay],[contenteditable]:not([contenteditable="false"]),footer,#pane-side,#side,[role="navigation"]')))onDomChange();
+        }).observe(document.body, { subtree: true, childList: true });
         window.addEventListener('pagehide', () => { flushSession(); });
         window.addEventListener('beforeunload', e => {
             flushSession();

@@ -4,7 +4,7 @@
 // 3. 存了名字的联系人：网页环境从 WhatsApp 自己拿当前聊天（私密编号 + 手机号），客户跟进按手机号认出
 // 用法：node tests/e2e/wa-bare-ids.cjs <补丁 inject 文件夹>
 const { chromium } = require('playwright');
-const { attach, store } = require('./inject-host.cjs');
+const { attach, store, hooks } = require('./inject-host.cjs');
 const CRM = 'gm:crm:wa-crm-data';
 const failures = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
@@ -49,6 +49,39 @@ const WA = (title, extra = '') => `<!doctype html><meta charset="utf-8"><title>W
   await page.evaluate(() => document.getElementById('wa-crm-toggle').click()); await page.waitForTimeout(2500);
   check(await page.locator('#wa-crm-body').getByText('anna price list').count() > 0, '存了名字的联系人：从 WhatsApp 当前聊天认出手机号，显示老记录');
   check(store['bt:wa-lid-alias']?.['88001122@lid'] === '15551234567@c.us', '私密编号记成手机号的别名');
+  // 两个隔离页面读到同一版别名。先收到的写入等第二个页面落盘后才继续。
+  const aliasKey = 'bt:wa-lid-alias';
+  let release, paused = false;
+  const hold = new Promise(resolve => { release = resolve; });
+  hooks.beforeStorageSet = async items => {
+    if (!paused && items[aliasKey]?.['88001133@lid']) { paused = true; await hold; }
+  };
+  async function learn(lid, phone) {
+    const tab = await ctx.newPage();
+    await attach(await ctx.newCDPSession(tab), []);
+    html = WA('Contact ' + lid, `<script>window.require=n=>{if(n!=='WAWebChatCollection')throw Error('no');return{ChatCollection:{getActive:()=>({id:{_serialized:'${lid}@lid'},contact:{phoneNumber:{_serialized:'${phone}@c.us'}}})}}};</script>`);
+    await tab.goto('https://web.whatsapp.com/');
+    await tab.waitForSelector('#wa-crm-toggle', { state: 'attached' });
+    await tab.evaluate(() => document.getElementById('wa-crm-toggle').click());
+    return tab;
+  }
+  async function until(condition, label) {
+    const end = Date.now()+12000;
+    while (!condition() && Date.now()<end) await page.waitForTimeout(50);
+    if (!condition()) throw Error(label);
+  }
+  const firstTab = await learn('88001133','15551234568');
+  await until(() => paused, 'first alias did not reach the host');
+  const secondTab = await learn('88001144','15551234569');
+  await until(() => store[aliasKey]['88001144@lid'], 'second alias was not saved');
+  await secondTab.close();
+  release();
+  await until(() => store[aliasKey]['88001133@lid'], 'first alias was not retried');
+  await firstTab.close();
+  delete hooks.beforeStorageSet;
+  check(store[aliasKey]['88001122@lid'] === '15551234567@c.us' &&
+        store[aliasKey]['88001133@lid'] === '15551234568@c.us' &&
+        store[aliasKey]['88001144@lid'] === '15551234569@c.us', '不同页面同时记住客户编号不覆盖彼此');
   check(!errors.length, '页面没有报错' + (errors.length ? '：' + errors.join(' | ') : ''));
   await browser.close();
   if (failures.length) { console.error(failures.length + ' 项失败'); process.exit(1); }

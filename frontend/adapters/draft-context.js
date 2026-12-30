@@ -10,6 +10,7 @@
           owner.getAttribute(k)?.split(/\s+/).some(id=>id && n.contains(document.getElementById(id)))))) return false;
     return !n.contains(document.activeElement) && !n.querySelector('[aria-selected=true],[aria-activedescendant],[role=option],[role=listbox]');
   }
+  if(!menuOnly && composerAdapter.obstructed?.(input))return true;
   return composerAdapter.dialogs()
     .some(n => (!menuOnly || n.matches('[role="menu"]')) && !n.contains(input) && !n.closest('[hidden],[aria-hidden="true"]') &&
       n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !idleMenu(n) &&

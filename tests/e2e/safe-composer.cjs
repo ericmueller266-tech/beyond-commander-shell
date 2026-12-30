@@ -55,7 +55,11 @@ const panel=require('../fixtures/safe-panel.cjs');
       },true);
     });
     await ui.checkNativeResidue(host.hooks,'#entry','😍');
+    let readerCalls=0;
+    host.hooks.onReaderCall=()=>readerCalls++;
     await fill('Just this');await enter();await expectSent('Just this');
+    delete host.hooks.onReaderCall;
+    assert(readerCalls>=2,'independent editor checks use the registered browser reader');
     // Hold the site's accepted paste past every poll. Release it explicitly
     // after the operation, so no timer can make the failure disappear.
     for(const method of ['Enter','button']){
@@ -779,6 +783,27 @@ const panel=require('../fixtures/safe-panel.cjs');
     console.log('PASS chat switch while the host verifies a send, including immediate input');
     console.log('PASS failed first draft and editable second draft, cancel queued gesture on edit or chat change');
     output='Hello';
+    // A pointer held on Translate must never turn into Confirm while the
+    // translation is in flight, even if both controls occupy the same pixels.
+    await load();
+    output='Ready';
+    let releaseTranslation;
+    hold=new Promise(resolve=>{releaseTranslation=resolve;});
+    try {
+      await fill('准备');await enter();
+      await ui.until(s=>s.status.visible && s.status.value.includes('正在翻译') && s.send.label==='翻译' && s.send.clickable);
+      const start=(await ui.snapshot()).send;
+      await page.mouse.move(start.x,start.y);await page.mouse.down();
+      releaseTranslation();
+      const review=await ui.until(s=>s.field.value==='Ready' && s.send.label==='确认发送' && s.send.clickable);
+      assert(Math.abs(start.y-review.send.y)<2 && Math.abs(start.x-review.send.x)<2);
+      await page.mouse.up();
+      const after=await ui.snapshot();
+      assert(!after.field.busy && after.field.value==='Ready' && !(await sent()).length,
+        'pressing Translate must not confirm a later translation');
+    } finally {releaseTranslation();hold=null;}
+    await ui.click('send');await expectSent('Ready');
+    console.log('PASS releasing Translate after a response requires separate confirmation');
     const lines="One, let's go\nTwo\n\nFour 😊";
     const rootText=lines.split('\n').join('\n\n');
     for(const retry of [false,true]){
@@ -786,6 +811,9 @@ const panel=require('../fixtures/safe-panel.cjs');
       await page.evaluate(()=>useParagraphs());
       output=lines;
       await fill('一\n二\n\n四');await enter();await wait(lines);
+      // The textarea value can change before the next paint updates the
+      // multiline layout and toolbar. Click only the visible confirmation.
+      await ui.until(s=>s.field.value===lines && s.send.label==='确认发送' && s.send.clickable && s.field.height>42);
       if(retry)host.hooks.verifyDraft=async()=> 'block';
       await ui.click('send');
       if(retry){

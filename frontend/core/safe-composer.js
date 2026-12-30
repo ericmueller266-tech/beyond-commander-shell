@@ -85,6 +85,7 @@ function createSafeComposer(parent) {
         original=null;reviewAttachment=null;
         initialTranslation='';edited=false;
         field.value=preview=notice='';
+        previewScope=null;
         picker=pickerReturn=cleanup=null;ime=returnFocus=false;
         url=location.href;
         layout();
@@ -172,7 +173,7 @@ function createSafeComposer(parent) {
         if(!recovery)recovery=setTimeout(()=>{recovery=0;if(!events.signal.aborted)layout();},500);
     }
     function ready(el){
-        if(!accepts(el) || el!==watching || !host.isConnected || host.hidden || document.hidden ||
+        if(!accepts(el) || el!==watching || !host.isConnected || host.hidden || document.hidden || composerAdapter.obstructed(el) ||
             !visible(el) || field.disabled || field.closest('[inert]') || host.closest('[inert],[aria-hidden=true]') ||
             !connected())return false;
         const shown=n=>n.getClientRects().length && (n.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true}) ?? true);
@@ -195,6 +196,14 @@ function createSafeComposer(parent) {
         pauseTyping();host.hidden=true;restoreHeight();
     }
     function insert(el,text,andSend=false){
+        // A tool may have closed in this click, before the next paint.
+        // Recompute ownership and visibility now, without bypassing ready().
+        if(accepts(el)){
+            const before=generation;
+            cancelAnimationFrame(frame);
+            draw();
+            if(before!==generation || !accepts(el))throw Error('聊天已变化，请重新打开工具');
+        }
         if(btSite.requiresInline(el) && !requireReady(el))throw Error('安全框未接管，文字发送已暂停');
         if(!accepts(el))return false;
         if(busy || ime || original!==null)throw Error('请先处理安全框里的译文或输入');
@@ -335,11 +344,26 @@ function createSafeComposer(parent) {
     // A menu or a second keystroke can arrive before the scheduled paint.
     // Sync the action in the input event without reading native layout twice.
     let nativeActions=true;
-    function refreshSend(){
+    // Reassigning reflected DOM properties can notify observers even if
+    // the rendered state did not change.
+    function reflect(node,key,value){
+        if(node[key]!==value)node[key]=value;
+    }
+    function refreshShield(){
         const reviewMode=original!==null;
-        const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
-        send.title=send.ariaLabel=action;
-        send.hidden=nativeActions || (busy ? !flight || flight.dispatching : !field.value.trim());
+        const lang=LANGS.find(([id])=>id===cfg.lang)?.[1] || cfg.lang;
+        const label=reviewMode?'核对 · '+lang:'';
+        reflect(ui.shield,'ariaLabel',label || '安全输入');
+        reflect(ui.shield,'title',reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入');
+    }
+    function sendAction(){
+        return original!==null?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
+    }
+    function refreshSend(){
+        const action=sendAction();
+        reflect(send,'title',action);
+        reflect(send,'ariaLabel',action);
+        reflect(send,'hidden',nativeActions || (busy ? !flight || !!flight.dispatching : !field.value.trim()));
     }
     function draw(){
         releaseFocusLocks();
@@ -359,6 +383,14 @@ function createSafeComposer(parent) {
             if(a.width && a.height && ['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<0.5))return;
         }
         const el=sync(),parts=el && btSite.inlineComposer(el);
+        // No replacement may arrive after closing a conversation. Release the
+        // previous footer without waiting for a new visible chat or a send.
+        if(watching && (!watching.isConnected || !area?.isConnected)){
+            restoreHeight();
+            observer.disconnect();
+            mutations.disconnect();
+            watching=area=null;
+        }
         const identity=el && messageRules.threadElement(el);
         if(identity!==threadNode){
             threadObserver.disconnect();
@@ -374,11 +406,12 @@ function createSafeComposer(parent) {
             measure.disconnect();sizing=el;
             if(el)measure.observe(el);
         }
-        if(document.hidden || !composerAdapter.active() || btSite.recording?.(el))return pause(null);
+        if(document.hidden || !composerAdapter.active() || btSite.recording?.(el) || composerAdapter.obstructed(el))return pause(null);
         // Preserve the mounted textarea and selection under a native picker or message menu.
         // ready() still rejects sends while the dialog hides its owner.
-        if(el && el===watching && !host.hidden && connected() &&
-            (el.closest('[aria-hidden=true]') || host.closest('[aria-hidden=true]')) && composerAdapter.coveredEditor(el))return;
+        if(el && el===watching && !host.hidden &&
+            (el.closest('[aria-hidden=true]') || host.closest('[aria-hidden=true]')) &&
+            connected() && composerAdapter.coveredEditor(el))return;
         if(!visible(el))return pause(btSite.missingInline?.());
         // A focused action list still blocks submission in watchComposer.
         if(parts && !parts.caption && !parts.editing && !parts.staged && composerAdapter.hasPreview(parts.footer) ||
@@ -424,10 +457,10 @@ function createSafeComposer(parent) {
         ensureComposerPictographs(field.value,layout);
         theme('--accent',dark?'#5bc993':'#087456');
         theme('--warning',dark?'#ffb4a8':'#ae2920');
-        host.hidden=false;
+        reflect(host,'hidden',false);
         const following=flight?.caption && flight.canType;
-        field.placeholder=following?'输入下一条消息':parts.editing?'编辑消息':parts.caption?'添加配文':'输入消息';
-        field.ariaLabel=following?'下一条聊天消息':parts.editing?'安全编辑消息':parts.caption?'安全配文':'安全输入';
+        reflect(field,'placeholder',following?'输入下一条消息':parts.editing?'编辑消息':parts.caption?'添加配文':'输入消息');
+        reflect(field,'ariaLabel',following?'下一条聊天消息':parts.editing?'安全编辑消息':parts.caption?'安全配文':'安全输入');
         if(picker && performance.now()>picker.until)picker=null;
         if(!busy && picker)adoptEmoji(el,read(el));
         recoverFocus(document.activeElement);
@@ -436,21 +469,20 @@ function createSafeComposer(parent) {
             if(document.activeElement===el || document.activeElement===document.body)field.focus({preventScroll:true});
         }
         const reviewMode=original!==null;
-        const lang=LANGS.find(([id])=>id===cfg.lang)?.[1] || cfg.lang;
-        const label=reviewMode?'核对 · '+lang:'';
-        ui.shield.ariaLabel=label || '安全输入';
-        ui.shield.title=reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
+        refreshShield();
         const ownToolbar=parts.caption || parts.editing;
         nativeActions=!!ownToolbar;
         refreshSend();
-        send.disabled=field.readOnly=!!editSession?.complete || !!flight && !flight.canType;
-        ui.swap.hidden=busy || !held;
-        ui.back.hidden=!reviewMode || busy || !notice;
+        const locked=!!editSession?.complete || !!flight && !flight.canType;
+        reflect(field,'readOnly',locked);
+        reflect(send,'disabled',locked);
+        reflect(ui.swap,'hidden',busy || !held);
+        reflect(ui.back,'hidden',!reviewMode || busy || !notice);
         const mention=/(?:^|\s)@/u.test(field.value);
         const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
         if(status.textContent!==message)status.textContent=message;
-        status.hidden=!message;status.dataset.error=String(error);
-        tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
+        reflect(status,'hidden',!message);reflect(status.dataset,'error',String(error));
+        reflect(tray,'hidden',!message && ui.back.hidden && ui.swap.hidden);
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);
         // Captions and edits keep the site's own toolbar.
@@ -530,11 +562,16 @@ function createSafeComposer(parent) {
     }
     ui.back.onclick=e=>{if(e.isTrusted)back();};
     function reviewOutput(output,warning,autoSend){
+        press=null;
         reviewAttachment=btSite.watchCaption?.(editor);
         // Keep the first source for Ctrl+Z across repeated edits and translations.
         original??=field.value;
         field.value=output;preview='';
         initialTranslation=field.value;edited=false;recoveredEdit=null;
+        // The reviewed text, language and confirmation must agree even if a
+        // fresh click arrives before the next layout.
+        refreshShield();
+        if(!busy && !host.hidden && !nativeActions)refreshSend();
         scheduleReverse();
         say(warning?'通道或上下文有变化，请仔细核对译文':'',warning);
         if(autoSend && !warning && !entityDifference(original,output) && !translationChecks(original,output,cfg.lang).length)
@@ -656,9 +693,20 @@ function createSafeComposer(parent) {
         if(cfg.sendMode==='shortcut' && !shortcut)return say('请先按 '+(cfg.translateShortcut||'F8')+' 翻译');
         void translate(false,cfg.sendMode==='direct');
     }
+    // A reply can arrive while the pointer is held on Translate. A click
+    // belongs to the action visible at press time, never its replacement.
+    let press;
+    send.onpointerdown=e=>{
+        if(e.isTrusted && e.button===0)press={generation,configRev,label:send.ariaLabel};
+    };
+    send.onpointercancel=()=>{press=null;};
     send.onmousedown=e=>e.preventDefault();
     send.onclick=e=>{
         if(!e.isTrusted || e.detail>1)return;
+        const start=press;
+        press=null;
+        if(e.detail && (!start || start.generation!==generation || start.configRev!==configRev ||
+            start.label!==sendAction()))return;
         // Keep the next Enter or Ctrl+Z on the reviewed text after a button click.
         field.focus({preventScroll:true});
         action();
@@ -684,6 +732,7 @@ function createSafeComposer(parent) {
     listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
     listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
     field.oninput=e=>{
+        press=null;
         picker=null;
         if(cleanup)cleanup.send=null;
         if(flight){flight.typed=true;flight.next=null;}
@@ -1112,6 +1161,7 @@ function createSafeComposer(parent) {
         portalObserver.disconnect();
         drafts.clear();parked=null;
         reset();events.abort();measure.disconnect();observer.disconnect();mutations.disconnect();mountObserver.disconnect();warnComposer(null);
+        clearTimeout(recovery);
         restoreHeight();cancelAnimationFrame(frame);host.remove();
     }
     layout();

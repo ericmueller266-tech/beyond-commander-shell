@@ -66,6 +66,9 @@ jobs:
         if: inputs.gate || env.LEVEL == 'load'
         run: |
           export BASE_SHA="$(git -C comparison rev-parse HEAD)"
+          echo "Runner: $ImageOS $ImageVersion node=$(node -v) cpus=$(nproc)"
+          free -m
+          uptime
           echo "Comparing $BASE_SHA with $GITHUB_SHA"
           (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
           node tests/e2e/history-scan-benchmark.cjs comparison/payload/resources/app/patch payload/resources/app/patch

@@ -18,45 +18,65 @@ const MANIFEST = globalThis.__btManifest || {};
 const TOP = (() => { try { return window.top === window; } catch { return false; } })();
 
 // ---------- 和指挥舱之间的队列 ----------
-const queue = [], pending = new Map();
+// Keep delivery order across ordinary calls and id-less notifications.
+// A timed out request can be withdrawn in O(1) until the pump takes it.
+const queue = new Map(), pending = new Map();
 let wake = null, seq = 0;
 // 指挥舱最后一次来取请求的时间：超过 45 秒没来 = 指挥舱断开了（例如异常退出），聊天要锁住（输入锁会问这里）
 let lastPump = Date.now();
 function post(message) {
-  queue.push(message);
+  queue.set(message.id || message, message);
   if (wake) { const w = wake; wake = null; w(); }
+}
+function takeBatch() {
+  const batch = Array.from(queue.values());
+  queue.clear();
+  return batch;
 }
 // #target web desktop
 let registration;
-function pumpReady(reconnect) {
+// #endtarget
+globalThis.__btPump = reconnect => {
   lastPump = Date.now();
-  if (reconnect && TOP && registration && registration.data.url === location.origin && queue[0] !== registration) {
-    const index = queue.indexOf(registration);
-    if (index > 0) queue.splice(index,1);
-    queue.unshift(registration);
+// #target web desktop
+  if (reconnect && TOP && registration && registration.data.url === location.origin) {
+    queue.delete(registration);
+    return Promise.resolve([registration, ...takeBatch()]);
   }
-  return queue.length;
-}
-globalThis.__btPump = reconnect => pumpReady(reconnect) ? Promise.resolve(queue.splice(0)) :
 // #endtarget
-// #target compat
-globalThis.__btPump = () => (lastPump = Date.now(), queue.length) ? Promise.resolve(queue.splice(0)) :
-// #endtarget
-  new Promise(resolve => {
+  return queue.size ? Promise.resolve(takeBatch()) : new Promise(resolve => {
     const timer = setTimeout(() => { if (wake === go) wake = null; resolve([]); }, 20000);   // 心跳：指挥舱据此知道页面还在
-    const go = () => { clearTimeout(timer); resolve(queue.splice(0)); };
+    const go = () => { clearTimeout(timer); resolve(takeBatch()); };
     wake = go;
   });
+};
 globalThis.__btReply = (id, ok, value) => {
   const task = pending.get(id); if (!task) return;
   pending.delete(id);
   ok ? task.resolve(value) : task.reject(Object.assign(new Error(String(value || 'host error')), { fromHost: true }));
 };
-function host(op, data, timeout = 60000) {
+function host(op, data, timeout = 60000, signal) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
-    const timer = setTimeout(() => { if (pending.delete(id)) reject(new Error('指挥舱未响应（' + op + '）')); }, timeout);
-    pending.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } });
+    function finish() {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    }
+    function withdraw(error) {
+      if (!pending.delete(id)) return;
+      // A request already taken by the host cannot be recalled. Its late
+      // reply must not resolve another call after a reconnect.
+      queue.delete(id);
+      finish();
+      reject(error);
+    }
+    function abort() {
+      withdraw(signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
+    }
+    const timer = setTimeout(() => withdraw(new Error('指挥舱未响应（' + op + '）')), timeout);
+    pending.set(id, { resolve: v => { finish(); resolve(v); }, reject: e => { finish(); reject(e); } });
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort, {once:true});
     post({ id, op, data });
   });
 }
@@ -190,15 +210,8 @@ async function bgFetch(input, init = {}) {
   new Headers(init.headers || req?.headers || {}).forEach((v, k) => { headers[k] = v; });
   let body = init.body;
   if (body != null && typeof body !== 'string') body = bytesToB64(new Uint8Array(await new Response(body).arrayBuffer()));
-  const call = host('fetch', { url: url.href, method: String(init.method || req?.method || 'GET').toUpperCase(), headers,
-    body: body == null ? null : body, bodyB64: body != null && typeof init.body !== 'string', redirect: init.redirect || 'follow' }, 130000);
-  let abort,result;
-  try {
-    result = await (signal ? Promise.race([call,new Promise((_,reject)=>{
-      abort=()=>reject(signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
-      if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
-    })]) : call);
-  } finally { if(abort)signal.removeEventListener('abort',abort); }
+  const result = await host('fetch', { url: url.href, method: String(init.method || req?.method || 'GET').toUpperCase(), headers,
+    body: body == null ? null : body, bodyB64: body != null && typeof init.body !== 'string', redirect: init.redirect || 'follow' }, 130000, signal);
   const status = result.status >= 200 && result.status <= 599 ? result.status : 502;
   const res = new Response([101, 204, 205, 304].includes(status) ? null : b64ToBytes(result.body), { status, statusText: result.statusText || '', headers: result.headers || {} });
   Object.defineProperty(res, 'url', { value: result.url || url.href });

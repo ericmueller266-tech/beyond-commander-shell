@@ -22,6 +22,18 @@ async function run(browser,seed,count,rounds){
            return ['VmRSS','RssAnon'].map(key=>Number(new RegExp('^'+key+':\\s+(\\d+) kB$','m').exec(status)?.[1]));
          }catch{return [NaN,NaN];}
        });
+       // PSS apportions file mappings shared by renderers. Keep the original
+       // RSS counters and omit incomplete samples when a child has exited.
+       const privateRows=processInfo.map(({id})=>{
+         try{
+           const info=require('node:fs').readFileSync('/proc/'+Number(id)+'/smaps_rollup','utf8');
+           const kib=k=>Number(new RegExp('^'+k+':\\s+(\\d+) kB$','m').exec(info)?.[1]);
+           return [kib('Pss'),kib('Private_Clean')+kib('Private_Dirty')];
+         }catch{return [NaN,NaN];}
+       });
+       for(const [i,name] of ['pssMiB','privateMiB'].entries()){
+         if(privateRows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(privateRows.reduce((s,row)=>s+row[i],0)/1024);
+       }
        // Anonymous RSS excludes file-backed mappings but can still include shared pages.
        for(const [i,name] of ['rssMiB','anonymousMiB'].entries()){
          if(rows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(rows.reduce((s,row)=>s+row[i],0)/1024);
@@ -197,11 +209,13 @@ async function run(browser,seed,count,rounds){
    // Sample the steady JS heap after all timed work. Bound the number of
    // simultaneous collections so the measurement itself cannot flood the runner.
    let retained=0;
+   const retainedBytes=[];
    for(let i=0;i<tabs.length;i+=3){
      const batch=await Promise.all(tabs.slice(i,i+3).map(async ({session})=>{
        await session.send('HeapProfiler.collectGarbage');
        return (await session.send('Runtime.getHeapUsage')).usedSize;
      }));
+     retainedBytes.push(...batch);
      retained+=batch.reduce((a,b)=>a+b,0);
    }
    function distribution(values){
@@ -219,8 +233,13 @@ async function run(browser,seed,count,rounds){
      k=>[k,distribution(fillSteps.map(s=>s[k]))]));
    const frames=samples.flatMap(s=>s.scrollFrames);
    if(frames.length)latency.scrollFrame=distribution(frames);
-   console.log('SAMPLES',JSON.stringify({pages:count,fill:timings,fillSteps,send:sends,switch:switches,
-     scrollFrame:samples.map(s=>s.scrollFrames.map(t=>+t.toFixed(3)))}));
+   const renderer=k=>samples.map(s=>s[k]);
+   // Keep byte and second counters unrounded until the cohort is summed.
+   const renderers={longTasks:renderer('longTasks'),nodes:renderer('Nodes'),hiddenControls:renderer('hiddenControls'),
+     heapBytes:renderer('JSHeapUsedSize'),retainedBytes,listeners:renderer('JSEventListeners'),
+     layouts:renderer('LayoutCount'),taskSeconds:renderer('TaskDuration')};
+   console.log('SAMPLES',JSON.stringify({pages:count,routes,resources,renderers,fill:timings,fillSteps,send:sends,switch:switches,
+     scrollFrame:samples.map(s=>s.scrollFrames)}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
@@ -229,6 +248,16 @@ async function run(browser,seed,count,rounds){
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
      heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners'),
      hiddenControls:sum('hiddenControls')}));
+   // Only after every timed sample and the retained-heap diagnostic.
+   await Promise.all(tabs.map(t=>t.page.close()));
+   const probe=await browser.newBrowserCDPSession();
+   try{
+     const {targetInfos}=await probe.send('Target.getTargets');
+     const release={pages:count,closed:tabs.filter(t=>t.page.isClosed()).length,
+       contexts:browser.contexts().length,targets:targetInfos.filter(t=>t.type==='page').length};
+     console.log('RELEASE',JSON.stringify(release));
+     require('./performance-evidence.cjs').verifyRelease(release,count);
+   }finally{await probe.detach();}
  }
 }
 

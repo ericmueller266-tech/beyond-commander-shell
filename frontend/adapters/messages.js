@@ -166,7 +166,7 @@ function isMessageText(el, keep = false) {
 
   return /[\p{L}\p{N}]/u.test(txt);
 }
-function scanMessages() {
+function scanMessages(warningsOnly = false) {
   const result = new Set();
   messageRules.seed?.(result);
   const roots = [
@@ -197,7 +197,10 @@ function scanMessages() {
   messageRules.collect?.(result);
   if (!result.size && (messageRules.fallback || EXTRA)) {
     const list = genericList();
-    if (list) for (const el of genericTexts(list)) if (nearScreen(el) && isMessageText(el)) result.add(el);
+    // A custom reader may obtain text outside the list. In that case DOM
+    // text alone cannot prove the absence of an outgoing warning.
+    if (list) for (const el of genericTexts(list, false, warningsOnly && !messageRules.readText))
+      if (nearScreen(el) && isMessageText(el)) result.add(el);
   }
   messageRules.finish?.(result);
   return outermostMessages(result);

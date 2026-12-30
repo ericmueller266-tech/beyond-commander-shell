@@ -8,7 +8,8 @@ function createSendGate({
 }) {
     let revision = 0;
     let state = {phase: 'idle'};
-    let composing = null, committed = null, imeUntil = 0;
+    // The IME marker must not keep an abandoned editor's DOM alive.
+    let composing = null, committed = new WeakSet(), imeUntil = 0;
     const accepted = new WeakSet();
     const verifying = () => state.phase === 'verifying' || state.phase === 'dispatching';
     const ticket = () => state.phase === 'dispatching' ? state.ticket : null;
@@ -28,7 +29,7 @@ function createSendGate({
     }
     function endComposition(el) {
         composing = null;
-        committed = el;
+        committed = new WeakSet(el ? [el] : []);
         imeUntil = now() + 100;
     }
     function blur(el) {
@@ -195,7 +196,7 @@ function createSendGate({
         get verifying() { return verifying(); },
         get approved() { return ticket(); },
         get ime() { return composing; },
-        justCommitted: el => el === committed && now() < imeUntil,
+        justCommitted: el => committed.has(el) && now() < imeUntil,
         startComposition, endComposition, blur, cancel,
         release, releaseMedia, verify,
         accepted, acceptEnter, acceptButton, acknowledge, finalModel

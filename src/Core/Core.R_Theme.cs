@@ -187,7 +187,7 @@ internal static partial class Core
 
     static string themeValue() => config.theme == "dark" ? "dark" : "light";
 
-    // 分身还没启动时写进它的偏好：1 浅色 / 2 深色。写好了返回 true
+    // 仅在受管分身启动前设置，普通模式沿用浏览器偏好。
     static bool writeChromeScheme(string dir)
     {
         string f = Path.Combine(dir, lastProfileDir(dir), "Preferences");
@@ -203,6 +203,9 @@ internal static partial class Core
                 profile["default_content_setting_values"]=defaults=new JsonObject();
             if(J.N0(defaults,"notifications")!=1) defaults["notifications"]=2;
             j["translate_enabled"]=false;
+            // 浏览器只知道暂存名。改名后由指挥舱的下载按钮定位最终文件，保留安全提示。
+            if(j["download_bubble"] is not JsonObject bubble) j["download_bubble"]=bubble=new JsonObject();
+            bubble["partial_view_enabled"]=false;
             if (j["browser"] is not JsonObject browser) j["browser"] = browser = new JsonObject();
             if (browser["theme"] is not JsonObject theme) browser["theme"] = theme = new JsonObject();
             theme["color_scheme2"] = v; theme["color_scheme"] = v;
@@ -213,6 +216,29 @@ internal static partial class Core
         }
         catch (Exception e) { log("chrome scheme", e.Message); return false; }
     }
+
+    // 已运行的受管内核只复用现有设置页，不额外打开标签或改写正在使用的偏好文件。
+    const string QuietDownloadBubble = """
+        async function quietDownloadBubble() {
+          if(location.protocol!=='chrome:' || location.hostname!=='settings')return false;
+          const api=window.chrome?.settingsPrivate, key='download_bubble.partial_view_enabled';
+          if(!api?.getPref || !api?.setPref)return false;
+          return new Promise(resolve=>{
+            let done=false;
+            const finish=ok=>{done=true;clearTimeout(timer);resolve(ok)};
+            const timer=setTimeout(()=>finish(false),500);
+            try {
+              api.getPref(key,pref=>{
+                if(done || chrome.runtime?.lastError || typeof pref?.value!=='boolean')return finish(false);
+                if(!pref.value)return finish(true);
+                if(pref.enforcement==='ENFORCED' || pref.userControlDisabled)return finish(false);
+                try { api.setPref(key,false,'',ok=>finish(!chrome.runtime?.lastError && ok===true)); }
+                catch { finish(false); }
+              });
+            } catch { finish(false); }
+          });
+        }
+        """;
 
     const string SCHEME_JS = "matchMedia('(prefers-color-scheme: dark)').matches";
     static async Task assertScheme(Cdp cdp, string sid)
@@ -505,6 +531,8 @@ internal static partial class Core
             if (!ready) return remember(new JsonObject { ["verified"] = false, ["code"] = "settings-not-ready" });
             stage = "apply-theme";
             string expression = "(" + ThemeJs.ApplyNativeColorScheme + ")(" + value + ")";
+            if(cdp.downloadFolder!=null)
+                expression = "Promise.all([" + expression + ",(" + QuietDownloadBubble + ")()]).then(([theme])=>theme)";
             var output = await call("Runtime.evaluate", new { expression, awaitPromise = true, returnByValue = true }, 10000, sessionId);
             var result = J.Get(output, "exceptionDetails") == null ? J.At(output, "result", "value") as JsonObject : null;
             return remember(result != null && (J.IsTrue(result["verified"]) || J.IsFalse(result["verified"])) ? (JsonObject)result.DeepClone() : new JsonObject { ["verified"] = false, ["code"] = "runtime-error" });

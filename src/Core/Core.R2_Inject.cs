@@ -40,6 +40,7 @@ internal static partial class Core
         int context;
         public bool greenDirty, greenUncertain;
         public int signalEditorContext;
+        public string editorReader;
         CancellationTokenSource lifetime;
         public CancellationToken Lifetime => (lifetime ??= new()).Token;
         public int ctx
@@ -48,6 +49,7 @@ internal static partial class Core
             set
             {
                 if (context == value) return;
+                if (editorReader != null) ReleaseEditorReader(this, editorReader);
                 context = value;
                 signalEditorContext = 0;
                 chat = false;
@@ -193,6 +195,7 @@ internal static partial class Core
     static readonly (string[] Documents, string Check) ChatSites = LoadChatSites();
     static readonly string[] ChatDocuments = ChatSites.Documents;
 
+    const string RegionalHostPrefix = @"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+";
     static (string[], string) LoadChatSites()
     {
         using var stream = typeof(Core).Assembly.GetManifestResourceStream("Beyond.ChatAdapters")
@@ -211,12 +214,29 @@ internal static partial class Core
                 int slash = route.IndexOf('/');
                 string host = route[..slash];
                 string domain = host.StartsWith("*.", StringComparison.Ordinal)
-                    ? @"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+" + Regex.Escape(host[2..])
+                    ? RegionalHostPrefix + Regex.Escape(host[2..])
                     : Regex.Escape(host);
                 routes.Add(domain + (site["healthPath"]?.GetValue<string>() ?? Regex.Escape(route[slash..])));
             }
         }
         return (documents.ToArray(), "^https://(?:" + string.Join("|", routes) + ")");
+    }
+
+    // Fetch URL patterns also match text outside the host. Recheck the
+    // registered host and path separately before applying the chat policy.
+    static bool MatchesChatDocument(Uri uri, string pattern)
+    {
+        int slash = pattern.IndexOf('/');
+        if (uri.Scheme != Uri.UriSchemeHttps || slash < 1 || !pattern.EndsWith('*') ||
+            !uri.AbsolutePath.AsSpan().StartsWith(pattern.AsSpan(slash, pattern.Length-slash-1), StringComparison.Ordinal))
+            return false;
+        var host = pattern.AsSpan(0,slash);
+        if (!host.StartsWith("*.", StringComparison.Ordinal))
+            return uri.Host.AsSpan().Equals(host, StringComparison.OrdinalIgnoreCase);
+        var domain = host[2..];
+        if (domain.IsEmpty || uri.Host.Length <= domain.Length ||
+            !uri.Host.AsSpan().EndsWith(domain, StringComparison.OrdinalIgnoreCase)) return false;
+        return Regex.IsMatch(uri.Host[..^domain.Length], "^" + RegionalHostPrefix + "$");
     }
 
     static object FetchPatterns(bool green)
@@ -862,14 +882,8 @@ internal static partial class Core
     {
         try
         {
-            var request = new JsonObject {
-                ["expression"] = "(" + ReadSendEditor + ")('" + tag + "','" + (visibleOnly ? "visible" : commitProof ? "committed" : requireModel ? "media" : "host") + "')",
-                ["returnByValue"] = true
-            };
-            // Signal's DOM is shared across worlds, but Quill bindings and the
-            // one-use model rechecks must live in the renderer that owns Quill.
-            if (page.signalEditorContext > 0) request["contextId"] = page.signalEditorContext;
-            var check = await page.cdp.Send("Runtime.evaluate", request, 1800, page.sid);
+            string mode = visibleOnly ? "visible" : commitProof ? "committed" : requireModel ? "media" : "host";
+            var check = await ReadCurrentEditor(page, tag, mode);
             if (J.Get(check,"exceptionDetails") != null) return "read-error";
             var value = J.At(check,"result","value");
             if (J.IsStr(value)) return J.Str(value) == expected ? null : "mismatch";
@@ -907,9 +921,10 @@ internal static partial class Core
                 case "checkDraft":
                     if (!DraftSessionReady(page,ctx,key))
                         throw new Exception("当前窗口发送保护未就绪");
-                    var decision = DraftDecision(J.S(d,"text"), J.S(d,"language"));
+                    var decision = op == "verifyDraft"
+                        ? FinalDraftDecision(J.S(d,"text"), J.S(d,"language"), J.S(d,"stage"))
+                        : DraftDecision(J.S(d,"text"), J.S(d,"language"));
                     if (op == "verifyDraft") {
-                        decision = FinalDraftDecision(J.S(d,"text"), J.S(d,"language"), J.S(d,"stage"));
                         string tag = J.S(d,"tag");
                         if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
                         var lifetime = page.Lifetime;
@@ -963,6 +978,8 @@ internal static partial class Core
                 case "hello":
                     if (ctx <= 0 || page.ctx != ctx || page.cdp.Closed || quitting) return;
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
+                    if (!page.green && !string.IsNullOrEmpty(page.sid) && page.editorReader == null)
+                        Js.Fire(PrepareEditorReader(page));
                     if (googleWindow != null) PaintGoogleButton(page);
                     return;
                 case "sharedReplies":
@@ -988,7 +1005,11 @@ internal static partial class Core
                         var readAll = J.IsTrue(J.Get(d, "all"));
                         v = withSharedKeys(envStore.Get(readAll, requestedKeys), requestedKeys);
                         if (J.IsTrue(J.Get(d, "withCrmRevision")))
-                            v = new JsonObject { ["crmRevision"] = readAll ? envStore.PackRevision : envStore.CrmRevision, ["snapshot"] = v };
+                        {
+                            string version = readAll ? envStore.PackRevision : requestedKeys is [PatchStore.AliasKey]
+                                ? envStore.AliasRevision : envStore.CrmRevision;
+                            v = new JsonObject { ["crmRevision"] = version, ["snapshot"] = v };
+                        }
                         break;
                     }
                 case "storage.set":
@@ -1555,7 +1576,7 @@ internal static partial class Core
         int status = (int)res.StatusCode;
         if (!follow && status >= 300 && status < 400) throw new Exception("请求被重定向");
         if (res.Content.Headers.ContentLength > PATCH_FETCH_MAX) throw new Exception("返回内容过大");
-        byte[] data;
+        ArraySegment<byte> data;
         using (var ms = new MemoryStream((int)Math.Clamp(res.Content.Headers.ContentLength ?? 0,0L,1048576L)))
         {
             await using var s = await res.Content.ReadAsStreamAsync(ct);
@@ -1570,7 +1591,9 @@ internal static partial class Core
                 }
             }
             finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf,clearArray:true); }
-            data = ms.ToArray();
+            // This stream owns an exposable array, never the rented transfer
+            // buffer. Encode only its logical range, excluding spare capacity.
+            if (!ms.TryGetBuffer(out data)) throw new InvalidOperationException("Response buffer unavailable");
         }
         var headers = new JsonObject();
         foreach (var h in res.Headers.Concat(res.Content.Headers))
@@ -1578,7 +1601,7 @@ internal static partial class Core
         return new JsonObject
         {
             ["status"] = status, ["statusText"] = res.ReasonPhrase ?? "", ["headers"] = headers,
-            ["url"] = res.RequestMessage?.RequestUri?.ToString() ?? uri.ToString(), ["body"] = Convert.ToBase64String(data)
+            ["url"] = res.RequestMessage?.RequestUri?.ToString() ?? uri.ToString(), ["body"] = Convert.ToBase64String(data.Array, data.Offset, data.Count)
         };
         }
     }
@@ -1615,10 +1638,8 @@ internal static partial class Core
                 {
                     if (J.Get(p,"responseHeaders") is JsonArray headers && J.N0(p,"responseStatusCode") is >= 200 and < 300 &&
                         patchPages.Any(page=>page.sid==sid && page.cdp==cdp && !page.green) &&
-                        Uri.TryCreate(url,UriKind.Absolute,out var uri) && uri.Scheme=="https" &&
-                        ChatDocuments.Any(pattern=>pattern.StartsWith("*.",StringComparison.Ordinal)
-                            ? uri.Host.EndsWith(".badoo.com",StringComparison.Ordinal)
-                            : (uri.Host+uri.AbsolutePath).StartsWith(pattern[..^1],StringComparison.Ordinal)))
+                        Uri.TryCreate(url,UriKind.Absolute,out var uri) &&
+                        ChatDocuments.Any(pattern=>MatchesChatDocument(uri,pattern)))
                     {
                         // Chromium rejects an explicit empty reason phrase even for a successful response.
                         var response=new JsonObject {

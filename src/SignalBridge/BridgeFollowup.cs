@@ -49,31 +49,30 @@ internal sealed class BridgeFollowup(IBridgeReader bridge, int port, ContactStor
             contacts.Adopt(id,cid);
             if (method=="GET")
             {
-                var resultData=contacts.Read(id).DeepClone();
-                if(desktop) resultData["fields"]["notes"]=notes.Read(cid);
+                var resultData=desktop ? contacts.ReadWithNote(id,()=>notes.Read(cid)) : contacts.Read(id);
                 reply=new(200,resultData);
             }
             else
             {
                 writing=true;
                 token.ThrowIfCancellationRequested();
-                // The web note has its own store and revision. A concurrent edit must
-                // survive even if the contact fields have already been committed.
-                bool updateNote=desktop && data?["fields"]?["notes"]!=null;
-                string note=null;
+                bool updateNote=desktop && data is JsonObject obj && obj["fields"] is JsonObject fields && fields["notes"]!=null;
+                string note=null,prior=null;
                 if(updateNote && (!JsCompat.IsString(data["fields"]["notes"],out note) ||
-                    !JsCompat.IsString(data["baseNote"],out string prior) || notes.Read(cid)!=prior))
+                    !JsCompat.IsString(data["baseNote"],out prior)))
                     return Error(409,"note changed").ToHttp();
-                reply=new(200,contacts.Write(id,data));
-                if(updateNote && note!=(string)data["baseNote"] && !notes.TrySet(cid,note,true,data["baseNote"]))
-                    return Error(409,"note changed").ToHttp();
-                if(updateNote && note!=(string)data["baseNote"]) broadcast(new JsonObject { ["type"]="conversations" });
+                reply=new(200,contacts.Write(id,data,updateNote ? save=>notes.CommitWithContact(cid,prior,note,save) : null));
+                if(updateNote && note!=prior) broadcast(new JsonObject { ["type"]="conversations" });
                 broadcast(new JsonObject { ["type"]="followup", ["conversationId"]=id });
             }
         }
         catch (BridgeHttpException e)
         {
             reply=Error(!writing ? 409 : e.StatusCode>0 ? e.StatusCode : 400,e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            reply=Error(503,"客户资料或备注文件暂时无法访问，请检查后重试。");
         }
         var result=reply.ToHttp();
         if (account!=null)

@@ -64,8 +64,12 @@ internal static class DurableFile
                 if (keepBak && File.Exists(path))
                 {
                     try { RetryIo(() => File.Replace(tmp, path, path + ".bak", true)); return; }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
+                    // The copy fallback publishes the backup first. A sharing violation
+                    // or access failure would overwrite the last backup even though
+                    // the primary cannot be replaced. Fall back only for unsupported
+                    // operations (invalid function, not supported, not implemented).
+                    catch (IOException e) when (OperatingSystem.IsWindows() &&
+                        (e.HResult & 0xffff) is 1 or 50 or 120) { }
                     catch (PlatformNotSupportedException) { }
                     string backup = tmp + ".bak.tmp";
                     try

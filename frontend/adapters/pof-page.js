@@ -28,6 +28,13 @@ function observePofPage() {
   function hasDraft() {
     try {
       if (safeComposer?.hasUnsavedDraft()) return true;
+      // File inputs can be cleared after a preview takes ownership. A preview
+      // in message history, unlike one in the composer, is already persisted.
+      if ([...document.querySelectorAll('input[type=file]')].some(n=>n.files?.length && !n.closest('[data-tr-owned]'))) return true;
+      const staged='[data-testid*="attachment-preview" i],[data-testid*="media-preview" i]';
+      if ([...document.querySelectorAll(staged)].some(n=>
+          !n.closest('[data-tr-owned],#conversation-message-list,ul[title="message list"]') &&
+          n.closest('footer,form,[data-testid*="compose" i],dialog,[role=dialog]'))) return true;
       return [...document.querySelectorAll('textarea,input[type="text"],input:not([type]),[contenteditable]:not([contenteditable="false"])')]
         .some(el => !el.closest('[data-tr-owned]') && String('value' in el ? el.value : el.textContent || '').trim());
     } catch { return true; }

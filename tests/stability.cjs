@@ -268,14 +268,35 @@ test('network errors allow only known host messages and release abort listeners'
     const label='代理连接失败，请检查该通道的代理设置。';
     assert.equal(sanitize({fromHost:true,message:label}),label);
     for(const e of [{message:label},{fromHost:true,message:'secret'}])assert.equal(sanitize(e),'request rejected or failed');
-    const code=extract(runtime,'let abort,result;','const status = result.status');
-    const run=vm.runInNewContext('(async (call,signal)=>{'+code+'return result;})',{DOMException});
+    const code=extract(runtime,'const queue = new Map(), pending = new Map();','// ---------- chrome.runtime.lastError');
+    const rt=vm.runInNewContext(code+'\n;({host,pump:__btPump,reply:__btReply,pending,queue})',
+        {DOMException,setTimeout,clearTimeout,TOP:true,location:{origin:'https://example.org'}});
     const ctl=new AbortController();
     const count=()=>require('node:events').getEventListeners(ctl.signal,'abort').length;
-    for(let i=0;i<250;i++)assert.equal(await run(Promise.resolve(i),ctl.signal),i);
+    for(let i=0;i<250;i++){
+        const p=rt.host('fetch',{},1000,ctl.signal);
+        const [m]=await rt.pump();
+        rt.reply(m.id,true,i);
+        assert.equal(await p,i);
+    }
     assert.equal(count(),0);
-    await assert.rejects(run(Promise.reject(Error('offline')),ctl.signal),/offline/);assert.equal(count(),0);
-    const p=run(new Promise(()=>{}),ctl.signal);ctl.abort();await assert.rejects(p,{name:'AbortError'});assert.equal(count(),0);
+    const failed=rt.host('fetch',{},1000,ctl.signal);
+    const [request]=await rt.pump();
+    rt.reply(request.id,false,'offline');
+    await assert.rejects(failed,/offline/);assert.equal(count(),0);
+    const p=rt.host('fetch',{},1000,ctl.signal);
+    const [sent]=await rt.pump();
+    ctl.abort();
+    await assert.rejects(p,{name:'AbortError'});assert.equal(count(),0);
+    await assert.rejects(rt.host('fetch',{},1000,ctl.signal),{name:'AbortError'});
+    const next=rt.host('fetch',{},1000);
+    const [current]=await rt.pump();
+    rt.reply(sent.id,true,'late');
+    assert.equal(rt.pending.size,1);
+    rt.reply(current.id,true,'current');
+    assert.equal(await next,'current');
+    assert.equal(rt.pending.size,0);
+    assert.equal(rt.queue.size,0);
 });
 
 test('Badoo registration covers all worlds and only admits regional chat callers',()=>{
