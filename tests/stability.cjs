@@ -252,7 +252,8 @@ test('failed page refresh cannot acknowledge the same settings without retrying'
         cfg:{lang:'en'},savedCfg:{lang:'en'},configRev:0,structuredClone,console:{warn(){}},
         invalidate(){},cache:{clear(){}},applyWebSessionPreferences(){},refreshWebSessionControls(){},
         applyAppearanceAll(){if(++attempts===1)throw Error('not ready')}};
-    vm.runInNewContext(extract(web,'const LIVE_FIELDS=','async function saveCfg('),ctx);
+    const subscribe=extract(web,'function listenStorage(', 'let __btContextInfo=');
+    vm.runInNewContext(subscribe+extract(web,'const LIVE_FIELDS=','async function saveCfg('),ctx);
     const update=()=>listener({key:{newValue:{lang:'ja'}}},'local');
     assert.throws(update,/not ready/);assert.equal(ctx.savedCfg.lang,'en');
     update();update();assert.equal(attempts,2);assert.equal(ctx.savedCfg.lang,'ja');
