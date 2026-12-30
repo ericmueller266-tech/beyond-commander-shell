@@ -481,7 +481,7 @@ const GM = { xmlHttpRequest: o => {
     }
 
     // ===== 页面信息（多站点）=====
-    // WhatsApp 优先使用会话编号，只有用户明确按名称建档才允许回退到聊天显示名。
+    // WhatsApp 自动关联只认会话编号。按名称建立的旧档案仍可手动查找和合并。
     // Messenger / Instagram：客户键取地址栏里的会话编号，显示名只用于界面——
     // 同名客户不会串档，对方改昵称也不会丢记录。
     const CRM_SITE = (function () {
@@ -595,6 +595,11 @@ const GM = { xmlHttpRequest: o => {
             key=BTContactKey.fromEvidence(ids,links,aliases);
             const live=active.length ? BTContactKey.fromEvidence(active,[],aliases) : '';
             if(active.length && (!live || live!==key))key='';
+            // 切换会话时标题可能先到。确认一致之前不能展示旧资料或记住新的编号关联。
+            if(key && links.length){
+                const phones=BTContactKey.headerPhones(links);
+                if(phones.size && (phones.size!==1 || !phones.has(key.slice(3))))key='';
+            }
             if(key && aliases!==waAliases && key==='wa:'+pair[1]){
                 waAliases=aliases;
                 chrome.storage.local.set({[WA_ALIAS_KEY]:waAliases}).catch(()=>{});

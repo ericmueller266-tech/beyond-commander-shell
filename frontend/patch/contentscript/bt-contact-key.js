@@ -76,11 +76,15 @@ function fromEvidence(messageIds, headerLinks, aliases) {
     return 'wa:' + phone;
   }
   if (lid.size === 1) { const l = [...lid][0]; return 'wa:' + (typeof map[l] === 'string' && /@c\.us$/.test(map[l]) ? map[l] : l); }
+  const phones = headerPhones(headerLinks);
+  return phones.size === 1 ? 'wa:' + phones.values().next().value : '';
+}
+function headerPhones(headerLinks) {
   const phones = new Set();
   for (const link of headerLinks || []) {
     try { const u = new URL(link); if (u.protocol === 'https:' && u.hostname === 'wa.me' && /^\/[0-9]{6,16}\/?$/.test(u.pathname)) phones.add(u.pathname.replaceAll('/', '') + '@c.us'); } catch {}
   }
-  return phones.size === 1 ? 'wa:' + phones.values().next().value : '';
+  return phones;
 }
 // [lid, phone] when a chat shows exactly one of each.
 function aliasFrom(messageIds) {
@@ -96,5 +100,5 @@ function describe(messageIds) {
   }
   return [...shapes].slice(0, 12).map(([s, n]) => n + '× ' + s);
 }
-globalThis.BTContactKey = { fromEvidence, aliasFrom, describe, chatEvidence };
+globalThis.BTContactKey = { fromEvidence, aliasFrom, describe, chatEvidence, headerPhones };
 })();
