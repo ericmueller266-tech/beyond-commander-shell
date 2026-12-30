@@ -34,6 +34,11 @@ async function run(browser,seed,count,rounds){
        for(const [i,name] of ['pssMiB','privateMiB'].entries()){
          if(privateRows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(privateRows.reduce((s,row)=>s+row[i],0)/1024);
        }
+       if(rounds){
+         const grouped={};
+         processInfo.forEach(({type},i)=>{grouped[type]=(grouped[type]||0)+privateRows[i][1];});
+         result.byType=Object.fromEntries(Object.entries(grouped).map(([k,v])=>[k,Math.round(v/1024)]));
+       }
        // Anonymous RSS excludes file-backed mappings but can still include shared pages.
        for(const [i,name] of ['rssMiB','anonymousMiB'].entries()){
          if(rows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(rows.reduce((s,row)=>s+row[i],0)/1024);
@@ -49,6 +54,7 @@ async function run(browser,seed,count,rounds){
      return result;
    }finally{await cdp.detach();}
  };
+ if(rounds)console.log('CHECKPOINT empty',JSON.stringify(await resourceSample()));
  const routes=count ? Array.from({length:count},(_,i)=>chatRoutes[i%chatRoutes.length]) : chatRoutes;
  const started=performance.now();
  hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
@@ -72,73 +78,15 @@ async function run(browser,seed,count,rounds){
        document.addEventListener('click',e=>{
          if(e.target.id==='go')window.sendMs=performance.now()-window.gestureAt;
        },true);
-       window.debugTasks=[];window.debugFrames=[];window.events=[];
-       window.addEventListener('keydown',()=>events.push(performance.now()),true);
-       window.addEventListener('pointerdown',()=>events.push(performance.now()),true);
-       new PerformanceObserver(list=>{
-         longTasks+=list.getEntries().length;
-         for(const t of list.getEntries())debugTasks.push({at:Math.round(t.startTime),ms:t.duration});
-       }).observe({type:'longtask'});
-       if(PerformanceObserver.supportedEntryTypes.includes('long-animation-frame'))
-         new PerformanceObserver(list=>{
-           for(const f of list.getEntries())for(const s of f.scripts){
-             if(s.duration>10)debugFrames.push([Math.round(s.startTime),Math.round(s.duration),s.invoker,s.sourceFunctionName,s.sourceCharPosition,Math.round(s.forcedStyleAndLayoutDuration)]);
-           }
-         }).observe({type:'long-animation-frame'});
+       new PerformanceObserver(list=>longTasks+=list.getEntries().length).observe({type:'longtask'});
      });
    }
-   if(count)await session.send('Page.addScriptToEvaluateOnNewDocument',{worldName:'bt_patch',source:"("+function(){
-     const perf=window.samplePerf={};
-     let inDraw=false,signals=0,scrollEvent=false;
-     function measured(name,fn){
-       return function(...a){
-         const draw=name==='requestAnimationFrame-draw';
-         if(draw){inDraw=true;signals=0;}
-         if(name==='scroll-scrolled')scrollEvent=true;
-         if(inDraw && name==='ready')signals++;
-         const t=performance.now();
-         try{return fn.apply(this,a);}
-         finally{
-           const d=performance.now()-t, label=draw?name+'-'+signals+'-'+(scrollEvent?'scroll':'ordinary'):name;
-           const c=perf[label]??=[0,0,0,0]; c[0]++;c[1]+=d;c[2]=Math.max(d,c[2]);c[3]+=+(d>=48);
-           if(draw){inDraw=false;scrollEvent=false;}
-         }
-       };
-     }
-     for(const kind of ['requestAnimationFrame','setTimeout','setInterval']){
-       const orig=window[kind];
-       window[kind]=function(cb,...args){
-         return orig.call(window,typeof cb==='function'?measured(kind+'-'+(cb.name||args[0]||'anon'),cb):cb,...args);
-       };
-     }
-     const listen=EventTarget.prototype.addEventListener;
-     EventTarget.prototype.addEventListener=function(kind,cb,options){
-       return listen.call(this,kind,kind==='scroll'&&typeof cb==='function'?measured(kind+'-'+(cb.name||'anon'),cb):cb,options);
-     };
-     const dispatch=EventTarget.prototype.dispatchEvent;
-     EventTarget.prototype.dispatchEvent=function(e){
-        if(e.type!=='bt-strict-send-guard-ready')return dispatch.call(this,e);
-        return measured('ready',dispatch).call(this,e);
-     };
-     for(const kind of ['getBoundingClientRect','querySelector','querySelectorAll','getClientRects','closest']){
-       const fn=Element.prototype[kind];
-       Element.prototype[kind]=function(...a){
-         if(!inDraw)return fn.apply(this,a);
-         return measured('draw-'+kind,fn).apply(this,a);
-       };
-     }
-     for(const kind of ['MutationObserver','IntersectionObserver','ResizeObserver']){
-       const C=window[kind];
-       window[kind]=class extends C{constructor(cb,...a){super(measured(kind+'-'+(cb.name||'anon'),cb),...a)}};
-     }
-   }.toString()+")()"});
    await attach(session,[]);
    await page.goto(url);
    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
    await page.locator('#entry').evaluate(mountEditor,editorKind(site));
    const ui=await panel(page,session);
    await page.locator('#conversation-message-list').evaluate(n=>{
-     window.startHistory=performance.now();
      n.style.cssText='overflow:auto;height:320px;width:620px';
      for(let x=0;x<700;x++){
        const item=document.createElement('div'); item.textContent='Test row '+x;item.style.height='25px';n.appendChild(item);
@@ -156,7 +104,6 @@ async function run(browser,seed,count,rounds){
  assert.equal(tabs.length,count??12);console.log('Open pages',tabs.length);
  const ready=performance.now(), timings=[], fillSteps=[];
  for(const t of tabs)await t.page.evaluate(()=>{
-   window.startScroll=performance.now();
    const n=document.querySelector('#conversation-message-list');
    let i=0,last;
    // Measure frame spacing during synthetic scrolling, separately from input latency.
@@ -207,6 +154,36 @@ async function run(browser,seed,count,rounds){
        console.log('RESOURCES',round+1,JSON.stringify({...await resourceSample(),...live}));
      }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
+   }
+   // Diagnostic runner only. All input and correctness assertions end
+   // before any request for collection or simulated browser memory pressure.
+   if(process.env.GITHUB_ACTIONS==='true'){
+     const checkpoint=async phase=>{
+       const rows=await Promise.all(tabs.map(async({session})=>({
+         ...await session.send('Memory.getDOMCounters'),
+         ...await session.send('Runtime.getHeapUsage')
+       })));
+       const totals={};
+       for(const k of Object.keys(rows[0])){
+         const v=rows.reduce((s,r)=>s+r[k],0);
+         totals[k]=k.endsWith('Size')?Math.round(v/1048576):v;
+       }
+       console.log('CHECKPOINT',phase,JSON.stringify({...await resourceSample(),...totals}));
+     };
+     await checkpoint('running');
+     await new Promise(resolve=>setTimeout(resolve,60000));
+     await checkpoint('idle');
+     for(const {session} of tabs)await session.send('HeapProfiler.collectGarbage');
+     await checkpoint('collected');
+     const controller=await browser.newBrowserCDPSession();
+     try{await controller.send('Memory.simulatePressureNotification',{level:'critical'});}
+     finally{await controller.detach();}
+     await new Promise(resolve=>setTimeout(resolve,5000));
+     await checkpoint('pressure');
+     for(const {page} of tabs)await page.context().close();
+     assert.equal(browser.contexts().length,0);
+     await new Promise(resolve=>setTimeout(resolve,20000));
+     console.log('CHECKPOINT closed',JSON.stringify(await resourceSample()));
    }
    return;
  }
@@ -261,36 +238,10 @@ async function run(browser,seed,count,rounds){
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
        window.loadFinished=true;
-       return {debug:{debugTasks,debugFrames,startHistory,startScroll,events},longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
+       return {longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
      })};
    }));
    const resources=await resourceSample();
-   const totals={startup:0,load:0,scroll:0,input:0,idle:0};
-   const costs={};
-   for(const [i,sample] of samples.entries()){
-     const {debugTasks:tasks,debugFrames:frames,startHistory:h,startScroll:s,events}=sample.debug;
-     for(const t of tasks){
-       const phase=t.at<h?'startup':t.at<s?'load':events.some(v=>Math.abs(v-t.at)<45)?'input':t.at<s+16000?'scroll':'idle';
-       totals[phase]++;
-       const matches=frames.filter(f=>Math.abs(f[0]-t.at)<t.ms+3);
-       console.log('STALL',i,phase,t.at,t.ms,JSON.stringify(matches.slice(0,4)));
-     }
-     for(const [,ms,name,fn,pos] of frames){
-       const key=[name,fn,pos].join('/');
-       costs[key]=(costs[key]||0)+ms;
-     }
-   }
-   console.log('RESULT',JSON.stringify(totals),JSON.stringify(Object.entries(costs).sort((a,b)=>b[1]-a[1]).slice(0,14)));
-   const all={};
-   for(const {session} of tabs){
-     const frameId=(await session.send('Page.getFrameTree')).frameTree.frame.id;
-     const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'});
-     const data=(await session.send('Runtime.evaluate',{contextId:executionContextId,expression:'window.samplePerf',returnByValue:true})).result.value;
-     for(const [k,[n,sum,max,slow]] of Object.entries(data)){
-       const t=all[k]??=[0,0,0,0];t[0]+=n;t[1]+=sum;t[2]=Math.max(t[2],max);t[3]+=slow;
-     }
-   }
-   for(const [k,xs] of Object.entries(all).sort((a,b)=>b[1][1]-a[1][1]).slice(0,22))console.log('RESULT COST',k,...xs.map(Math.round));
    // Sample the steady JS heap after all timed work. Bound the number of
    // simultaneous collections so the measurement itself cannot flood the runner.
    let retained=0;
@@ -360,11 +311,6 @@ function seeds(arg){
   return [...new Set([null,740,741,20261226,...extra])];
 }
 async function main(){
-  if(process.argv[3]==='--timing'&&process.env.GITHUB_ACTIONS==='true'){
-    const browser=await chromium.launch();
-    try{await run(browser,null,50);}finally{await browser.close();}
-    return;
-  }
   if(!process.argv[2] || process.argv.length>4)throw Error('Expected the inject directory and optionally one run selection');
   const soak=/^--soak=([1-9]\d{0,4})$/.exec(process.argv[3]||'');
   if((soak || ['--all','--load','--load-full'].includes(process.argv[3])) &&

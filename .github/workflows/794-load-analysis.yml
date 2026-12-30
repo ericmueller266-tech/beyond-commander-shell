@@ -1,4 +1,4 @@
-name: Read paired samples
+name: Isolated renderer memory checkpoints
 on:
   push:
     branches: [codex/794-load-analysis]
@@ -6,32 +6,36 @@ permissions:
   actions: read
   contents: read
 jobs:
-  timing:
+  memory:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
       - uses: actions/checkout@v4
         with:
+          ref: df6ead3c39e97c5b24c100e48fcd4bd51b4d33d0
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
           ref: 6565eacefefc2ca6186a83f442d4345df2acf0e9
-          path: comparison
+          path: baseline
           persist-credentials: false
       - uses: actions/setup-node@v4
         with: {node-version: 22}
-      - shell: bash
+      - name: Sample active, idle, collected and closed synthetic renderers
         run: |
           set -eu
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          for side in . comparison comparison .; do
-            echo "DIAG $side"
-            node tests/e2e/multi-page.cjs "$side/payload/resources/app/patch/inject" --timing | grep -E '^(RESULT|STALL|PASS 50 pages)'
+          for ref in candidate baseline; do
+            echo "CHECKPOINT $ref $(git -C "$ref" rev-parse HEAD)"
+            (cd "$ref" && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+            node tests/e2e/multi-page.cjs "$ref/payload/resources/app/patch/inject" --soak=200
           done
   summarize:
-    if: github.event.before == '0000000000000000000000000000000000000000'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
