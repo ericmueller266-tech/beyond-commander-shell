@@ -52,6 +52,15 @@ try {
     # Exercise a real mid-copy abort. Keep the original runtime until commit.
     $zip = Join-Path $bridge 'signalwebapp-main.zip'
     $legacyFiles = @($scriptPath, (Join-Path $bridge 'bundled\node\node.exe'), (Join-Path $bridge 'bundled\repair\node.bin'))
+    $oldUi = foreach ($asset in 'pet-bunny.webp','pet-cat.webp','pet-dog.webp','pet-library.js','pet-editor.js','fflate.js','fflate.js.LICENSE') {
+        $path = Join-Path $dir "resources\app\ui\$asset"
+        if (Test-Path -LiteralPath $path) { throw "Retired UI asset in clean install: $asset" }
+        $path
+    }
+    $legacyFiles += $oldUi
+    $oldProfile = Join-Path $env:LOCALAPPDATA 'BeyondCommander\pet-state.json'
+    if (Test-Path -LiteralPath $oldProfile) { throw 'Unexpected companion profile on clean runner' }
+    [IO.File]::WriteAllText($oldProfile,'{"fixture":true}')
     $originalPanel = [IO.File]::ReadAllBytes($scriptPath)
     foreach ($path in $legacyFiles) {
         [void][IO.Directory]::CreateDirectory((Split-Path $path))
@@ -141,6 +150,11 @@ try {
     if (!(Test-Path (Join-Path $storage 'runtime.json'))) { [IO.File]::WriteAllText((Join-Path $storage 'runtime.json'),'[]') }
     if ($orphan.WaitForExit(600)) { throw "Unregistered C# bridge worker fixture exited early (exit $($orphan.ExitCode))" }
     Install 'overlay' $true
+    foreach ($path in $oldUi) {
+        if (Test-Path -LiteralPath $path) { throw "Upgrade left retired asset: $path" }
+    }
+    if ([IO.File]::ReadAllText($oldProfile) -ne '{"fixture":true}') { throw 'Legacy user state lost' }
+    Write-Host 'PASS retired program assets restored on rollback, removed on upgrade with user state intact'
     if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered C# bridge worker running' }
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State

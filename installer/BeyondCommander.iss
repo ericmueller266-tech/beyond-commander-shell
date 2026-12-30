@@ -96,6 +96,14 @@ Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal"; Flags: deletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.beyondcommander.signalpreview"; Flags: deletekey
 
 [InstallDelete]
+; 仅清理安装目录中的内置文件，用户的旧版个性化数据留在原处。
+Type: files; Name: "{app}\resources\app\ui\pet-bunny.webp"
+Type: files; Name: "{app}\resources\app\ui\pet-cat.webp"
+Type: files; Name: "{app}\resources\app\ui\pet-dog.webp"
+Type: files; Name: "{app}\resources\app\ui\pet-editor.js"
+Type: files; Name: "{app}\resources\app\ui\pet-library.js"
+Type: files; Name: "{app}\resources\app\ui\fflate.js"
+Type: files; Name: "{app}\resources\app\ui\fflate.js.LICENSE"
 ; 升级时删掉旧版 Electron 留下、现在不再随安装包提供的文件（C# 版从不加载；其中两个 PowerShell 脚本容易被杀毒软件误报）
 Type: files; Name: "{app}\resources\app\app-lock.js"
 Type: files; Name: "{app}\resources\app\background-saver.js"

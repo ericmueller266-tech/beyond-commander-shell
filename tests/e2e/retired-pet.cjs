@@ -6,8 +6,13 @@ const ui=path.resolve(process.argv[2]);
 const read=file=>fs.readFileSync(file,'utf8');
 const shipped=fs.readdirSync(ui);
 assert.deepEqual(shipped.filter(name=>/^(pet-|fflate\.)/i.test(name)),[],'no companion scripts or sprite sheets');
+// Only the announcement compiled from the release notes may mention retirement.
+const notes=read(path.join(__dirname,'../../tools/assets/update-notes.txt')).trimEnd().split(/\r?\n/);
+const literal='const UPDATE_NOTES='+JSON.stringify(notes)+';';
 for(const name of ['app.js','personalize.js','work-scenes.js','personalize.css','glass.css']){
-  assert.doesNotMatch(read(path.join(ui,name)),/桌宠|commander-pets|petOff|configurePet|data-pet-|\.pet-|petNoticeAt|宠物|动画优先/);
+  const code=read(path.join(ui,name));
+  if(name==='app.js')assert.equal(code.split(literal).length,2,'shipped update notes must match the release');
+  assert.doesNotMatch(name==='app.js'?code.replace(literal,''):code,/桌宠|commander-pets|petOff|configurePet|data-pet-|\.pet-|petNoticeAt|宠物|动画优先/,name);
 }
 for(const name of ['bt-runtime.js','bundle-isolated.js','signal-desktop.js']){
   const source=read(path.join(ui,'../patch/inject',name));
