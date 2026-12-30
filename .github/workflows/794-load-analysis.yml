@@ -1,0 +1,53 @@
+name: Read paired samples
+on:
+  push:
+    branches: [codex/794-load-analysis]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for id in 52769153423 52770277895 52768333462 52768317445; do
+            gh run download -R "$GITHUB_REPOSITORY" "$id" -n "replay-${id}-1" -D "check-$id"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          from statistics import median
+          import json, collections
+          for root in sorted(Path('.').glob('check-*')):
+              obj=json.loads(next(root.rglob('pairs.json')).read_text())
+              print('RUN',root,obj['head'],obj['base'])
+              assert obj['base'].startswith('6565eace')
+              for n in (30,50):
+                  print('PAGES',n)
+                  dist={role:collections.defaultdict(list) for role in 'AB'}
+                  byroute=collections.defaultdict(lambda:[0,0])
+                  for i,pair in enumerate(obj['pairs']):
+                      counts=[]
+                      for role in 'AB':
+                          row=next(r for r in pair[role] if r['pages']==n)
+                          assert row['pages']==n
+                          d=dist[role]
+                          for col in ['longTasks','readyMs','cpuMs','taskMs','layouts','sendP95Ms','fillP95Ms','privateMiB','rssMiB','over500']:
+                              d[col].append(row[col])
+                          d['max'].append(row['latency']['send']['max'])
+                          raw=(root/pair[role+'Log']).read_text()
+                          sample=next(s for s in (json.loads(l[8:]) for l in raw.splitlines() if l.startswith('SAMPLES ')) if s['pages']==n)
+                          tasks=sample['renderers']['longTasks']
+                          assert sum(tasks)==row['longTasks']
+                          for site,c in zip(sample['routes'],tasks):byroute[site]['AB'.index(role)]+=c
+                          counts.append([row['longTasks'],max(tasks),sum(x>0 for x in tasks),round(pair[role+'Start']['load'][0],2),row['cpuMs'],round(row['sendP95Ms'],1),row['over500']])
+                      print('PAIR',i+1,pair['order'],*counts)
+                  for role in 'AB':
+                      print('MEDIANS',role,' '.join(k+'='+str(round(median(v),2)) for k,v in dist[role].items()),'tail',max(dist[role]['max']),'slow',sum(dist[role]['over500']))
+                  print('ROUTES',' '.join(k+'='+str(v) for k,v in byroute.items()))
+                  print('paired residuals', [b-1.25*a-4 for a,b in zip(dist['A']['longTasks'],dist['B']['longTasks'])])
+          PY
