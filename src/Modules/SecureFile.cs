@@ -71,9 +71,11 @@ internal static class SecureFile
 
     public static string ReadText(string path) => ReadText(path, out _);
 
-    public static byte[] Protect(string text)
+    public static byte[] Protect(string text) => ProtectUtf8(Encoding.UTF8.GetBytes(text));
+
+    internal static byte[] ProtectUtf8(byte[] text)
     {
-        var enc = Run(Encoding.UTF8.GetBytes(text), true);
+        var enc = Run(text, true);
         var r = new byte[MAGIC.Length + enc.Length];
         MAGIC.CopyTo(r, 0); enc.CopyTo(r, MAGIC.Length);
         return r;

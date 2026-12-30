@@ -134,7 +134,8 @@ internal static partial class Core
     sealed class CrmSyncState
     {
         public CrmBaselines baselines;
-        public JsonObject hub; public bool busy, dirty; public int saveFailures; public double nextSaveAt;
+        public readonly CrmWriter writer = new();
+        public JsonObject hub; public bool busy; public int saveFailures; public double nextSaveAt;
         public Dictionary<string, string> sig = new(); public Dictionary<string, double> pushed = new(); public HashSet<string> loggedErr = new();
     }
     static readonly CrmSyncState crmSync = new();
@@ -149,7 +150,7 @@ internal static partial class Core
         // browser's old snapshot. Detach the smaller live table at load time.
         var hub = JsonNode.Parse(loaded.ToJsonString(J.Opts)).AsObject();
         crmSync.baselines = baselines;
-        crmSync.dirty = dirty;
+        crmSync.writer.Dirty = dirty;
         return crmSync.hub = hub;
     }
 
@@ -217,24 +218,27 @@ internal static partial class Core
     }
 
     static readonly int[] crmRetryDelays = { 15000, 30000, 60000 };
-    static bool flushCrm(bool force = false)
+    static async Task<bool> flushCrm(bool force = false, bool shutdown = false)
     {
-        if (!crmSync.dirty) return true;
-        if (!force && Now < crmSync.nextSaveAt) return false;
-        var h = crmHub(); string file = crmHubPath(), tmp = file + ".tmp";
-        try
+        var writer = crmSync.writer;
+        while (writer.Pending != null || writer.Dirty)
         {
-            // DPAPI 加密（见 SecureFile）；真正落盘后再替换，上一份留成 .bak（见 DurableFile）
-            DurableFile.Write(file, SecureFile.Protect(crmSync.baselines.Serialize(h)), keepBak: true);
-            crmSync.dirty = false;
-            if (crmSync.saveFailures > 0) toast("客户跟进已补存到磁盘。", "ok");
-            crmSync.saveFailures = 0;
-            crmSync.nextSaveAt = 0;
-            return true;
-        }
-        catch (Exception error)
-        {
-            try { File.Delete(tmp); } catch { }
+            if (!force && writer.Pending == null && Now < crmSync.nextSaveAt) return false;
+            var write = writer.Begin(() => crmSync.baselines.CaptureSave(crmHub(), crmHubPath()));
+            var error = shutdown ? write.GetAwaiter().GetResult() : await write;
+            // Backup, sync and shutdown may be waiting for the same snapshot.
+            if (!writer.Complete(write))
+            {
+                if (error != null) return false;
+                continue;
+            }
+            if (error == null)
+            {
+                if (crmSync.saveFailures > 0) toast("客户跟进已补存到磁盘。", "ok");
+                crmSync.saveFailures = 0;
+                crmSync.nextSaveAt = 0;
+                continue;
+            }
             int idx = crmSync.saveFailures++;
             crmSync.nextSaveAt = Now + (idx >= crmRetryDelays.Length ? 300000 : crmRetryDelays[idx]);
             log("crm sync save failed", error is IOException ? "WRITE_FAILED" : error.GetType().Name, crmSync.saveFailures);
@@ -242,6 +246,7 @@ internal static partial class Core
             if (crmSync.saveFailures == crmRetryDelays.Length + 1) alertAction("客户跟进尚未保存", "客户跟进尚未保存，每 5 分钟重试。请检查磁盘空间和目录权限，也可点“立即备份”重试。");
             return false;
         }
+        return true;
     }
 
     static readonly string CRM_SIG_JS = $"(async()=>{{if(!globalThis.__btStore||!globalThis.BTStorage)return '';const r=await chrome.storage.local.get('{CRM_DATA_KEY}');const s=JSON.stringify(r);let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return s.length+':'+h}})()";
@@ -294,7 +299,7 @@ internal static partial class Core
     static async Task crmSyncTick()
     {
         if (crmSync.busy || quitting) return;
-        if (config.crmSync == false) { flushCrm(); return; }
+        if (config.crmSync == false) { await flushCrm(); return; }
         crmSync.busy = true;
         try
         {
@@ -317,13 +322,13 @@ internal static partial class Core
                     if (!tabs.Contains(t) || navConn(t) != conn) continue;
                     var cur = CrmBrowserTable(curN, out bool missing);
                     var previous = missing ? null : bases.Read(t.key);
-                    if (crmMergeBrowser(contacts, previous ?? new JsonObject(), cur, previous == null)) { hub["rev"] = rev + 1; crmSync.dirty = true; }
+                    if (crmMergeBrowser(contacts, previous ?? new JsonObject(), cur, previous == null)) { hub["rev"] = rev + 1; crmSync.writer.Dirty = true; }
                     live.Add((t, conn, w.Value, cur));
                 }
                 catch (Exception e) { if (crmSync.loggedErr.Add(t.key)) log("crm sync read", t.type, e.Message); }
             }
             // Persist all merged edits once before broadcasting to other windows.
-            if (!flushCrm()) return;
+            if (!await flushCrm()) return;
             foreach (var (t, conn, w, cur) in live)
             {
                 if (quitting || config.crmSync == false) return;
@@ -341,6 +346,7 @@ internal static partial class Core
                     {
                         string payload = new JsonObject { ["op"] = "crm-sync", ["base"] = bse, ["next"] = next.DeepClone() }.ToJsonString(J.Opts);
                         var r = await crmEval(conn, w.id, $"globalThis.__btStore.request({payload},'beyond-sync').then(r=>({{skipped:r.skipped,n:Object.keys(r.value||{{}}).length}}))");
+                        if (quitting) return;
                         if (!tabs.Contains(t) || navConn(t) != conn) continue;
                         var skipped = CrmAcknowledgedSkips(r, next);
                         foreach (var (k, v) in next.ToList()) if (!skipped.Contains(k)) { if (J.Truthy(v)) nb[k] = v.DeepClone(); else nb.Remove(k); }
@@ -350,11 +356,15 @@ internal static partial class Core
                     crmSync.sig.Remove(t.key);   // 写过了：下一轮重新读一次确认
                 }
                 else crmSync.sig[t.key] = w.sig;
-                if (bases.Set(t.key, nb)) crmSync.dirty = true;
+                if (bases.Set(t.key, nb)) crmSync.writer.Dirty = true;
                 crmSync.pushed[t.key] = J.Num(hub["rev"]);
             }
         }
         catch (Exception e) { log("crm sync", e.Message); }
-        finally { crmSync.busy = false; flushCrm(); }
+        finally
+        {
+            try { if (!quitting) await flushCrm(); }
+            finally { crmSync.busy = false; }
+        }
     }
 }

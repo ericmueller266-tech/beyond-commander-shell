@@ -23,14 +23,15 @@ const __btWrite = async request => {
 
 // Only load this module's existing keys; do not copy the whole Wavebox profile into a page content script.
 const __storageKeys = ['gm:crm:wa-crm-data'];
-const __storageKeySet = new Set(__storageKeys);
+// #include core/storage-listen.js
+let refreshActiveContact;
 const __store = await chrome.storage.local.get(__storageKeys);
-chrome.storage.onChanged.addListener((ch, area) => {
-  if (area !== 'local') return;
-  for (const [k, v] of Object.entries(ch)) {
-    if (!__storageKeySet.has(k)) continue;
-    if ('newValue' in v) __store[k] = v.newValue; else delete __store[k];
-  }
+listenStorage(chrome.storage.onChanged, __storageKeys, (ch, area) => {
+  const key = __storageKeys[0];
+  if (area !== 'local' || !ch[key]) return;
+  if ('newValue' in ch[key]) __store[key] = ch[key].newValue;
+  else delete __store[key];
+  refreshActiveContact?.();
 });
 const __k = k => 'gm:' + __NS + ':' + k;
 const GM_setClipboard = text => globalThis.btCopyText(text);
@@ -572,7 +573,7 @@ const GM = { xmlHttpRequest: o => {
     chrome.storage.local.get([WA_ALIAS_KEY]).then(r=>{
         if(!aliasLoaded){waAliases=waObj(r[WA_ALIAS_KEY]);aliasLoaded=true;waKeyMemo=null;}
     }).catch(()=>{});
-    chrome.storage.onChanged.addListener((ch,area)=>{
+    listenStorage(chrome.storage.onChanged, [WA_ALIAS_KEY], (ch,area)=>{
         if(area!=='local'||!ch[WA_ALIAS_KEY])return;
         aliasLoaded=true;waAliases=waObj(ch[WA_ALIAS_KEY].newValue);waKeyMemo=null;
     });
@@ -1813,15 +1814,14 @@ const btRedact = btPrivacy.summary;
         if (!document.body) return;
         // R48：别的浏览器（经指挥舱同步）或别的标签页改了正在看的这个客户：没在编辑就当场换成最新的，不用重新打开
         let extTimer=0;
-        chrome.storage.onChanged.addListener((ch,area)=>{
-            if(area!=='local'||!ch[__k(KEY)])return;
+        refreshActiveContact=()=>{
             clearTimeout(extTimer);extTimer=setTimeout(()=>{
                 const s=session;if(!s||collapsed||document.hidden)return;
                 if(s.dirty||s.saving||s.newRecord||Object.keys(s.editing).length)return;
                 if(JSON.stringify(normalizeContact(loadAll()[s.key]))===JSON.stringify(s.base))return;
                 sessions.delete(s.key);session=null;refresh();
             },300);
-        });
+        };
         ensureUI();
         updateToggleVisibility();
         window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);

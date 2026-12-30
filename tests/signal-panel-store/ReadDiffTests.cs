@@ -360,6 +360,17 @@ static partial class BridgeDiffTests
         send.Invalidate();
         Check((await Submit(token)).Status==409 && reader.Calls.Count==0,"review: offline transition invalidates pending confirmation");
         token = await Issue();
+        foreach (var extra in new[]{"attachments","quoteMessageId","bodyRanges"})
+        {
+            var body=new JsonObject { ["expectedConversationId"]="a",["text"]="你好",["manualToken"]=token };
+            body[extra]=extra switch {
+                "quoteMessageId"=>JsonValue.Create("q1"),
+                "attachments"=>new JsonArray(new JsonObject()),
+                _=>new JsonArray(new JsonObject{["start"]=0,["length"]=1,["style"]=1})
+            };
+            Check((await Post("conversations/a/send",body)).Status==409,"review: ineligible "+extra);
+        }
+        Check((await Submit(token,lan:true)).Status==409 && reader.Calls.Count==0,"review: remote cannot redeem a pending local approval");
         var attempts = await Task.WhenAll(Enumerable.Range(0,8).Select(_=>Task.Run(()=>Submit(token))));
         Check(attempts.Count(x=>x.Status==200)==1 && attempts.Count(x=>x.Status==409)==7 &&
             reader.Calls.Count==1 && (string)reader.Calls[0][4]["reviewedBody"]=="你好" &&

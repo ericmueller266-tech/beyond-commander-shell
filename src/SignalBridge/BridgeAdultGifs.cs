@@ -15,14 +15,6 @@ internal sealed class BridgeAdultGifs
     const string ApiBase = "https://api.redgifs.com/v2";
     const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-    static readonly HttpClient RemoteNoRedirect = new(new SocketsHttpHandler
-    {
-        Proxy = CurrentSystemProxy.Create(),
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    }) { Timeout = Timeout.InfiniteTimeSpan };
-
     static bool SearchHost(string host) => host is "api.giphy.com" or "www.pornhub.com" or "pornhub.com";
 
     static readonly HttpClient PublicHttp = CreateSearchClient(CurrentSystemProxy.Create());
@@ -36,7 +28,7 @@ internal sealed class BridgeAdultGifs
             var endpoint = context.DnsEndPoint;
             var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, ct);
             // Direct connections resolve the allowlisted origin. A configured proxy can itself be local.
-            if (SearchHost(endpoint.Host) && addresses.Any(ip => !PublicAddress(ip)))
+            if (!CanConnect(endpoint.Host, addresses))
                 throw new HttpRequestException("invalid address");
             var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
             try
@@ -47,6 +39,9 @@ internal sealed class BridgeAdultGifs
             catch { socket.Dispose(); throw; }
         }
     }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    internal static bool CanConnect(string host, IPAddress[] addresses) =>
+        addresses.Length > 0 && (MediaSource(host.TrimEnd('.').ToLowerInvariant()) == null || addresses.All(PublicAddress));
 
     internal static bool PublicAddress(IPAddress ip)
     {
@@ -74,7 +69,7 @@ internal sealed class BridgeAdultGifs
             using var req = new HttpRequestMessage(HttpMethod.Get, uri);
             foreach (var header in original.Headers)
                 if (!crossed || header.Key is "User-Agent" or "Accept") req.Headers.TryAddWithoutValidation(header.Key, header.Value);
-            var res = await transportFollow.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            var res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             if ((int)res.StatusCode is not (301 or 302 or 303 or 307 or 308)) return res;
             using (res)
             {
@@ -128,8 +123,7 @@ internal sealed class BridgeAdultGifs
     readonly Func<CancellationToken, Task<string>> resolveEncoder;
     readonly string recentFile;
     readonly BridgeAdultGifs sharedSession;
-    readonly HttpClient transportNoRedirect;
-    readonly HttpClient transportFollow;
+    readonly HttpClient client;
     readonly int maxBytes;
 
     readonly object cacheSync = new();
@@ -163,8 +157,7 @@ internal sealed class BridgeAdultGifs
         // 本机常用文件由多个账号共用。局域网只共享一个账号，连按编号取素材的缓存也应隔离。
         if (recentFile != null)
             sharedSession = new BridgeAdultGifs(null, bridge, record, giphyKey, previewDiagnostics, translator, resolveEncoder, transport, maxBytes);
-        transportNoRedirect = transport ?? RemoteNoRedirect;
-        transportFollow = transport ?? PublicHttp;
+        client = transport ?? PublicHttp;
         this.maxBytes = maxBytes;
     }
 
@@ -191,7 +184,11 @@ internal sealed class BridgeAdultGifs
     {
         if (string.IsNullOrEmpty(value) || !Uri.TryCreate(value, UriKind.Absolute, out var u)) return null;
         if (u.Scheme != "https" || !u.IsDefaultPort || u.UserInfo != "") return null;
-        string host = u.IdnHost.ToLowerInvariant();
+        return MediaSource(u.IdnHost.ToLowerInvariant());
+    }
+
+    static string MediaSource(string host)
+    {
         static bool Match(string h, string domain) => h == domain || h.EndsWith("." + domain, StringComparison.Ordinal);
         if (Match(host, "redgifs.com")) return "rg";
         if (Match(host, "giphy.com")) return "gp";
@@ -455,7 +452,7 @@ internal sealed class BridgeAdultGifs
             req.Headers.UserAgent.ParseAdd(UserAgent);
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             req.Headers.Referrer = new Uri("https://www.redgifs.com/");
-            using var res = await transportNoRedirect.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using var res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (!res.IsSuccessStatusCode) throw new AdultException($"redgifs-auth-{(int)res.StatusCode}");
             var data = JsonNode.Parse(await RemoteText(res.Content, timeout.Token)) as JsonObject;
             string tok = data?["token"]?.ToString() ?? "";
@@ -477,7 +474,7 @@ internal sealed class BridgeAdultGifs
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         req.Headers.Referrer = new Uri("https://www.redgifs.com/");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
-        using var res = await transportNoRedirect.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if ((res.StatusCode == HttpStatusCode.Unauthorized || res.StatusCode == HttpStatusCode.Forbidden) && retry)
         {
             await tokenLock.WaitAsync(ct);
@@ -901,7 +898,7 @@ internal sealed class BridgeAdultGifs
             using var req = new HttpRequestMessage(HttpMethod.Get, current);
             req.Headers.UserAgent.ParseAdd(UserAgent);
             req.Headers.Referrer = new Uri(RefererFor(current));
-            using var res = await transportNoRedirect.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            using var res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             int code = (int)res.StatusCode;
             if (code is 301 or 302 or 303 or 307 or 308)
             {

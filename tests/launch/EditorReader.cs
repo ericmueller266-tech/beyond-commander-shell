@@ -4,8 +4,50 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static async Task CheckFrameDelivery()
+    {
+        var queue = new Queue<Action>();
+        var ids = new List<int>();
+        var seen = new List<string>();
+        var wire = new Cdp(raw => ids.Add((int)JsonNode.Parse(raw)["id"]));
+        wire.On(ev => seen.Add((string)ev["params"]["label"]));
+        var ok = wire.Send("fixture.read");
+        var failed = wire.Send("fixture.error");
+        try
+        {
+            await Task.Run(() =>
+            {
+                using var buffer = new MemoryStream();
+                void Frame(string text)
+                {
+                    byte[] data = System.Text.Encoding.UTF8.GetBytes(text);
+                    for(int i=0;i<data.Length;i+=7)
+                        Cdp.AppendMessage(buffer,data,i,Math.Min(7,data.Length-i));
+                    wire.ReceiveFrame(buffer,queue.Enqueue);
+                    if(buffer.Length!=0 || buffer.Capacity>256*1024)throw new Exception("retained CDP buffer");
+                }
+                Frame("{");
+                Frame("""{"method":"fixture","params":{"label":"中文🥹"}}""");
+                Frame(J.Stringify(new{id=ids[0],result=new{body="一二三"}}));
+                Frame(J.Stringify(new{id=ids[1],error=new{code=-1,message="test"}}));
+                Frame(J.Stringify(new{method="fixture",@params=new{label=new string('x',330000)}}));
+                Frame("null");
+            });
+            if(queue.Count!=4 || seen.Count!=0 || ok.IsCompleted || failed.IsCompleted)
+                throw new Exception("CDP delivery ran on the reader");
+            while(queue.TryDequeue(out var work))work();
+            if(J.S(await ok,"body")!="一二三" || seen.Count!=2 || seen[0]!="中文🥹" || seen[1].Length!=330000)
+                throw new Exception("CDP ordering or ownership");
+            try { await failed; throw new Exception("lost CDP error"); }
+            catch(Cdp.ProtocolError e) when(e.Code==-1) { }
+            Console.WriteLine("PASS CDP reader delivery order, malformed frames and buffer reuse");
+        }
+        finally { wire.Close(); }
+    }
+
     static async Task CheckEditorReader()
     {
+        await CheckFrameDelivery();
         const string first="28d8b817-18a5-4416-9386-05f154000001", second="28d8b817-18a5-4416-9386-05f154000002";
         var calls=new List<(string Method,JsonNode Data)>();
         bool expired=false;

@@ -9,7 +9,7 @@ using Microsoft.Win32.SafeHandles;
 namespace BeyondShell;
 
 // Chrome 调试连接（DevTools 协议）：照 main.js 的 cdpTransport / chromePipe / wsCdp。
-// 收发都回到界面线程处理（和 Node 一样单线程），读写管道 / WebSocket 在后台线程。
+// 每个连接的单个读取循环按序解析 UTF-8。只有界面线程能操作请求表、计时器和事件监听器。
 internal sealed class Cdp
 {
     internal sealed class ProtocolError(int code, string message) : Exception(message) { public int Code => code; }
@@ -75,6 +75,26 @@ internal sealed class Cdp
     public void Receive(string raw)
     {
         JsonNode j; try { j = JsonNode.Parse(raw); } catch { return; }
+        Deliver(j);
+    }
+
+    // Parse owns its JSON data before the next read overwrites the buffer.
+    // Keep the post in the reader loop so a close cannot overtake the final reply.
+    internal void ReceiveFrame(MemoryStream frame, Action<Action> post)
+    {
+        JsonNode message;
+        try { message = JsonNode.Parse(frame.GetBuffer().AsSpan(0, checked((int)frame.Length))); }
+        catch (System.Text.Json.JsonException) { return; }
+        finally
+        {
+            frame.SetLength(0);
+            if (frame.Capacity > 256 * 1024) frame.Capacity = 0;
+        }
+        if (message is JsonObject) post(() => Deliver(message));
+    }
+
+    void Deliver(JsonNode j)
+    {
         if (j == null) return;
         Perf.Cdp(J.Truthy(J.Get(j, "method")) ? J.Str(J.Get(j, "method")) : "reply");
         if (J.Truthy(J.Get(j, "id")))
@@ -173,11 +193,8 @@ internal sealed class Cdp
                     {
                         if (chunk[i] != 0) continue;
                         AppendMessage(buf, chunk, start, i - start);
-                        string raw = Encoding.UTF8.GetString(buf.GetBuffer(), 0, (int)buf.Length);
-                        buf.SetLength(0);
-                        if (buf.Capacity > 256 * 1024) buf.Capacity = 0;
+                        api.ReceiveFrame(buf, Js.Post);
                         start = i + 1;
-                        Js.Post(() => api.Receive(raw));
                     }
                     if (start < got) AppendMessage(buf, chunk, start, got - start);
                 }
@@ -254,10 +271,7 @@ internal sealed class Cdp
                     if (r.MessageType == WebSocketMessageType.Close) break;
                     AppendMessage(msg, buf, 0, r.Count);
                     if (!r.EndOfMessage) continue;
-                    string raw = Encoding.UTF8.GetString(msg.GetBuffer(), 0, (int)msg.Length);
-                    msg.SetLength(0);
-                    if (msg.Capacity > 256 * 1024) msg.Capacity = 0;
-                    Js.Post(() => api.Receive(raw));
+                    api.ReceiveFrame(msg, Js.Post);
                 }
             }
             catch (Exception e) { Js.Post(() => api.Fail(e)); return; }

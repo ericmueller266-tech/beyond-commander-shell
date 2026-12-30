@@ -395,7 +395,8 @@ internal static partial class Core
             try
             {
                 int live = PatchStore.EncryptLegacyFiles();
-                crmHub(); flushCrm(true);
+                crmHub(); await flushCrm(true);
+                if (quitting) return;
                 int old = await Task.Run(() => Maint.encryptLegacyBackups(ROOT));
                 if (live + old > 0) log("local data encrypted", "patch-data", live, "backups", old);
             }

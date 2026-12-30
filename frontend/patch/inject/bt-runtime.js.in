@@ -95,7 +95,7 @@ const events = () => {
 const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
 
 // ---------- chrome.storage ----------
-const onChanged = events();
+// #include core/storage-events.js
 function normKeys(keys) {
   if (keys == null) return { all: true, list: [], defaults: {} };
   if (typeof keys === 'string') return { list: [keys], defaults: {} };
@@ -130,15 +130,6 @@ const session = {
   async remove(keys) { const changes = {}; for (const k of [].concat(keys)) if (sessionData.has(k)) { changes[k] = { oldValue: sessionData.get(k) }; sessionData.delete(k); } if (Object.keys(changes).length) fire(changes, 'session'); },
   async clear() { const keys = [...sessionData.keys()]; return session.remove(keys); }
 };
-// #target web desktop
-function fire(changes, area) { let ok=true;
-  for (const f of [...onChanged.list]) { try { f(clone(changes), area); } catch (e) { ok=false;console.error('[bt] storage listener', e); } } return ok;
-// #endtarget
-// #target compat
-function fire(changes, area) {
-  for (const f of [...onChanged.list]) { try { f(clone(changes), area); } catch (e) { console.error('[bt] storage listener', e); } }
-// #endtarget
-}
 
 // ---------- chrome.runtime：消息和端口（发送方和接收方都在本页） ----------
 const onMessage = events(), onConnect = events();

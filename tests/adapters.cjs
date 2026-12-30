@@ -23,6 +23,24 @@ function resolve(script, url, gate) {
     { location: new URL(url), __sdGate: gate });
 }
 
+test('attached editors revalidate their container without repeating first-attach layout reads', () => {
+  const {site}=resolve(web,'https://www.textnow.com/messaging');
+  let reads=0, width=110, footer={};
+  const editor={isConnected:true,matches:()=>false,
+    closest:query=>query.startsWith('footer,')?footer:null,
+    getBoundingClientRect(){reads++;return {width,height:24};}};
+  assert.equal(site.inlineComposer(editor),null);
+  width=240;
+  assert.equal(site.inlineComposer(editor).footer,footer);
+  width=90;
+  footer={};
+  for(let i=0;i<30;i++)assert.equal(site.inlineComposer(editor).footer,footer);
+  footer=null;
+  assert.equal(site.inlineComposer(editor),null);
+  assert.equal(site.requiresInline(editor),true);
+  assert.equal(reads,2);
+});
+
 test('each registered site provides the full isolated composer and message contract', () => {
   assert.equal(new Set(registry.map(entry => entry.id)).size, registry.length);
   for (const entry of registry) {

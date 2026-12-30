@@ -54,6 +54,31 @@ async function probe(browser,desktop){
     console.log('::notice::runtime stale='+value.stale+' aborted='+value.aborted+' desktop='+desktop);
     assert.deepEqual(value,{expired:48,stopped:true,values:[1,2],resumed:77,stale:0,aborted:0},
       'reconnect must not replay expired writes or aborted fetches');
+    const storage=await session.send('Runtime.evaluate',{contextId,returnByValue:true,expression:`(()=>{
+      const event=chrome.storage.onChanged;
+      const seen=[],all=[];
+      let copies=0;
+      // The unrelated bulk value is observable only if a receiver actually copies it.
+      const bulk={toJSON(){copies++;return 'large';}};
+      const one=c=>{seen.push(Object.keys(c).sort());c.settings.newValue.lang='changed';event.removeListener(two);};
+      const two=(c,area)=>seen.push([area,c.settings.newValue.lang]);
+      const ordinary=c=>all.push(Object.keys(c).sort());
+      event.addKeyListener(['settings','removed'],one);
+      event.addKeyListener(['settings'],two);
+      for(let i=0;i<20;i++)__btEvent('storage',{bulk:{newValue:bulk}});
+      const skipped=copies;
+      event.addListener(ordinary);
+      const changes={settings:{newValue:{lang:'en'}},bulk:{newValue:bulk},removed:{oldValue:1}};
+      const ok=__btEvent('storage',changes);
+      for(const fn of [one,two,ordinary]) event.removeListener(fn);
+      event.addListener(one);
+      __btEvent('storage',{settings:changes.settings,extra:{newValue:1}});
+      event.removeListener(one);
+      return {ok,skipped,copies,seen,all,lang:changes.settings.newValue.lang};
+    })()`});
+    assert.deepEqual(storage.result.value,{ok:true,skipped:0,copies:1,lang:'en',
+      seen:[['removed','settings'],['local','en'],['extra','settings']],all:[['bulk','removed','settings']]},
+      'select keys before cloning without sharing mutable data or changing normal subscriptions');
     if(desktop){
       const evaluate=async expression=>{
         const r=await session.send('Runtime.evaluate',{contextId,returnByValue:true,awaitPromise:true,expression});

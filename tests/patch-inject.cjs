@@ -70,6 +70,11 @@ test('every manifest content script is in the right bundle', () => {
   // 中文发送保护必须在网页环境里，输入锁在隔离环境里
   assert.ok(main.includes(src('contentscript/wbx-main-send-guard.js')));
   assert.ok(iso.includes('beyond-patch/contentscript/wbx-input-lock.js'));
+  const lock=src('contentscript/wbx-input-lock.js').trim();
+  const [early,rest]=iso.split('/* end of early send lock */');
+  assert.equal(early.split(lock).length,2,'one standalone lock before the runtime');
+  new vm.Script(early);
+  assert.ok(!rest.includes(lock),'the runtime must not carry a second copy of the lock');
   // 网页环境里看不到补丁文件名（报错时网页能看到文件名）
   assert.ok(!/beyond-patch|sourceURL|\[bt\]/.test(main.replace(src('contentscript/wbx-main-send-guard.js'), '').replace(src('contentscript/bt-contact-key.js'), '')));
 });

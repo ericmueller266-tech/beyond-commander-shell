@@ -228,6 +228,12 @@ static partial class BridgeDiffTests
         Ai("openai","gpt-5",source,Hy(accepted));
         foreach(var rejected in new[]{"Certainly!","Certainly, here is the translation: This works.","Certainly, I can help."})
             Ai("openai","gpt-5",source,Hy(rejected),Hy(accepted));
+        Check(BridgeTranslation.NormalizeTermText("１２３，🥹")=="123 🥹","translation: keep full emoji while folding amounts");
+        foreach (var malformed in new[]{"\ud800", "abc\udc01", "a\ud801!"})
+        {
+            try { BridgeTranslation.NormalizeTermText(malformed); throw new Exception("malformed term accepted"); }
+            catch (Exception e) when (e is not ArgumentException && e.Message == "文字或表情不完整，请重新输入") { }
+        }
         var pub=IPAddress.Parse("8.8.8.8");
         Check(BridgeTranslation.PublicAddresses([pub]) && !BridgeTranslation.PublicAddresses([]) &&
             new[]{"127.0.0.1","10.0.0.1","192.168.1.7","::1","::ffff:127.0.0.1","fc00::1","169.254.169.254","2001:db8::1"}

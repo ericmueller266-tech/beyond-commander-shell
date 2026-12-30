@@ -640,7 +640,7 @@ static class CdpTests
             try{
                 Directory.CreateDirectory(Path.Combine(dir,"public"));
                 File.WriteAllText(Path.Combine(dir,"public","index.html"),"fixture");
-                await using var server=new BridgeHttp(api,dir,port);
+                await using var server=new BridgeHttp(api,dir,port,eventLimit:1);
                 server.Start();
                 using var client=new HttpClient(new HttpClientHandler{UseProxy=false}){BaseAddress=new Uri("http://"+host)};
                 using var served=await client.GetAsync("/?chat=1",ct);
@@ -659,6 +659,10 @@ static class CdpTests
                 check(await streamReader.ReadLineAsync(ct)=="retry: 2000" &&
                       await streamReader.ReadLineAsync(ct)=="" &&
                       await streamReader.ReadLineAsync(ct)=="event: status","bridge HTTP listener: initial SSE status");
+                using var excess=await client.GetAsync("/api/events",HttpCompletionOption.ResponseHeadersRead,ct);
+                using var available=await client.GetAsync("/api/status",ct);
+                check(excess.StatusCode==HttpStatusCode.ServiceUnavailable && available.IsSuccessStatusCode,
+                      "bridge HTTP listener: busy subscriptions reserve room for status calls");
             }finally{Directory.Delete(dir,true);}
         }
     }

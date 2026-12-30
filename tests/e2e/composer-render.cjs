@@ -152,10 +152,12 @@ async function fontFallback(browser,mode,errors){
         const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
         const setup=await cdp.send('Runtime.evaluate',{contextId,expression:`(()=>{
           const mode=${JSON.stringify(probe)};
+          globalThis.missingProbes=0;
           globalThis.OffscreenCanvas=class {
             getContext(){
               if(mode==='unavailable')throw Error('No metrics');
               return {measureText(c){
+                if(c.codePointAt(0)===0x378||c.codePointAt(0)===0x10ffff)globalThis.missingProbes++;
                 const missing=mode==='missing'||c.codePointAt(0)===0x378||c.codePointAt(0)===0x10ffff;
                 return {width:32,actualBoundingBoxAscent:missing?20:25,actualBoundingBoxDescent:5};
               }};
@@ -173,6 +175,14 @@ async function fontFallback(browser,mode,errors){
         await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
         if(probe!=='covered')await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs')));
         assert.equal(operations.filter(op=>op==='composerFont').length,probe==='covered'?0:1,probe);
+        if(probe==='covered'){
+          await ui.fill('field','😁😄');
+          await ui.until(s=>s.field.value==='😁😄'&&s.send.clickable);
+          const {frameTree}=await cdp.send('Page.getFrameTree');
+          const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+          const checks=await cdp.send('Runtime.evaluate',{contextId,expression:'globalThis.missingProbes'});
+          assert.equal(checks.result.value,2,'no repeat measurement of missing glyphs');
+        }
         assert.deepEqual(await page.evaluate(()=>[bodyText(),sent]),['',[]]);
       }
       for(const [name,value] of [['short','早安 😊'],['emoji','🥹😁😄🫶🏽🫡🫨👩‍💻'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){

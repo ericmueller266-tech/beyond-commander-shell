@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -32,7 +31,14 @@ internal sealed class CrmBaselines
 
     // Preserve v1 on disk. A downgraded client must see every complete base,
     // including an explicitly empty table. No browser references another key.
-    public string Serialize(JsonObject hub)
+    public Action CaptureSave(JsonObject hub, string file)
+    {
+        var contacts = hub.DeepClone().AsObject();
+        var bases = byBrowser.ToArray();
+        return () => DurableFile.Write(file, SecureFile.ProtectUtf8(Serialize(contacts, bases)), keepBak: true);
+    }
+
+    static byte[] Serialize(JsonObject hub, KeyValuePair<string,string>[] bases)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = J.Opts.Encoder }))
@@ -45,7 +51,7 @@ internal sealed class CrmBaselines
                 else value.WriteTo(writer, J.Opts);
             }
             writer.WriteStartObject("bases");
-            foreach (var (key, snapshot) in byBrowser)
+            foreach (var (key, snapshot) in bases)
             {
                 writer.WritePropertyName(key);
                 // Set is the only producer and serializes a validated JsonObject.
@@ -54,7 +60,7 @@ internal sealed class CrmBaselines
             writer.WriteEndObject();
             writer.WriteEndObject();
         }
-        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
+        return buffer.ToArray();
     }
 
     internal int DistinctSnapshots => byBrowser.Values.Distinct(ReferenceEqualityComparer.Instance).Count();

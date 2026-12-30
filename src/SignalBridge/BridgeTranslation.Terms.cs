@@ -108,10 +108,19 @@ internal sealed partial class BridgeTranslation
             return list;
         }
     }
+    internal static string NormalizeTermText(string text)
+    {
+        // A broken surrogate must never become a replacement character in a
+        // URL, amount or other required token.
+        const string invalid = "文字或表情不完整，请重新输入";
+        if (!JsCompat.WellFormedText(text)) throw new HyFailure(invalid);
+        try { return Regex.Replace(text, "[，。！？；、]", " ").Normalize(NormalizationForm.FormKC); }
+        catch (ArgumentException) { throw new HyFailure(invalid); }
+    }
     static IEnumerable<(string raw, string key, bool required)> Tokens(string text)
     {
         var list = new List<(string, string, bool)>();
-        text = Regex.Replace(text, "[，。！？；、]", " ").Normalize(NormalizationForm.FormKC);
+        text = NormalizeTermText(text);
         string rest = Regex.Replace(text, @"\b(?:https?://|www\.)[^\s<>""'）)，。！？；、]+|[a-z0-9_.+-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)+", m =>
         {
             string raw = m.Value.TrimEnd('.', ',', '!', '?', ';', ':', '，', '。', '！', '？', '；', '：', '、');

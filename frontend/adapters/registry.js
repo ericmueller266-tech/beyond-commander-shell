@@ -11,9 +11,11 @@ function resolveAdapter() {
       if(!el?.isConnected)return null;
       const parts=locate(el);
       if(!parts?.footer)return null;
-      const r=el.getBoundingClientRect();
-      if(!attached.has(el) && (r.width<130 || r.height<12))return null;
-      attached.add(el);
+      if(!attached.has(el)){
+        const r=el.getBoundingClientRect();
+        if(r.width<130 || r.height<12)return null;
+        attached.add(el);
+      }
       return {pane:parts.footer.parentElement || parts.footer,...parts};
     }
     return {
