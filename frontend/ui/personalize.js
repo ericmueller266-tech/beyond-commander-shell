@@ -160,7 +160,18 @@ const CommanderAppearance = (() => {
   const WallVideo=(()=>{
     const DB='cmd-wall-video',STORE='files';
     function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error||Error('本机存储不可用'));});}
-    async function tx(mode,fn){const d=await db();try{return await new Promise((resolve,reject)=>{const t=d.transaction(STORE,mode),req=fn(t.objectStore(STORE));t.oncomplete=()=>resolve(req?.result);t.onerror=t.onabort=()=>reject(t.error||Error('本机存储写入失败'));});}finally{d.close();}}
+    async function tx(mode,fn){
+      const d=await db();
+      try{
+        return await new Promise((resolve,reject)=>{
+          const t=d.transaction(STORE,mode),req=fn(t.objectStore(STORE));
+          t.oncomplete=()=>resolve(req?.result);
+          // 请求错误会先于事务的 abort 事件冒泡，此时 t.error 可能仍为空。
+          t.onerror=e=>reject(e.target.error||t.error||Error('本机存储不可用'));
+          t.onabort=()=>reject(t.error||new DOMException('本机存储操作已中断','AbortError'));
+        });
+      }finally{d.close();}
+    }
     const put=(id,blob)=>tx('readwrite',s=>s.put(blob,id)), get=id=>tx('readonly',s=>s.get(id));
     // 清理旧视频与写入下一份预览可能交错，不能依据上次保存时的编号删除新文件。
     const previews=new Set();
@@ -262,7 +273,12 @@ const CommanderAppearance = (() => {
       if(video){video.pause();video.removeAttribute('src');video.load();video.remove();video=null;}
       if(!want)return;
       const ticket=loading={id:want};let blob=null;
-      try{blob=await get(ticket.id);}catch{}
+      // 页面恢复时读取被中断，只为仍在使用的预览重开一次只读事务。
+      // 缺失的文件和持久错误保留封面，不重放写入或删除操作。
+      for(let attempt=0;attempt<2&&loading===ticket;attempt++){
+        try{blob=await get(ticket.id);break;}
+        catch(error){if(error?.name!=='AbortError')break;}
+      }
       if(loading!==ticket)return;
       loading=null;
       if(!blob)return;
