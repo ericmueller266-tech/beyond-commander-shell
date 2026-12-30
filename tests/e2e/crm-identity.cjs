@@ -59,6 +59,20 @@ const errors=[];
     await unbound();
     await page.locator('#other').evaluate(el=>el.remove());
     await expectNotes('edited first');
+    // A recycled history may contain the next contact's private ID while
+    // the header and first message still agree on the previous phone.
+    await page.locator('#main [data-id]').evaluate(el=>{
+      el.insertAdjacentHTML('afterend','<div id="nextLid" data-id="true_99999999@lid_next"></div>');
+    });
+    const deadline=Date.now()+6000;
+    while(Date.now()<deadline && await page.locator(field).count()){
+      assert.equal(store['bt:wa-lid-alias']?.['99999999@lid'],undefined,'mixed message rows must not link two customers');
+      await page.waitForTimeout(50);
+    }
+    await unbound();
+    await page.locator('#nextLid').evaluate(el=>el.remove());
+    await expectNotes('edited first');
+    assert.equal(store['bt:wa-lid-alias']?.['99999999@lid'],undefined);
     await page.locator('#main [data-id]').evaluate(el=>el.dataset.id='bare');
     await page.locator('#identity').evaluate(el=>el.removeAttribute('href'));
     await unbound();
