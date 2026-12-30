@@ -5,7 +5,9 @@ test('old worker preserves translated bubbles, new worker migrates once and clea
  const chrome={runtime:{sendMessage:async({request:r})=>{if(r.op==='cache-clear'){storage['bt:cache:epoch:https://example.invalid']=++epoch;archive.clear();return {ok:true,epoch};}
  if(!support){unsupported++;return {ok:false,error:'未知保存操作'};}if(r.op==='bubble-read')return {ok:true,text:archive.get(r.key)};
  archive.set(r.key,r.text);return {ok:true};}},storage:{local:{get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,storage[k]])),set:async obj=>Object.assign(storage,obj),getKeys:async()=>Object.keys(storage),remove:async keys=>[].concat(keys).forEach(k=>delete storage[k])}}};
- const activate=()=>vm.runInNewContext(script.slice(script.indexOf('let __historyWorker'),script.indexOf('// Only load this module'))+';__btWrite',{chrome,crypto:require('crypto').webcrypto,TextEncoder,location:{origin:'https://example.invalid'}});
+ const start=script.indexOf('let __historyWorker'),end=script.indexOf('function listenStorage(',start);
+ assert.ok(start>=0&&end>start,'compiled worker compatibility functions');
+ const activate=()=>vm.runInNewContext(script.slice(start,end)+';__btWrite',{chrome,crypto:require('crypto').webcrypto,TextEncoder,location:{origin:'https://example.invalid'}});
  let write=activate(),item={key:'chat-1 message-3',epoch:0};await write({...item,op:'bubble-save',text:'译文'});assert.equal((await write({...item,op:'bubble-read'})).text,'译文');assert.equal(unsupported,1);
  support=true;write=activate();assert.equal((await write({...item,op:'bubble-read'})).text,'译文');assert.equal(archive.get(item.key),'译文');assert.equal(Object.keys(storage).length,0);
  support=false;write=activate();await write({...item,op:'bubble-save',text:'旧值'});await write({op:'cache-clear'});await write({...item,op:'bubble-save',text:'迟到的写入'});assert.equal((await write({...item,epoch:1,op:'bubble-read'})).text,undefined);
