@@ -5,6 +5,62 @@ const {attach,store,hooks}=require('./inject-host.cjs');
 const {chatRoutes,editorKind,fixture,mountEditor}=require('./sites-send-safety.cjs');
 const panel=require('../fixtures/safe-panel.cjs');
 const stress=require('../fixtures/random-input.cjs');
+async function evidence(tabs,round,browser,sample){
+  const sum=async()=>{const totals={};for(const {session} of tabs){
+    const v={...await session.send('Memory.getDOMCounters'),...await session.send('Runtime.getHeapUsage')};
+    for(const [k,n] of Object.entries(v))totals[k]=(totals[k]||0)+n;
+  }return totals};
+  console.log('BEFORE',round,await sample(),await sum());
+  await retainedHeap(tabs);
+  const stats=await sample(),counters=await sum();
+  console.log('POST',round,JSON.stringify({stats,counters}));
+  for(const {session,site} of [tabs[0],tabs[4],tabs[6]]){
+    await session.send('DOM.enable');
+    const detached=await session.send('DOM.getDetachedDomNodes').catch(()=>null);
+    if(detached){
+      const types={};
+      for(const {treeNode} of detached.detachedNodes){
+        const name=treeNode.nodeName;
+        types[name]=(types[name]||0)+1;
+      }
+      console.log('DETACHED',round,site,JSON.stringify(types));
+    }
+    await session.send('DOM.disable');
+  }
+  if(round>1){
+    const br=await browser.newBrowserCDPSession();
+    await br.send('Memory.simulatePressureNotification',{level:'moderate'}).catch(()=>null);
+    await new Promise(r=>setTimeout(r,1800));
+    console.log('MODERATE',round,JSON.stringify(await sample()));
+    await br.detach();
+  }
+}
+async function begin(tabs){
+ await Promise.all(tabs.map(async ({session})=>{
+   await session.send('Profiler.enable');
+   await session.send('Profiler.setSamplingInterval',{interval:450});
+   await session.send('Profiler.start');
+ }));
+}
+async function measure(tabs){
+ const rows={},parents={},metrics={};
+ for(const {session:s} of tabs){
+    const {profile}=await s.send('Profiler.stop');
+    const {metrics:m}=await s.send('Performance.getMetrics');
+    for(const {name,value} of m)metrics[name]=(metrics[name]||0)+value;
+    const p=[];
+    for(const n of profile.nodes)for(const c of n.children||[])p[c]=n.callFrame.functionName;
+    for(const n of profile.nodes){
+       const f=n.callFrame;
+       const k=(f.functionName||'anon')+'@'+f.lineNumber;
+       rows[k]=(rows[k]||0)+n.hitCount;
+       const x=k+' '+(p[n.id]||'-');
+       parents[x]=(parents[x]||0)+n.hitCount;
+    }
+ }
+ for(const [n,x] of Object.entries({rows,parents}))console.log(n,JSON.stringify(Object.entries(x).sort((a,b)=>b[1]-a[1]).slice(0,50)));
+ console.log('METRIC',JSON.stringify(metrics));
+}
 
 // Do not force collection during timed operations or between soak rounds.
 async function retainedHeap(tabs){
@@ -190,6 +246,7 @@ async function run(browser,seed,count,rounds){
        const live={heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),listeners:sum('JSEventListeners'),nodes:sum('Nodes')};
        assert(Object.values(live).every(Number.isFinite));
        console.log('RESOURCES',round+1,JSON.stringify({...await resourceSample(),...live}));
+       if(!round||round===rounds-1)await evidence(tabs,round+1,browser,resourceSample);
      }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
@@ -200,6 +257,7 @@ async function run(browser,seed,count,rounds){
    return;
  }
  for(let pass=0;pass<5;pass++){
+  if(pass===3)await begin(tabs);
   // The stride must be coprime with the page count, including 30.
   const stride=tabs.length%3 ? 3 : tabs.length%5 ? 5 : 7;
   const visited=new Set();
@@ -241,6 +299,7 @@ async function run(browser,seed,count,rounds){
    }
   }
   console.log('PASS', ['type drafts','request translation','edit translations','submit','verify submissions'][pass],tabs.length);
+  if(pass===4)await measure(tabs);
  }
  assert.deepEqual(errors,[]);
  console.log('PASS',tabs.length,'pages,',tabs.length*5,'selections, independent stale drafts, native clear, isolated edits and simulated submits while scrolling');
@@ -315,7 +374,7 @@ async function main(){
     return;
   }
   if(['--load','--load-full'].includes(process.argv[3])){
-    for(const count of process.argv[3]==='--load-full'?[1,5,10,20,25,30,50]:[1,5,10,20,25]){
+    for(const count of [50]){
       const start=performance.now();
       const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
       console.log('STARTUP',count,Math.round(performance.now()-start));

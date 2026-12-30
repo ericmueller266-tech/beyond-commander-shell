@@ -1,0 +1,26 @@
+name: Profile synthetic memory and sends
+on:
+  push:
+    branches: [codex/probe-825]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ['--soak=160', '--load-full']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject ${{ matrix.mode }}
