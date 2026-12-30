@@ -72,7 +72,19 @@ async function run(browser,seed,count,rounds){
        document.addEventListener('click',e=>{
          if(e.target.id==='go')window.sendMs=performance.now()-window.gestureAt;
        },true);
-       new PerformanceObserver(list=>longTasks+=list.getEntries().length).observe({type:'longtask'});
+       window.debugTasks=[];window.debugFrames=[];window.events=[];
+       window.addEventListener('keydown',()=>events.push(performance.now()),true);
+       window.addEventListener('pointerdown',()=>events.push(performance.now()),true);
+       new PerformanceObserver(list=>{
+         longTasks+=list.getEntries().length;
+         for(const t of list.getEntries())debugTasks.push({at:Math.round(t.startTime),ms:t.duration});
+       }).observe({type:'longtask'});
+       if(PerformanceObserver.supportedEntryTypes.includes('long-animation-frame'))
+         new PerformanceObserver(list=>{
+           for(const f of list.getEntries())for(const s of f.scripts){
+             if(s.duration>10)debugFrames.push([Math.round(s.startTime),Math.round(s.duration),s.invoker,s.sourceFunctionName,s.sourceCharPosition,Math.round(s.forcedStyleAndLayoutDuration)]);
+           }
+         }).observe({type:'long-animation-frame'});
      });
    }
    await attach(session,[]);
@@ -81,6 +93,7 @@ async function run(browser,seed,count,rounds){
    await page.locator('#entry').evaluate(mountEditor,editorKind(site));
    const ui=await panel(page,session);
    await page.locator('#conversation-message-list').evaluate(n=>{
+     window.startHistory=performance.now();
      n.style.cssText='overflow:auto;height:320px;width:620px';
      for(let x=0;x<700;x++){
        const item=document.createElement('div'); item.textContent='Test row '+x;item.style.height='25px';n.appendChild(item);
@@ -98,6 +111,7 @@ async function run(browser,seed,count,rounds){
  assert.equal(tabs.length,count??12);console.log('Open pages',tabs.length);
  const ready=performance.now(), timings=[], fillSteps=[];
  for(const t of tabs)await t.page.evaluate(()=>{
+   window.startScroll=performance.now();
    const n=document.querySelector('#conversation-message-list');
    let i=0,last;
    // Measure frame spacing during synthetic scrolling, separately from input latency.
@@ -202,10 +216,26 @@ async function run(browser,seed,count,rounds){
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
        window.loadFinished=true;
-       return {longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
+       return {debug:{debugTasks,debugFrames,startHistory,startScroll,events},longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
      })};
    }));
    const resources=await resourceSample();
+   const totals={startup:0,load:0,scroll:0,input:0,idle:0};
+   const costs={};
+   for(const [i,sample] of samples.entries()){
+     const {debugTasks:tasks,debugFrames:frames,startHistory:h,startScroll:s,events}=sample.debug;
+     for(const t of tasks){
+       const phase=t.at<h?'startup':t.at<s?'load':events.some(v=>Math.abs(v-t.at)<45)?'input':t.at<s+16000?'scroll':'idle';
+       totals[phase]++;
+       const matches=frames.filter(f=>Math.abs(f[0]-t.at)<t.ms+3);
+       console.log('STALL',i,phase,t.at,t.ms,JSON.stringify(matches.slice(0,4)));
+     }
+     for(const [,ms,name,fn,pos] of frames){
+       const key=[name,fn,pos].join('/');
+       costs[key]=(costs[key]||0)+ms;
+     }
+   }
+   console.log('RESULT',JSON.stringify(totals),JSON.stringify(Object.entries(costs).sort((a,b)=>b[1]-a[1]).slice(0,14)));
    // Sample the steady JS heap after all timed work. Bound the number of
    // simultaneous collections so the measurement itself cannot flood the runner.
    let retained=0;
@@ -275,6 +305,11 @@ function seeds(arg){
   return [...new Set([null,740,741,20261226,...extra])];
 }
 async function main(){
+  if(process.argv[3]==='--timing'&&process.env.GITHUB_ACTIONS==='true'){
+    const browser=await chromium.launch();
+    try{await run(browser,null,50);}finally{await browser.close();}
+    return;
+  }
   if(!process.argv[2] || process.argv.length>4)throw Error('Expected the inject directory and optionally one run selection');
   const soak=/^--soak=([1-9]\d{0,4})$/.exec(process.argv[3]||'');
   if((soak || ['--all','--load','--load-full'].includes(process.argv[3])) &&
