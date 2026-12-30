@@ -1301,7 +1301,7 @@ async function checkEnterLanguages(page,session,panel,site){
 async function checkPlainCommit(page,session,panel,site){
   const kind=editorKind(site);
   if(!['textarea','input','draft','react'].includes(kind))return;
-  for(const mode of ['normal',...(site.startsWith('www.textnow.')?['late','missing','legacy','uncontrolled']:[])]){
+  for(const mode of ['normal',...(site.startsWith('www.textnow.')?['late','missing','legacy','uncontrolled','settle','settle-changed','write-denied']:[])]){
     await page.reload();
     await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
     const editor=page.locator('#entry');
@@ -1314,12 +1314,35 @@ async function checkPlainCommit(page,session,panel,site){
     const removeBinding=()=>editor.evaluate(el=>{delete el.__reactProps$chat;});
     if(mode==='uncontrolled')await removeBinding();
     const reads=[];
+    // Hold the actual editor settling timer. The independent write read can
+    // run while it is pending, but no final host read or click may run yet.
+    let unfreeze;
+    if(mode.startsWith('settle')){
+      const {frameTree}=await session.send('Page.getFrameTree');
+      const {executionContextId:contextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+      const isolated=async expression=>{
+        const result=await session.send('Runtime.evaluate',{contextId,expression,returnByValue:true});
+        assert(!result.exceptionDetails);
+        return result.result.value;
+      };
+      await isolated(`(()=>{
+        const timer=globalThis.setTimeout;
+        globalThis.setTimeout=function(callback,ms,...args){
+          if(ms!==80)return timer(callback,ms,...args);
+          globalThis.setTimeout=timer;
+          globalThis.resumeSettle=()=>callback(...args);
+          return 0;
+        };
+      })()`);
+      unfreeze=()=>isolated('resumeSettle();delete globalThis.resumeSettle');
+    }
     hooks.inspectDraft=async d=>{
       reads.push(['inspect',!!d.text,!!d.commitProof]);
       return d.commitProof && mode!=='legacy'?'committed':'match';
     };
     hooks.verifyDraft=async d=>{
       reads.push([d.stage,!!d.text,!!d.commitProof]);
+      if(d.stage==='write' && mode==='write-denied')return 'block';
       if(d.stage==='send'){
         if(mode==='late')await page.evaluate(()=>{window.draft='旧稿';});
         if(mode==='missing')await removeBinding();
@@ -1328,10 +1351,20 @@ async function checkPlainCommit(page,session,panel,site){
     };
     try{
       if(kind==='input')await ui.click('send');else await page.keyboard.press('Enter');
-      const blocked=['late','missing'].includes(mode);
-      await ui.until(s=>reads.some(r=>r[0]==='send')&&!s.field.busy);
+      const rejected=['settle-changed','write-denied'].includes(mode);
+      const blocked=rejected||['late','missing'].includes(mode);
+      if(unfreeze){
+        await ui.until(s=>reads.some(r=>r[0]==='write')&&s.field.busy);
+        assert(!reads.some(r=>r[0]==='send'));
+        assert.deepEqual(await page.evaluate(()=>sent),[]);
+        if(mode==='settle-changed')await page.evaluate(()=>{window.draft='旧稿';});
+        await unfreeze();
+      }
+      await ui.until(s=>reads.some(r=>r[0]===(rejected?'write':'send'))&&!s.field.busy);
       const quick=!['legacy','uncontrolled'].includes(mode);
-      assert.deepEqual(reads.filter(r=>r[0]!=='inspect'),[['write',true,false],['send',true,quick]],site+' '+mode);
+      const expected=[['write',true,false]];
+      if(!rejected)expected.push(['send',true,quick]);
+      assert.deepEqual(reads.filter(r=>r[0]!=='inspect'),expected,site+' '+mode);
       assert.equal(reads.filter(r=>r[0]==='inspect'&&!r[1]).length,1,'one exact empty read before a fresh write');
       if(quick)assert(reads.some(r=>r[0]==='inspect'&&r[1]&&r[2]),'committed model evidence before early completion');
       const event=site.endsWith('?enter')?'keydown':'click';

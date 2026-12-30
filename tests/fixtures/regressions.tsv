@@ -349,3 +349,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-C4	P1	多个页面并发保存联系人别名时合并不同编号	tests/e2e/wa-bare-ids.cjs	不同页面同时记住客户编号不覆盖彼此
 794-C5	P0	Signal 资料或备注被锁时两份内容都要保留并支持重试	tests/signal-panel-store/ReadDiffTests.cs	followup: retry after unlock commits both changes once
 794-S1	P1	Signal 拦下残缺表情且正常表情只发送一次	tests/signal-panel-store/ReadDiffTests.cs	paired emoji reaches bridge once
+794-G8	P0	普通草稿核对与稳定等待同时执行，等待期间改稿或核对失败不能发送	tests/e2e/sites-send-safety.cjs	const rejected=['settle-changed','write-denied'].includes(mode);
