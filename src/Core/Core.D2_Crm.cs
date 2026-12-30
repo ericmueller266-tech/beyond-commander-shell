@@ -133,12 +133,25 @@ internal static partial class Core
 
     sealed class CrmSyncState
     {
+        public CrmBaselines baselines;
         public JsonObject hub; public bool busy, dirty; public int saveFailures; public double nextSaveAt;
         public Dictionary<string, string> sig = new(); public Dictionary<string, double> pushed = new(); public HashSet<string> loggedErr = new();
     }
     static readonly CrmSyncState crmSync = new();
 
-    static JsonObject crmHub() => crmSync.hub ??= ReadCrmHub(crmHubPath(), out crmSync.dirty);
+    static JsonObject crmHub()
+    {
+        if (crmSync.hub != null) return crmSync.hub;
+        var loaded = ReadCrmHub(crmHubPath(), out bool dirty);
+        var baselines = new CrmBaselines(loaded["bases"].AsObject());
+        loaded.Remove("bases");
+        // A leaf JsonElement can retain the entire source document with every
+        // browser's old snapshot. Detach the smaller live table at load time.
+        var hub = JsonNode.Parse(loaded.ToJsonString(J.Opts)).AsObject();
+        crmSync.baselines = baselines;
+        crmSync.dirty = dirty;
+        return crmSync.hub = hub;
+    }
 
     // 规整会过滤无效行及重复编号。必须在改动第一位客户前核对整份快照，
     // 否则一条坏记录就可能被当成用户在另一窗口删除的跟进。
@@ -212,7 +225,7 @@ internal static partial class Core
         try
         {
             // DPAPI 加密（见 SecureFile）；真正落盘后再替换，上一份留成 .bak（见 DurableFile）
-            DurableFile.Write(file, SecureFile.Protect(h.ToJsonString(J.Opts)), keepBak: true);
+            DurableFile.Write(file, SecureFile.Protect(crmSync.baselines.Serialize(h)), keepBak: true);
             crmSync.dirty = false;
             if (crmSync.saveFailures > 0) toast("客户跟进已补存到磁盘。", "ok");
             crmSync.saveFailures = 0;
@@ -288,7 +301,7 @@ internal static partial class Core
             var connected = tabs.Where(t => t.type is "chrome" or "ads" or "bit" && !string.IsNullOrEmpty(t.key) && navConn(t) != null).ToList();
             if (connected.Count == 0) return;
             var hub = crmHub(); var seen = new HashSet<string>(); var live = new List<(Tab t, Cdp conn, (string id, string sig) w, JsonObject cur)>();
-            var contacts = (JsonObject)hub["contacts"]; var bases = (JsonObject)hub["bases"];
+            var contacts = (JsonObject)hub["contacts"]; var bases = crmSync.baselines;
             foreach (var t in connected)
             {
                 if (seen.Contains(t.key)) continue;
@@ -298,13 +311,13 @@ internal static partial class Core
                     var w = await crmWorker(conn); if (w == null) continue;
                     // 这个浏览器没改过、中转也没变：不用读
                     double rev = J.Num(hub["rev"]);
-                    if (crmSync.sig.TryGetValue(t.key, out var s0) && s0 == w.Value.sig && crmSync.pushed.TryGetValue(t.key, out var p0) && p0 == rev && J.Truthy(J.Get(bases, t.key))) continue;
+                    if (crmSync.sig.TryGetValue(t.key, out var s0) && s0 == w.Value.sig && crmSync.pushed.TryGetValue(t.key, out var p0) && p0 == rev && bases.Contains(t.key)) continue;
                     var curN = await crmEval(conn, w.Value.id, CRM_READ_JS);
                     if (quitting || config.crmSync == false) return;
                     if (!tabs.Contains(t) || navConn(t) != conn) continue;
                     var cur = CrmBrowserTable(curN, out bool missing);
-                    bool first = missing || !J.Truthy(J.Get(bases, t.key));
-                    if (crmMergeBrowser(contacts, J.Get(bases, t.key) as JsonObject ?? new JsonObject(), cur, first)) { hub["rev"] = rev + 1; crmSync.dirty = true; }
+                    var previous = missing ? null : bases.Read(t.key);
+                    if (crmMergeBrowser(contacts, previous ?? new JsonObject(), cur, previous == null)) { hub["rev"] = rev + 1; crmSync.dirty = true; }
                     live.Add((t, conn, w.Value, cur));
                 }
                 catch (Exception e) { if (crmSync.loggedErr.Add(t.key)) log("crm sync read", t.type, e.Message); }
@@ -337,7 +350,8 @@ internal static partial class Core
                     crmSync.sig.Remove(t.key);   // 写过了：下一轮重新读一次确认
                 }
                 else crmSync.sig[t.key] = w.sig;
-                bases[t.key] = nb; crmSync.pushed[t.key] = J.Num(hub["rev"]); crmSync.dirty = true;
+                if (bases.Set(t.key, nb)) crmSync.dirty = true;
+                crmSync.pushed[t.key] = J.Num(hub["rev"]);
             }
         }
         catch (Exception e) { log("crm sync", e.Message); }

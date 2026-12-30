@@ -5,6 +5,26 @@ on:
 permissions:
   contents: read
 jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Encrypted browser snapshots and editor verification
+        shell: pwsh
+        run: |
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o verify
+          if ($LASTEXITCODE) { throw 'Host compilation failed' }
+          ./verify/LaunchSmoke.exe --snapshots
+          if ($LASTEXITCODE) { throw 'Snapshot round-trip failed' }
+          ./verify/LaunchSmoke.exe --send-guard
+          if ($LASTEXITCODE) { throw 'Host checks failed' }
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
