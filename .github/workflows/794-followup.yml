@@ -1,0 +1,24 @@
+name: 794 focused checks
+on:
+  push:
+    branches: [codex/794-followup]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up isolated Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Contact ownership
+        run: node tests/e2e/crm-identity.cjs payload/resources/app/patch/inject

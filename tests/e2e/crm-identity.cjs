@@ -1,0 +1,40 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const {attach,store}=require('./inject-host.cjs');
+const table='gm:crm:wa-crm-data', legacy='wa:name:Alex';
+const key=n=>'wa:1555123456'+n+'@c.us';
+const record=notes=>({notes,name:'Alex',siteLabel:'Alex',records:[]});
+const errors=[];
+(async()=>{
+  store[table]={[legacy]:record('legacy only'),[key(1)]:record('first'),[key(2)]:record('second')};
+  store['bt:wa-name-bind']={Alex:true};
+  const browser=await chromium.launch();
+  try {
+    const page=await browser.newPage({serviceWorkers:'block',viewport:{width:1400,height:900}});
+    page.on('pageerror',err=>errors.push(err.message));
+    await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:
+      '<!doctype html><meta charset="utf-8"><div id="app"><div id="side"></div><div id="main">'+
+      '<header><span title="Alex" dir="auto">Alex</span><a id="identity"></a></header>'+
+      '<div data-id="bare"></div><footer><div contenteditable="true" role="textbox"></div></footer></div></div>'}):r.abort());
+    await attach(await page.context().newCDPSession(page),[]);
+    await page.goto('https://web.whatsapp.com/');
+    await page.locator('#wa-crm-toggle').evaluate(el=>el.click());
+    const field='.crm-sec-profile textarea';
+    await page.waitForFunction(selector=>document.querySelector(selector) ||
+      document.querySelector('#wa-crm-body')?.innerText.includes('没有读到客户编号'),field,{timeout:10000});
+    assert.equal(await page.locator(field).count(),0,'name-only binding exposed another customer');
+    assert.equal(await page.getByRole('button',{name:'查看所有客户',exact:true}).count()>0,true);
+    const identify=n=>page.locator('#identity').evaluate((el,id)=>{el.href='https://wa.me/1555123456'+id;},n);
+    const expectNotes=notes=>page.waitForFunction(([selector,text])=>document.querySelector(selector)?.value===text,[field,notes],{timeout:8000});
+    await identify(1);await expectNotes('first');
+    await page.locator(field).fill('edited first');
+    await identify(2);await expectNotes('second');
+    assert.equal(store[table][key(1)].notes,'edited first');
+    assert.equal(store[table][key(2)].notes,'second');
+    assert.equal(store[table][legacy].notes,'legacy only');
+    await page.locator('#identity').evaluate(el=>el.removeAttribute('href'));
+    await page.locator(field).waitFor({state:'detached',timeout:8000});
+    assert.deepEqual(errors,[]);
+  } finally {await browser.close();}
+})().catch(e=>{console.error('::error::'+e.message.split('\n')[0]);process.exitCode=1;});
