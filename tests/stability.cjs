@@ -110,6 +110,71 @@ function extract(text,start,end) {
     assert.ok(a>=0&&b>a,start);
     return text.slice(a,b);
 }
+test('concurrent pagehide, background flush and import serialize cache merges and respect clears',async()=>{
+    const code=extract(web,'let bubbleSaveTimer, cacheWrite=', 'function getModel(');
+    const pending=[],warnings=[];
+    let changed;
+    const env={__k:k=>k,BUBBLE_CACHE_KEY:'b',__initial:{},cfg:{},location:{origin:'local'},
+        chrome:{storage:{}},listenStorage:(_event,_keys,fn)=>changed=fn,
+        __btWrite:request=>new Promise((resolve,reject)=>pending.push({request,resolve,reject})),
+        notify:msg=>warnings.push(msg),setTimeout(){},clearTimeout(){}};
+    const api=vm.runInNewContext(code+';({flush:flushBubbleCache,dirtyCache,read:()=>bubbleCache})',env);
+    api.dirtyCache.set('k',{text:'one'});
+    const first=api.flush();
+    const waiters=[api.flush(),api.flush(),api.flush()];
+    api.dirtyCache.set('k',{text:'two'});
+    assert.equal(pending.length,1);
+    pending[0].resolve({epoch:0,value:pending[0].request.entries});
+    assert.ok(await first);
+    await new Promise(setImmediate);
+    assert.equal(pending.length,2);
+    assert.equal(pending[1].request.entries.k.text,'two');
+    changed({'bt:cache:epoch:local':{newValue:1},b:{newValue:{}}},'local');
+    pending[1].resolve({epoch:0,value:pending[1].request.entries});
+    assert.ok((await Promise.all(waiters)).every(Boolean));
+    assert.equal(api.read().k,undefined,'late write must not restore a cleared translation');
+    api.dirtyCache.set('new',{text:'retry'});
+    const failed=[api.flush(),api.flush()];
+    pending[2].reject(Error('storage unavailable'));
+    assert.deepEqual(await Promise.all(failed),[false,false]);
+    assert.equal(warnings.length,1);
+    const retry=api.flush();
+    assert.equal(pending[3].request.epoch,1);
+    assert.equal(pending[3].request.entries.new.text,'retry');
+    pending[3].resolve({epoch:1,value:pending[3].request.entries});
+    assert.ok(await retry);
+    assert.equal(api.dirtyCache.size,0);
+    api.dirtyCache.set('old',{text:'old'});
+    const stale=api.flush();
+    changed({'bt:cache:epoch:local':{oldValue:1},b:{oldValue:{}}},'local');
+    pending[4].resolve({epoch:1,value:pending[4].request.entries});
+    assert.ok(await stale);
+    assert.equal(api.read().old,undefined);
+    api.dirtyCache.set('after',{text:'after'});
+    const fresh=api.flush();
+    assert.equal(pending[5].request.epoch,0);
+    pending[5].resolve({epoch:0,value:pending[5].request.entries});
+    assert.ok(await fresh);
+    assert.equal(api.read().after.text,'after');
+});
+test('a pending write checks a fresh recipient once and rejects deferred navigation',()=>{
+    const code=extract(web,'function sync(target, expected)', 'function watchComposer(');
+    const editor={},expected={mark:'room'};
+    let checks=0;
+    const env={editor,context:'room',editSurface:null,editorUrl:'fixture',location:{href:'fixture'},
+        choose:()=>editor,stamp:()=>{checks++;return env.context;},btSite:{},
+        safeComposer:{accepts:()=>false},gate:{verifying:()=>true}};
+    const sync=vm.runInNewContext(code+';sync',env);
+    assert.equal(sync(undefined,expected),editor);
+    assert.equal(checks,1);
+    env.context='other';
+    assert.equal(sync(undefined,expected),null);
+    env.context='room';
+    env.location.href='changed';
+    assert.equal(sync(undefined,expected),null);
+    assert.equal(sync(),editor);
+    assert.equal(checks,4);
+});
 test('one composer scope per draft snapshot, original scope survives the native write',()=>{
     const code=extract(web,'function snapshot(el','function valid(s)')+
         extract(web,'function captureWebDraft(el)','async function translate(background');
@@ -199,7 +264,8 @@ test('failed page refresh cannot acknowledge the same settings without retrying'
         cfg:{lang:'en'},savedCfg:{lang:'en'},configRev:0,structuredClone,console:{warn(){}},
         invalidate(){},cache:{clear(){}},applyWebSessionPreferences(){},refreshWebSessionControls(){},
         applyAppearanceAll(){if(++attempts===1)throw Error('not ready')}};
-    vm.runInNewContext(extract(web,'const LIVE_FIELDS=','async function saveCfg('),ctx);
+    const subscribe=extract(web,'function listenStorage(', 'let __btContextInfo=');
+    vm.runInNewContext(subscribe+extract(web,'const LIVE_FIELDS=','async function saveCfg('),ctx);
     const update=()=>listener({key:{newValue:{lang:'ja'}}},'local');
     assert.throws(update,/not ready/);assert.equal(ctx.savedCfg.lang,'en');
     update();update();assert.equal(attempts,2);assert.equal(ctx.savedCfg.lang,'ja');

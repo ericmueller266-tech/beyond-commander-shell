@@ -6,7 +6,7 @@ namespace BeyondShell.SignalBridge;
 
 // Static files and APIs share the local origin check. Authenticated LAN requests
 // use lanAuth instead. Local extension media GETs have a separate route and header allowlist.
-internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IAsyncDisposable
+internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port, int eventLimit = 120) : IAsyncDisposable
 {
     readonly HttpListener listener = new();
     readonly CancellationTokenSource shutdown = new();
@@ -14,6 +14,8 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
     readonly HashSet<Task> pending = new();
     Task pump;
     int disposed;
+    // Leave capacity for short API calls even when subscriptions never end.
+    int activeStreams;
 
     public void Start()
     {
@@ -58,6 +60,7 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
     {
         var req = context.Request;
         var res = context.Response;
+        bool events = false;
         try
         {
             string Header(string name) => req.Headers[name];
@@ -72,8 +75,19 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
             res.ContentType = reply.Content.Headers.ContentType?.ToString();
             foreach (var h in reply.Content.Headers)
                 if (h.Key is not ("Content-Type" or "Content-Length")) res.Headers[h.Key] = string.Join(", ", h.Value);
-            bool events = reply.Content.Headers.ContentType?.MediaType == "text/event-stream";
-            if (events) deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+            events = reply.Content.Headers.ContentType?.MediaType == "text/event-stream";
+            if (events)
+            {
+                if (Interlocked.Increment(ref activeStreams) > eventLimit)
+                {
+                    res.StatusCode = 503;
+                    res.ContentType = "text/plain";
+                    res.ContentLength64 = 0;
+                    res.Close();
+                    return;
+                }
+                deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+            }
             if (reply.Content.Headers.ContentLength is long length) res.ContentLength64 = length;
             else if (res.StatusCode is not (204 or 304)) res.SendChunked = true;
             if (req.HttpMethod != "HEAD" && res.StatusCode is not (204 or 304))
@@ -81,6 +95,7 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
             res.Close();
         }
         catch { try { res.Abort(); } catch { } }
+        finally { if (events) Interlocked.Decrement(ref activeStreams); }
     }
     internal async Task<HttpResponseMessage> Handle(IPAddress peer, string method, string raw, Func<string, string> header, Stream input, CancellationToken ct, bool lanAuth = false)
     {

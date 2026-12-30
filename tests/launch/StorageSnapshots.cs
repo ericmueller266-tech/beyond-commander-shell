@@ -28,7 +28,37 @@ internal static partial class Core
             edited["u"]["name"]="late edit";
             var data=new JsonObject{["contacts"]=JsonNode.Parse(live),["rev"]=5,["future"]=null};
             string roundtrip=Path.Combine(root,"many.json");
-            DurableFile.Write(roundtrip,SecureFile.Protect(index.Serialize(data)),keepBak:true);
+            var writer=new CrmWriter { Dirty=true };
+            using var release=new ManualResetEventSlim(false);
+            var save=writer.Begin(()=>{
+                var persist=index.CaptureSave(data,roundtrip);
+                return ()=>{
+                    if(!release.Wait(TimeSpan.FromSeconds(10)))throw new TimeoutException("CRM write ran inline");
+                    persist();
+                };
+            });
+            try
+            {
+                if(save.IsCompleted || writer.Dirty || writer.Begin(()=>throw new Exception("duplicate write"))!=save)
+                    throw new Exception("CRM backup did not join the active save");
+                data["rev"]=6;
+                index.Set("late",new JsonObject());
+                writer.Dirty=true;
+            }
+            finally { release.Set(); }
+            if(save.GetAwaiter().GetResult()!=null || !writer.Complete(save) || !writer.Dirty)
+                throw new Exception("CRM edit lost during save");
+            var failed=writer.Begin(()=>()=>throw new IOException("test disk error"));
+            if(failed.GetAwaiter().GetResult() is not IOException || writer.Complete(save) ||
+               !writer.Complete(failed) || !writer.Dirty)throw new Exception("CRM retry lost");
+            var retry=writer.Begin(()=>index.CaptureSave(data,roundtrip));
+            if(retry.GetAwaiter().GetResult()!=null || !writer.Complete(retry) || writer.Dirty ||
+               writer.Begin(()=>throw new Exception("already saved"))!=null)
+                throw new Exception("CRM save retry failed");
+            var latest=ReadCrmHub(roundtrip,out bool invalid);
+            if(invalid || latest["rev"].GetValue<int>()!=6 || latest["bases"]["late"]==null)
+                throw new Exception("CRM last version missing");
+            roundtrip+=".bak";
             var restored=ReadCrmHub(roundtrip,out bool repaired);
             var after=restored["bases"].AsObject();
             if (repaired || after.Count!=51 || !restored.ContainsKey("future") ||

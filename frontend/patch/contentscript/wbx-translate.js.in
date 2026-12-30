@@ -64,24 +64,16 @@ const __btWrite=async request=>{
  return result;
 };
 
-// Only load this module's existing keys; do not copy the whole Wavebox profile into a page content script.
-const __storageKeys = [
+// #include core/storage-listen.js
+let __btContextInfo={scope:'unresolved',identified:false,label:null};try{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_context_v46'});if(result?.ok)__btContextInfo=result.value;}catch{}
+// Read once after resolving the environment. No await between this snapshot
+// and subscribing to changes, and no second copy retained for the page lifetime.
+let __initial = await chrome.storage.local.get([
   'gm:translate:chat-tr-all-v3:' + location.origin,
   'gm:translate:chat-tr-bubble-cache:' + location.origin,
   'bt:cache:epoch:' + location.origin
-];
-const __storageKeySet = new Set(__storageKeys);
-const __store = await chrome.storage.local.get(__storageKeys);
-let __btContextInfo={scope:'unresolved',identified:false,label:null};try{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_context_v46'});if(result?.ok)__btContextInfo=result.value;}catch{}
-chrome.storage.onChanged.addListener((ch, area) => {
-  if (area !== 'local') return;
-  for (const [k, v] of Object.entries(ch)) {
-    if (!__storageKeySet.has(k)) continue;
-    if ('newValue' in v) __store[k] = v.newValue; else delete __store[k];
-  }
-});
+]);
 const __k = k => 'gm:' + __NS + ':' + k;
-const GM_getValue = (k, d) => { const key = __k(k); return key in __store ? JSON.parse(JSON.stringify(__store[key])) : d; };
 const GM_setClipboard = text => globalThis.btCopyText(text);
 const GM = { xmlHttpRequest: o => {
   const port = chrome.runtime.connect({ name: '__wbx_gm_xhr' });
@@ -564,7 +556,7 @@ function createWorkbenchTabs(host){
         dockTab: 'translate'
     };
 
-    const stored = GM_getValue(KEY, null) || {};
+    const stored = __initial[__k(KEY)] || {};
     let cfg = { ...defaults, ...stored };
     // 兼容旧版本的设置名
     for (const l of LANES) {
@@ -606,44 +598,13 @@ function createWorkbenchTabs(host){
     cfg.context = Math.max(0, Math.min(8, Number.isFinite(Number(cfg.context)) ? Number(cfg.context) : 4));
 
     let configRev = 0;
-    let bubbleSaveTimer;
-
-    let bubbleCache = cfg.persistCache === false ? {} : GM_getValue(BUBBLE_CACHE_KEY, {});
-    if (typeof bubbleCache !== 'object' || bubbleCache === null) bubbleCache = {};
-
     let lastOriginal = null;
     let lastTranslated = null;
 
-    const cacheEpochKey='bt:cache:epoch:'+location.origin;
-    let cacheEpoch=Number(__store[cacheEpochKey])||0, cacheWrite=null;
-    const dirtyCache=new Map();
-    chrome.storage.onChanged.addListener((changes,area)=>{
-        if(area!=='local')return;
-        if(changes['commander:keys'])void reloadCommanderKeys();
-        if(changes[cacheEpochKey]){cacheEpoch=Number(changes[cacheEpochKey].newValue)||0;dirtyCache.clear();}
-        if(changes['gm:translate:'+BUBBLE_CACHE_KEY]){
-            bubbleCache={...(changes['gm:translate:'+BUBBLE_CACHE_KEY].newValue||{}),...Object.fromEntries(dirtyCache)};
-        }
+    listenStorage(chrome.storage.onChanged,['commander:keys'],(changes,area)=>{
+        if(area==='local' && changes['commander:keys'])void reloadCommanderKeys();
     });
-    async function flushBubbleCache() {
-        if(cfg.persistCache===false || !dirtyCache.size)return true;
-        if(cacheWrite){await cacheWrite;if(!dirtyCache.size)return true;}
-        const entries=Object.fromEntries(dirtyCache), epoch=cacheEpoch;
-        cacheWrite=(async()=>{
-            try {
-                const r=await __btWrite({op:'cache-merge',epoch,entries});
-                if(r.stale){for(const [k,v] of Object.entries(entries))if(dirtyCache.get(k)===v)dirtyCache.delete(k);cacheEpoch=Math.max(cacheEpoch,r.epoch);}
-                else for(const [k,v] of Object.entries(entries))if(dirtyCache.get(k)===v)dirtyCache.delete(k);
-                if(r.epoch>=cacheEpoch)bubbleCache={...r.value,...Object.fromEntries(dirtyCache)};return true;
-            }catch{notify('翻译缓存未保存；译文仍保留在当前页面，可重试或导出缓存');return false;}
-        })();
-        const result=await cacheWrite;cacheWrite=null;if(dirtyCache.size&&result)saveBubbleCache();return result;
-    }
-
-    function saveBubbleCache() {
-        clearTimeout(bubbleSaveTimer);
-        bubbleSaveTimer = setTimeout(flushBubbleCache, 1000);
-    }
+// #include core/bubble-storage.js
 
     function getModel(prov) {
         return isCustomProvider(prov) ? normalizeCustomProfile(prov,cfg.profiles?.[prov]).model : normalizeModel(prov, cfg.profiles?.[prov]?.model || MODELS[prov] || '');
@@ -905,7 +866,12 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
         rememberWebPreferences();
         const snapshot=structuredClone(cfg),savingChat=webChatKey();
         const work=settingsTail.then(async()=>{
-            try {const r=await __btWrite({op:'settings',base:savedCfg,next:snapshot});savedCfg=structuredClone(snapshot);if(savingChat===webChatKey())lastWebPreference=JSON.stringify(normalizeChatPreferences(snapshot));__store[__k(KEY)]=r.value;return true;}
+            try {
+                await __btWrite({op:'settings',base:savedCfg,next:snapshot});
+                savedCfg=snapshot;
+                if(savingChat===webChatKey())lastWebPreference=JSON.stringify(normalizeChatPreferences(snapshot));
+                return true;
+            }
             catch(e){notify('设置未保存：'+e.message);return false;}
         });settingsTail=work.then(()=>{});return work;
     }
@@ -937,7 +903,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
         return out;
     }
     let liveIncomplete=false;
-    chrome.storage.onChanged.addListener((changes,area)=>{
+    listenStorage(chrome.storage.onChanged,['commander:apply',__k(KEY)],(changes,area)=>{
         if(area!=='local')return;
         const applied=changes['commander:apply']?.newValue;
         const next=changes[__k(KEY)]?.newValue??applied;
@@ -1050,7 +1016,7 @@ function looksLikeAnswer(text, source) {
     function choose(target) { return composerAdapter.findComposer(target, editor); }
     function stamp(el) { return composerAdapter.getContactKey(el); }
 
-    function sync(target) {
+    function sync(target, expected) {
         const next = choose(target);
         const mark = stamp(next);
         // Some sites reuse the same editable for a new message and for editing an old one.
@@ -1058,7 +1024,7 @@ function looksLikeAnswer(text, source) {
         // Native sends recheck the recipient independently. Defer unrelated URL
         // and preference updates, but switch a safe field before its next input.
         if (next && next === editor && surface === editSurface && (mark !== context || editorUrl !== location.href) &&
-            gate.verifying() && !safeComposer?.accepts(next)) return editor;
+            gate.verifying() && !safeComposer?.accepts(next)) return expected ? null : editor;
         if (next !== editor || mark !== context || surface !== editSurface || editorUrl !== location.href) {
             const restoreDraft=safeComposer?.switchChat(next,mark,editor,context,editSurface);
             editSurface=surface;
@@ -1069,7 +1035,11 @@ function looksLikeAnswer(text, source) {
             paintWebRail();
             restoreDraft?.();
             scheduleReverse(); schedulePreview(); anchorStrip();
+            if(expected)return null;
         }
+        // A write may only use the recipient observed during this very check.
+        // Never reuse the previous mark across a deferred or completed switch.
+        if(expected && expected.mark!==mark)return null;
         return editor;
     }
 
@@ -3351,9 +3321,10 @@ function webPulse(key,on){
                         if(['__proto__','prototype','constructor'].includes(k))continue;
                         entries[k]={text:v.text,t:Number(v.t)||Date.now()};
                     }
+                    const generation=cacheGeneration;
                     const result=await __btWrite({op:'cache-merge',epoch:cacheEpoch,entries,preferExisting:true});
-                    if(result.stale)throw Error('缓存刚被其他页面清理，请重新导入');
-                    bubbleCache={...result.value,...Object.fromEntries(dirtyCache)};clearBubbles();scheduleScan();
+                    if(result.stale || generation!==cacheGeneration || result.epoch!==cacheEpoch)throw Error('缓存刚被其他页面清理，请重新导入');
+                    mergeCacheSnapshot(result.value);clearBubbles();scheduleScan();
                     notify('缓存导入完成，已有译文优先保留（最多保留 800 条）');
                 } catch (e) { notify('导入失败：' + e.message); }
             };
@@ -3363,7 +3334,12 @@ function webPulse(key,on){
         button('清理翻译缓存', cacheTools, async () => {
             if (!confirm('清理后再次翻译会重新使用额度。确定清理当前网站的翻译缓存？')) return;
             clearTimeout(bubbleSaveTimer);
-            try{const r=await __btWrite({op:'cache-clear'});cacheEpoch=r.epoch;dirtyCache.clear();bubbleCache={};cache.clear();}
+            try{
+                const generation=cacheGeneration;
+                const r=await __btWrite({op:'cache-clear'});
+                if(generation===cacheGeneration)advanceCache(r.epoch);
+                cache.clear();
+            }
             catch(e){notify('缓存未清理：'+e.message);return;}
             clearBubbles(); scheduleScan();
             notify('缓存已清理');

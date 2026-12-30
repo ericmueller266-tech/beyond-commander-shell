@@ -155,7 +155,7 @@ function installRailMenu({rail,ui,make,button,railButton,storage,notify,syncAll}
         const row=make('div',null,panel);row.style.cssText='border-top:1px solid var(--b-line);margin-top:6px;padding-top:6px';
         const edit=button('编辑侧栏布局…',row,()=>editor());edit.style.cssText='width:100%;text-align:left;min-height:32px;padding-inline:10px';
         storage.local.get([layoutKey]).then(d=>{const v=d?.[layoutKey];if(v&&typeof v==='object'){layout={order:Array.isArray(v.order)?v.order.filter(x=>typeof x==='string'):[],size:v.size||'normal'};apply();}}).catch(()=>{});
-        storage.onChanged?.addListener?.(ch=>{
+        if(storage.onChanged?.addListener)listenStorage(storage.onChanged,[layoutKey,storeKey],ch=>{
             const l=ch?.[layoutKey]?.newValue;if(l&&typeof l==='object'){layout={order:Array.isArray(l.order)?l.order:[],size:l.size||'normal'};apply();}
             const p=ch?.[storeKey]?.newValue;if(Array.isArray(p)){pins=new Set(p);paint();}
         });

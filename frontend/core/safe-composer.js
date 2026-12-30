@@ -995,14 +995,14 @@ function createSafeComposer(parent) {
         const {caption,editing,staged}=btSite.inlineComposer(el);
         const plainOnly=!caption && !editing && !staged;
         if(editing && (!editSession?.current() || editSession.complete))return say('请关闭后重新编辑。',true);
-        if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
         const s=snapshot(el,true,watchComposer(el,true)),start=generation,seq=gate.revision();
+        if(s.raw==null || s.text==null)return say('无法核对网页输入区，未发送。',true);
         const modelEditor=plainOnly && !s.safe.quoted && composerAdapter.modelMarker(el);
         const fresh=plainOnly && !s.safe.quoted && s.text==='' && s.raw==='';
         const commitProof=fresh && !modelEditor && el.matches('textarea,input,[contenteditable=true]');
         let committed=false,writeChecked=false;
-        const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
-            s.epoch===epoch && s.mark===stamp(el) && s.safe(plainOnly) &&
+        const current=()=>sync(undefined,s)===el && start===generation && s.url===location.href && s.config===configRev &&
+            s.epoch===epoch && s.safe(plainOnly) &&
             !composing && gate.revision()===seq && ready(el) && (!committed || commitProof || el.matches(modelEditor));
         const unchanged=()=>current() && visible(el) && readSendEditor(el,'visible')===s.text &&
             readSendEditor(el,'raw')===s.raw;

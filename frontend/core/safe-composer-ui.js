@@ -33,8 +33,9 @@ let pictographsRequested=false;
 // Check only the older emoji blocks. More recent symbols and uncertain
 // measurements always use the bundled fallback. Cache code points, never drafts.
 const coveredEmoji=new Set();
+let missingMetrics;
 function needsPictographs(value){
-    let ctx,missing,probes=0;
+    let ctx,probes=0;
     try{
         for(const match of value.matchAll(/[\u{1f000}-\u{1fbff}]/gu)){
             const code=match[0].codePointAt(0);
@@ -44,11 +45,15 @@ function needsPictographs(value){
             if(!ctx){
                 ctx=new OffscreenCanvas(1,1).getContext('2d');
                 ctx.font='32px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
-                missing=[ctx.measureText('\u0378'),ctx.measureText('\u{10ffff}')];
+                // Keep only numbers. A TextMetrics object can retain its drawing context.
+                missingMetrics ??= ['\u0378','\u{10ffff}'].map(c=>{
+                    const {width,actualBoundingBoxAscent,actualBoundingBoxDescent}=ctx.measureText(c);
+                    return {width,actualBoundingBoxAscent,actualBoundingBoxDescent};
+                });
             }
             const glyph=ctx.measureText(match[0]);
             if(!(glyph.width>=28 && glyph.actualBoundingBoxAscent>0) ||
-                missing.some(box=>box.width===glyph.width &&
+                missingMetrics.some(box=>box.width===glyph.width &&
                     box.actualBoundingBoxAscent===glyph.actualBoundingBoxAscent &&
                     box.actualBoundingBoxDescent===glyph.actualBoundingBoxDescent))return true;
             coveredEmoji.add(code);

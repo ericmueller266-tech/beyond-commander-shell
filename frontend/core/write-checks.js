@@ -1,8 +1,8 @@
 function createWriteChecks({sleep,same}) {
     async function verifyWritten(el, target, check = () => {}, confirmCommit, pendingDelay=0) {
         // A fresh plain draft can perform both model and host body reads
-        // while settling. Neither can end the window early. Final dispatch
-        // still needs a new read after the window and any pending composition.
+        // while settling. Even a proven commit must finish the first 80 ms
+        // check. Unconfirmed writes need all checks. Dispatch re-reads the body.
         const early = target && confirmCommit && same(el,target);
         if (early) check();
         for (const delay of [80, 160, 240]) {

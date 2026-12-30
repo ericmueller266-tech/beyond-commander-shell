@@ -253,7 +253,7 @@ internal static partial class Core
         try { if (navDirty && string.IsNullOrEmpty(pendingRestore)) saveConfig(); } catch { }
         Log.FlushSync();
         try { File.Delete(PID_FILE); } catch { }
-        bool crmSaved = flushCrm(true);
+        bool crmSaved = flushCrm(true, shutdown: true).GetAwaiter().GetResult();
         if (!crmSaved) BrandDialog.Show("退出前最后一次保存客户跟进没写进磁盘。请检查磁盘剩余空间，以及程序目录能不能写入。" + (!string.IsNullOrEmpty(pendingRestore) ? "这次的“从备份恢复”已取消。" : ""), "客户跟进没能保存", MessageBoxButtons.OK, MessageBoxIcon.Error);
         bool patchesSaved = PatchStore.FlushAll();
         if (!patchesSaved)

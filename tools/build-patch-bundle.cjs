@@ -150,6 +150,7 @@ const bgFn = (rels, target) => JSON.stringify(rels.join('+')) + ', function () {
   rels.map(rel => read(rel, target) + SOURCE_URL(rel)).join('\n;\n') + '\n}).call(globalThis, globalThis.__btRuntime.bgFetch, function () {}); }';
 
 const isolated = [], main = [];
+const lockFile = 'contentscript/wbx-input-lock.js';
 const mainFiles = new Set();
 const isolatedFiles = new Set(), shared = new Map();
 for (const g of manifest.content_scripts || []) {
@@ -199,7 +200,10 @@ function isolatedBundle(target) {
   'R.background([' + [...BG_MODULES.map(rel => '[' + bgFn([rel], target) + ']'), '[' + bgFn(BG_WORKER, target) + ']'].join(',\n') + ']);',
   'function once(name, run) { let done = false; return [name, function () { if (done) return; done = true; run.call(this); }]; }',
   ...Array.from(shared, ([file, name]) => 'const ' + name + ' = once(' + fileFn(file, target) + ');'),
-  ...isolated.map(({ def, files }) => 'R.group(' + JSON.stringify(def) + ', [' + files.map(entry).join(',\n') + ']);'),
+  // The self-contained lock runs before the runtime in every matching web
+  // frame. Retain its group for route and IME matching, never duplicate its
+  // adapter factories. The desktop entry has its own guard and uses file:.
+  ...isolated.map(({ def, files }) => 'R.group(' + JSON.stringify(def) + ', [' + files.filter(f=>f!==lockFile).map(entry).join(',\n') + ']);'),
   'R.start();',
   `if(location.hostname==='127.0.0.1'&&location.protocol==='http:'&&location.pathname==='/'){
     const valid=()=>document.querySelector('#app #thread #messages')&&document.querySelector('#conversationList');
@@ -222,7 +226,10 @@ function isolatedBundle(target) {
 }
 
 // 网页自己的环境里不放任何全局变量：匹配函数和脚本都在一个立即执行的函数里
-const chatPatterns=manifest.content_scripts.find(group=>group.js?.includes('contentscript/wbx-input-lock.js')).matches;
+const lockGroup=manifest.content_scripts.find(group=>group.js?.includes(lockFile));
+if (!lockGroup?.all_frames || lockGroup.run_at!=='document_start' || lockGroup.world==='MAIN')
+  throw Error('Expected an isolated document-start lock in all matching frames');
+const chatPatterns=lockGroup.matches;
 const outMain = [
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   PAGE_SHIM,
@@ -249,10 +256,10 @@ fs.copyFileSync(path.join(frontend, 'inject/signal-desktop-green.js'), path.join
 
 // The host can mount this self-contained capture listener while the full
 // runtime is loading. It also runs first on subsequent document starts.
-const earlyLock = read('contentscript/wbx-input-lock.js');
+const earlyLock = read(lockFile);
 const lockHosts = chatPatterns.map(match=>new URL(match).hostname);
 const outIsolated = "if(location.protocol==='https:'&&"+JSON.stringify(lockHosts)+
-  ".some(h=>h===location.hostname||(h.startsWith('*.')&&location.hostname.endsWith(h.slice(1))))){\n" + earlyLock +
+  ".some(h=>h===location.hostname||(h.startsWith('*.')&&location.hostname.endsWith(h.slice(1))))){\n" + earlyLock + SOURCE_URL(lockFile) +
   "\n}\n/* end of early send lock */\n" + isolatedBundle('web');
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-isolated.js'), outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-main.js'), outMain);

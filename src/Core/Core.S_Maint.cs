@@ -194,7 +194,7 @@ internal static partial class Core
     static async void autoBackup()
     {
         try {
-            if (quitting || !flushCrm()) return;
+            if (quitting || !await flushCrm() || quitting) return;
             if(!await PatchStore.FlushForBackup()||quitting)return;
             var backup = await Task.Run(() => {
                 var result=Maint.dailyBackup(ROOT);
@@ -260,7 +260,8 @@ internal static partial class Core
         h("backupNow", _ => WithBackupGuard(SaveManualBackup));
         async Task<object> SaveManualBackup()
         {
-            if (!flushCrm(true)) return new { ok = false, error = "客户跟进仍未写入磁盘，未创建备份。" };
+            if (!await flushCrm(true)) return new { ok = false, error = "客户跟进仍未写入磁盘，未创建备份。" };
+            if (quitting) return new { ok = false, error = "正在退出，未创建备份。" };
             saveConfig();
             if (!await PatchStore.FlushForBackup().ConfigureAwait(true)) return new { ok = false, error = "翻译资料仍未写入磁盘，请稍后重试备份。" };
             var r = await Task.Run(() => Maint.dailyBackup(ROOT, manual: true));

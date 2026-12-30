@@ -235,7 +235,7 @@ function textnow() {
             });
           } catch {}
           try {
-            chrome.storage.onChanged.addListener((c, area) => {
+            listenStorage(chrome.storage.onChanged, [AD_KEY], (c, area) => {
               if (area === 'local' && c[AD_KEY]) {
                 adblockOn = (c[AD_KEY].newValue || {}).textnow !== false;
                 applyAdblock();

@@ -187,8 +187,11 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
         var ranges=Ranges(body["bodyRanges"],text.Length);
         var raw=body["attachments"] as JsonArray ?? new();
         int? context=bridge.OnlineContext;
-        bool manual=!edit && Take(body["manualToken"],id,text,context) && !lan && context!=null &&
-            Text(body["expectedConversationId"])==id && raw.Count==0 && !Truthy(body["quoteMessageId"]) && ranges.Count==0;
+        // Only the local plain-text route can attempt redemption. On that route
+        // a changed chat or body still invalidates the single-use confirmation.
+        bool manual=!edit && !lan && context!=null && Text(body["expectedConversationId"])==id &&
+            raw.Count==0 && !Truthy(body["quoteMessageId"]) && ranges.Count==0 &&
+            Take(body["manualToken"],id,text,context);
         if (!edit && Truthy(body["manualToken"]) && !manual) return Denied("本次确认已失效，请重新核对");
         if (!manual && ChineseProblem(text) is string problem)
             return new(400,new JsonObject { ["ok"]=false, ["code"]="blocked-chinese", ["error"]=problem });
