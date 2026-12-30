@@ -21,9 +21,8 @@ internal static partial class Core
         h("healthFix", a =>
         {
             string id = a.Str(0);
-            if(id is "eco" or "balanced" or "smooth"){
+            if(id is "eco" or "balanced"){
                 comfortMode=lightStartup?"eco":id;
-                if(desktopPet!=null)desktopPet.Performance=id;
                 return true;
             }
             if(id=="repairLocal"){

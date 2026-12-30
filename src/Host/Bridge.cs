@@ -111,12 +111,6 @@ internal static class Bridge
     resizeBackdrop: (jpeg,position) => post({c:'__backdrop',a:[jpeg,position]}),
     pageBrand: (logo,icon) => call('pageBrand',logo,icon),
     signalWallpaper: (...args) => call('signalWallpaper',...args),
-    petNoticeAt: (x,y) => call('petNoticeAt',x,y),
-    petModels: service => call('petModels',service),
-    configurePet: (...args) => call('configurePet', ...args),
-    generatePetPortrait: (key,png,style,model='') => call('generatePetPortrait', key,png,style,model),
-    generatePetAction: (key,png,action,model='') => call('generatePetAction', key,png,action,model),
-    openPetGallery: () => call('openPetGallery'),
     syncCommanderName: name => call('syncCommanderName', name),
     aiScanChannels: () => call('aiScanChannels'),
     aiKeys: () => call('aiKeys'), aiModels: opts => call('aiModels',opts), aiBalance: id => call('aiBalance',id),
@@ -147,7 +141,7 @@ internal static class Bridge
     win: a => call('win', a), quit: () => call('quit'), setBadge: (d, n) => call('setBadge', d, n),
     lockNow: () => call('lockNow'), unlock: pin => call('unlock', String(pin || '')), setLockPin: (pin, current) => call('setLockPin', String(pin || ''), String(current || '')),
     clearLock: current => call('clearLock', String(current || '')), setLockAuto: min => call('setLockAuto', Number(min) || 0), setLockOnSystem: on => call('setLockOnSystem', !!on), setRoundWindow: on => call('setRoundWindow', !!on), setCompatDisplay: on => call('setCompatDisplay', !!on), restartCommander: () => call('restartCommander'),
-    on: (ch, fn) => { if (['state', 'selection', 'toast', 'maximized', 'askQuit', 'unreadTotal', 'imeCover', 'resizing', 'themeCommit', 'navbar', 'pagePointer', 'petOff'].includes(ch)) { if (!listeners.has(ch)) listeners.set(ch, []); listeners.get(ch).push(fn); } },
+    on: (ch, fn) => { if (['state', 'selection', 'toast', 'maximized', 'askQuit', 'unreadTotal', 'imeCover', 'resizing', 'themeCommit', 'navbar', 'pagePointer'].includes(ch)) { if (!listeners.has(ch)) listeners.set(ch, []); listeners.get(ch).push(fn); } },
   };
   // 无边框窗口的拖动：照 Electron 的 -webkit-app-region。按住可拖的区域，交给主程序做系统拖动（双击 = 最大化 / 还原）
   const region = el => {

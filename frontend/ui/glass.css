@@ -497,30 +497,17 @@ body:not(.win-max):not(.no-round):not(.menu-window)::before {
 }
 body:not(.win-max):not(.no-round):not(.menu-window)::after,
 body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; }
-.modal :is(.pet-ai,.ai-key-proxy) > summary { display:flex; align-items:center; justify-content:space-between; min-height:32px; font-size:13px; color:var(--g-ink,var(--ink)); font-weight:600; cursor:pointer; list-style:none }
-.modal :is(.pet-ai,.ai-key-proxy) > summary::after { content:""; width:7px; height:7px; margin-right:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
-.modal :is(.pet-ai,.ai-key-proxy)[open] > summary::after { transform:rotate(225deg) }
+.modal .ai-key-proxy > summary { display:flex; align-items:center; justify-content:space-between; min-height:32px; font-size:13px; color:var(--g-ink,var(--ink)); font-weight:600; cursor:pointer; list-style:none }
+.modal .ai-key-proxy > summary::after { content:""; width:7px; height:7px; margin-right:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
+.modal .ai-key-proxy[open] > summary::after { transform:rotate(225deg) }
 :root body .modal .ai-key-proxy input:not(:focus) { border:1px solid var(--g-edge-2,var(--line-2)); background:var(--reading-canvas,var(--fill)); color:var(--g-ink,var(--ink)); border-radius:10px }
-.modal .pet-ai[open] > summary { margin-bottom:6px }
-.modal .pet-ai .setrow { min-height:48px; padding-block:7px }
-.modal .pet-ai h4 { margin:16px 0 4px }
-.modal .pet-ai .muted { margin-bottom:8px; overflow-wrap:anywhere }
-.modal .pet-ai .appearance-actions { row-gap:8px }
-.modal .pet-ai .appearance-actions input[type=password] { flex:1 1 148px; min-width:0; max-width:100% }
-.modal .pet-ai .pet-menu-make input[type=text] { min-width:0; flex:2 1 180px }
-.modal .pet-ai .pet-menu-make { gap:12px }
-.modal .pet-ai .pet-menu-row { grid-template-columns:minmax(0,1fr) minmax(0,.9fr) minmax(0,1.55fr) auto; gap:8px }
-:root body .modal .pet-menu-row :is(select,input[type=text]) { min-width:0; width:100%; max-width:100%; box-sizing:border-box }
 .modal .appearance-fields,.modal .appearance-fields .set-sec { min-width:0; grid-template-columns:minmax(0,1fr) }
 .modal .modal-actions:has(.feedback) { align-items:center; flex-wrap:wrap }
 .modal-actions .feedback { margin:0 auto 0 0; min-width:0; flex:1 1 180px; font-size:12px; line-height:1.5; max-height:4.5em; overflow:auto; overflow-wrap:anywhere; color:var(--g-ink-2,var(--ink-2)) }
 .modal-actions .feedback:empty { display:none }
 @media(max-width:650px){
- .modal .pet-ai .pet-menu-row { grid-template-columns:repeat(2,minmax(0,1fr)); padding:8px 0; border-bottom:1px solid var(--line) }
- .modal .pet-menu-move { justify-content:flex-end }
  .modal-actions .feedback { flex-basis:100% }
 }
-.pet-ai textarea { font:inherit; line-height:1.6; box-sizing:border-box; width:100%; padding:9px; resize:vertical; color:inherit; background:var(--reading-surface); border:1px solid var(--g-edge-2); border-radius:8px; }
 
 /* 添加窗口独立布局，账号选择列表仍按原来的单列展示。 */
 :root body .modal.wide:has(.add-grid){width:min(700px,100%)}

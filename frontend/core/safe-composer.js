@@ -1027,7 +1027,9 @@ function createSafeComposer(parent) {
                 // Only a fresh, model-confirmed plain write can use the settling
                 // window for the independent host body check. Never carry its
                 // result across rewrites or use it as a dispatch permit.
-                if(committed && commitProof && !handoff.replaceLines){
+                // Editors that support rollback must first capture ownership
+                // after settling, including any flattened multiline paste.
+                if(committed && !handoff.replaceLines && (commitProof || !btSite.canClearDraft?.(el))){
                     failure='网页正文核对失败';
                     if(!await gate.verify(el,text,cfg.lang) || !current())throw Error();
                     writeChecked=true;

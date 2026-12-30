@@ -13,7 +13,26 @@ async function run(){
       await new Promise(resolve=>setTimeout(resolve,40));
     }
   }
-  await page.addInitScript(()=>{window.wallFrame=null;window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='signalWallpaper'?async(...a)=>{window.wallFrame=a;return true;}:k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
+  await page.addInitScript(()=>{
+    window.wallFrame=null;
+    window.retiredCalls=[];
+    window.bt=new Proxy({}, {get:(o,k)=>{
+      if(/pet/i.test(String(k)))window.retiredCalls.push(k);
+      if(k==='signalWallpaper')return async(...a)=>{window.wallFrame=a;return true;};
+      return k==='on'?()=>{}:()=>Promise.resolve(null);
+    }});
+    localStorage.setItem('cmd:theme','light');
+    if(!localStorage.getItem('cmd:appearance:v1')){
+      localStorage.setItem('cmd:appearance:v1',JSON.stringify({pet:true,name:'local',petImage:'legacy-image',petSkin:'old-id'}));
+    }
+    for(const key of ['open','deleteDatabase']){
+      const original=indexedDB[key].bind(indexedDB);
+      indexedDB[key]=(...args)=>{
+        if(args[0]==='commander-pets')window.retiredCalls.push(key);
+        return original(...args);
+      };
+    }
+  });
   const failures=[];page.on('pageerror',e=>failures.push(String(e)));
   await page.route('https://beyond.ui/**',async route=>{
     const f=path.basename(new URL(route.request().url()).pathname)||'index.html';
@@ -24,7 +43,7 @@ async function run(){
   await page.evaluate(()=>{document.querySelector('.splash')?.remove();});
   const enter=async()=>{
     await page.locator('#btnSettings').evaluate(n=>n.click());
-    await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
+    await page.getByRole('button',{name:'壁纸、标志与布局'}).click();
   };
   const image={name:'palette.png',mimeType:'image/png',buffer:fs.readFileSync(path.join(ui,'brand-light.png'))};
   await page.locator('#btnSettings').evaluate(n=>n.click());
@@ -44,7 +63,7 @@ async function run(){
     }:target[key]});
     window.restoreHost=()=>{window.bt=host;};
   },'data:image/x-icon;base64,'+image.buffer.toString('base64'));
-  await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
+  await page.getByRole('button',{name:'壁纸、标志与布局'}).click();
   const iconRow=page.locator('.sc-icon-row'),iconPreview=iconRow.locator('.sc-icon-prev');
   const fileDialog=page.waitForEvent('filechooser');
   await iconRow.getByRole('button',{name:'选择图片或 ICO'}).click();
@@ -73,14 +92,8 @@ async function run(){
   await page.getByText('已预览雪山湖面，保存后生效。').waitFor();
   await upload(0,()=>document.documentElement.hasAttribute('data-wallpaper'));
   await upload(1,()=>document.documentElement.hasAttribute('data-custom-logo'));
-  await page.getByLabel('显示桌宠').check();await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
-  for(const name of ['柯基','蜜桃兔','奶橘']){
-    await page.getByRole('button',{name,exact:true}).click();
-    await until(name=>window.petCalls.at(-1)?.[1]===name,name);
-  }
-  await page.getByLabel('原图做动效',{exact:true}).setInputFiles(image);
-  await until(()=>!!document.querySelector('[aria-label="我的桌宠"]').value);
-  await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
+  assert.equal(await page.getByText(/桌宠|AI 定制形象/).count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.retiredCalls),[],'legacy selection never loads a companion');
   await until(()=>window.wallFrame?.[0]?.startsWith('data:image/webp;'));
   assert.equal(await page.evaluate(()=>window.wallFrame[1]),false);
   assert.equal(await page.getByLabel('壁纸虚化').count(),0);
@@ -93,28 +106,6 @@ async function run(){
     }finally{body.className=saved;}
   });
   assert.equal(await page.locator('.overview').evaluate(n=>getComputedStyle(n).filter),'none');
-  const photoId=await page.getByLabel('我的桌宠').inputValue();
-  await page.getByLabel('照片配色 · 奶橘',{exact:true}).setInputFiles(image);
-  await until(id=>document.querySelector('[aria-label="我的桌宠"]').value!==id,photoId);
-  const cartoonId=await page.getByLabel('我的桌宠').inputValue();
-  const fixture=process.env.BEYOND_TEST_PET_PACK;
-  const real=fixture?fs.readFileSync(fixture):Buffer.from(await page.evaluate(()=>{
-    const atlas=document.createElement('canvas');atlas.width=1536;atlas.height=2288;
-    const ctx=atlas.getContext('2d');
-    for(let row=0;row<11;row++)for(let col=0;col<6;col++){ctx.fillStyle=col%2?'red':'green';ctx.fillRect(192*col+16,208*row+16,40,60);}
-    const image=Uint8Array.from(atob(atlas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
-    return [...fflate.zipSync({'sample/pet.json':fflate.strToU8(JSON.stringify({displayName:'Sample',spritesheetPath:'spritesheet.png'})),'sample/spritesheet.png':image})];
-  }));
-  await page.getByLabel('导入宠物包',{exact:true}).setInputFiles({name:'sample.zip',mimeType:'application/zip',buffer:real});
-  await until(id=>document.querySelector('[aria-label="我的桌宠"]').value!==id,cartoonId);
-  const packId=await page.getByLabel('我的桌宠').inputValue();assert(packId&&packId!==photoId);
-  await page.getByLabel('我的桌宠').selectOption(photoId);
-  await page.getByLabel('名字',{exact:true}).evaluate(n=>n.blur());
-  await until(()=>document.querySelector('.pet-preview')?.style.backgroundImage.includes('data:image/png'));
-  await page.getByLabel('导入宠物包',{exact:true}).setInputFiles({name:'bad.zip',mimeType:'application/zip',buffer:Buffer.from('broken')});
-  await page.getByText(/桌宠导入失败/).waitFor();
-  assert.equal(await page.getByLabel('我的桌宠').inputValue(),photoId);
-  await page.getByLabel('名字',{exact:true}).fill('栗子');
   await page.getByLabel('场景名称',{exact:true}).fill('夜班');
   await page.getByRole('button',{name:'复制为新场景'}).click();
   await page.getByLabel('显示工作区总览').uncheck();
@@ -126,10 +117,9 @@ async function run(){
   const serialized=JSON.parse(pack);assert.equal(serialized.appearance.scenes.active,'夜班');
   assert.deepEqual(Object.keys(serialized).sort(),['appearance','format','version']);
   await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
-  await until(()=>window.petCalls.at(-1)?.[1]==='栗子');
+  assert.equal(Object.keys(serialized.appearance).some(k=>/^pet|^(breed|name|left|size)$/i.test(k)),false,'export omits legacy assets');
   assert((await page.locator('.aurora').evaluate(n=>getComputedStyle(n).backgroundImage)).includes('data:image/webp'));
-  await page.reload();await until(()=>window.petCalls.some(a=>a[0]&&a[1]==='栗子'&&a[4]?.startsWith('data:image/png')));
-  assert.equal(await page.evaluate(()=>PetLibrary.list().then(a=>a.length)),3);
+  await page.reload();
   assert.equal(await page.locator('.overview.scene-hidden').count(),1);
   assert.equal(await page.locator('#secAll.card-half').count(),1);
   await page.getByLabel('切换工作场景').selectOption('默认');assert.equal(await page.locator('.overview.scene-hidden').count(),0);
@@ -143,66 +133,24 @@ async function run(){
   const importer=page.locator('input[accept*="application/json"]');
   await importer.setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('{}')});
   await page.getByText(/导入失败/).waitFor();
-  await importer.setInputFiles({name:'theme.json',mimeType:'application/json',buffer:pack});
+  Object.assign(serialized.appearance,{pet:true,petSkin:'foreign-id',petImage:'bogus',petAsset:{png:'invalid'},name:'foreign'});
+  await importer.setInputFiles({name:'theme.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(serialized))});
   await page.getByText('已预览导入的主题包，保存后生效。').waitFor();
   await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
   await page.reload();assert.equal(await page.locator('html[data-wallpaper]').count(),1);
   assert.equal(await page.locator('.overview.scene-hidden').count(),1);
-  // Exercise the AI flow without sending a picture or using a paid API.
-  await page.evaluate(()=>document.querySelector('.splash')?.remove());await enter();
-  await page.getByText('AI 定制形象与风格').click();
-  await page.evaluate(()=>{
-    const original=window.bt;
-    // 填的密钥存进指挥舱首页「AI 密钥」，生成时界面不带密钥（主程序用存好的）
-    window.savedKeys=[];
-    window.bt=new Proxy({}, {get:(o,k)=>k==='aiKeySave'?async r=>{window.savedKeys.push(r);return {ok:true,id:'commander-1'};}:
-      k==='aiKeys'?async()=>window.savedKeys.map(r=>({id:'commander-1',provider:r.provider,mask:'•••• '+r.key.slice(-4)})):
-      k==='generatePetPortrait'?async(secret,png,style,model)=>{
-      if(model!=='gpt-image-2.5-sunburst')throw Error('wrong model');
-      if(secret!=='@saved:commander-1'||window.savedKeys[0]?.key!=='test-only'||!png.startsWith('data:image/png;'))throw Error('missing reference');
-      const img=new Image();img.src='pet-dog.webp';await img.decode();
-      const c=document.createElement('canvas');c.width=c.height=512;c.getContext('2d').drawImage(img,0,0);
-      return {png:c.toDataURL()};
-    }:original[k]});
-  });
-  await page.getByLabel('桌宠图像模型',{exact:true}).selectOption('gpt-image-2.5-sunburst');
-  await page.getByLabel('图像 API 密钥').fill('test-only');
-  await page.getByLabel('AI 参考照片').setInputFiles(image);
-  await page.getByRole('button',{name:'上传并生成'}).click();
-  await page.getByText('已生成，保存即可使用。').waitFor();
-  assert.equal(await page.getByLabel('图像 API 密钥').inputValue(),'');
-  assert.equal(await page.evaluate(()=>localStorage.getItem('cmd:appearance:v1').includes('test-only')),false);
-  const firstGenerated=await page.getByLabel('我的桌宠').inputValue();
-  await page.evaluate(()=>{
-    const commit=PetLibrary.commit;
-    PetLibrary.commit=([asset])=>new Promise((_,reject)=>{
-      window.latePetId=asset.id;
-      window.failPetStore=()=>{PetLibrary.commit=commit;reject(Error('quota'));};
-    });
-  });
-  await page.getByText('AI 定制形象与风格').click();
-  await page.getByLabel('AI 参考照片').setInputFiles(image);
-  await page.getByRole('button',{name:'上传并生成'}).click();
-  await until(()=>!!window.latePetId);
-  await page.getByLabel('我的桌宠').selectOption(photoId);
-  await until(()=>!document.querySelector('[aria-label="我的桌宠"]').closest('.appearance-fields').inert &&
-    [...document.querySelectorAll('button')].some(b=>b.textContent==='保存'&&!b.disabled&&b.offsetWidth));
-  await page.evaluate(()=>window.failPetStore());
-  await page.getByText(/尚未入库|桌宠库写入失败/).waitFor();
-  assert.equal(await page.getByLabel('我的桌宠').inputValue(),photoId,'late pet storage failure preserves newer selection');
-  const stagedId=await page.evaluate(()=>window.latePetId);
-  assert.notEqual(stagedId,firstGenerated);
-  await page.getByLabel('我的桌宠').selectOption(stagedId);
-  await page.getByRole('button',{name:'保存',exact:true}).click();
-  await page.locator('#modalRoot').waitFor({state:'hidden'});
-  assert.equal(await page.evaluate(async id=>(await PetLibrary.get(id))?.id,stagedId),stagedId);
+  await until(()=>window.wallFrame?.[0]?.startsWith('data:image/webp;'));
+  const kept=await page.evaluate(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1')));
+  assert.deepEqual([kept.name,kept.petImage,kept.petSkin,kept.petAsset],['local','legacy-image','old-id',undefined],
+    'old local assets survive reset and imported assets stay ignored');
+  assert.deepEqual(await page.evaluate(()=>window.retiredCalls),[],'no legacy storage or account operations on reload');
   const native=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.SignalWallpaper.cs'),'utf8');
   assert.doesNotMatch(native,/adoptedStyleSheets|ApplySignalWallpaper/);
   const apply=native.split('const string ApplyPageBrand = """')[1].split('""";')[0].trim();
   const previousFrame=await page.evaluate(()=>window.wallFrame[0]);
   const chat=await browser.newPage();
   // Load the packaged bridge HTML and styles, with no account scripts or network.
-  const unpack=require(path.join(ui,'fflate.js'));
+  const unpack=require('../fixtures/fflate.js');
   const bundle=fs.readFileSync(path.resolve(ui,'../../../Signal-web/signalwebapp-main.zip'));
   const files=unpack.unzipSync(bundle,{filter:entry=>entry.name.endsWith('/public/index.html')||entry.name.endsWith('.css')});
   const base='signalwebapp-main/public/';
@@ -236,7 +184,7 @@ async function run(){
   await brand('');
   assert.deepEqual(await logos(),defaults);
   await chat.close();
-  assert.deepEqual(failures,[]);console.log('PASS: settings entry, wallpaper and derived color, logo, pet, unread, reload, cancellation and reset.');
+  assert.deepEqual(failures,[]);console.log('PASS: settings entry, wallpaper and derived color, logo, legacy themes, unread, reload, cancellation and reset.');
  }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

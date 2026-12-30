@@ -239,7 +239,6 @@ internal static partial class Core
         return new
         {
             checks, level = Health.Mon.Level(), performance=comfortMode,
-            gallery=desktopPet?.Gallery(),
             embedded=tabs.Count(t=>isBrowserTab(t) && t.OwnsWindow),
             disconnected=tabs.Count(t=>isBrowserTab(t) && (!t.OwnsWindow || navConn(t)==null)),
             issues = Health.Mon.List().Take(80).Select(x => new { x.kind, x.level, x.text, x.detail, x.first, x.last, x.count }).ToList(),

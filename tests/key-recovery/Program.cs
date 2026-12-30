@@ -317,10 +317,11 @@ if (((JsonNode)Call("Strip",unmarked,blank)).ToJsonString().Contains("test-only-
     if(changes.Count!=1 || changes[0]!["baseRevision"]!.ToString()!="7" || !JsonNode.DeepEquals(changes[0]!["profile"],web["profiles"]!["deepseek"]) ||
         prints.Count!=1 || prints["deepseek"]!.ToString()!=expected!.ToString())throw new Exception("Signal key replacement or fingerprint failed");
     Console.WriteLine("PASS Signal and browser key replacement, independent profiles and redaction");
-    var images=type.Assembly.GetType("BeyondShell.PetPortrait")!.GetMethod("ImageIds",BindingFlags.NonPublic|BindingFlags.Static)!;
-    var catalog=JsonNode.Parse("""{"data":[{"id":"yes","type":"image-edit"},{"id":"text-only","type":"text"},{"id":"opaque","type":"image-edit","model_spec":{"constraints":{"supportsTransparentBackground":false}}}]}""");
-    if(!((string[])images.Invoke(null,new object[]{"venice",catalog})!).SequenceEqual(new[]{"yes"}))throw new Exception("Pet model filter");
-    Console.WriteLine("PASS pet image model filter");
+    foreach (var retired in new[] { "CommanderPet", "PetSurface", "PetPortrait", "PetPainting" })
+        if (type.Assembly.GetType("BeyondShell." + retired) != null) throw new Exception("Retired type shipped: " + retired);
+    if (type.GetMethod("OpenAiKey", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static) != null)
+        throw new Exception("Unused account accessor still exposed");
+    Console.WriteLine("PASS no retired window or portrait account accessor");
     Console.WriteLine("PASS DeepL profile for website and Signal");
     Console.WriteLine("PASS custom channel on first visit, rename, Signal profile, removal");
     Console.WriteLine("PASS key storage: first launch, seven failure cases, recovery, explicit removal");

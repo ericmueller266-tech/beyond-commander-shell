@@ -972,9 +972,6 @@ internal static partial class Core
                         ReplyCard.Update(page,reminder,token.ToString(),label.Length>0?label:"当前会话",op=="replyRead");
                     }
                     break;
-                case "petTyping":
-                    if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
-                    return;
                 case "hello":
                     if (ctx <= 0 || page.ctx != ctx || page.cdp.Closed || quitting) return;
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";

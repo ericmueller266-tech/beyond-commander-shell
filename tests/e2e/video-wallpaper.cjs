@@ -37,7 +37,7 @@ async function until(page, fn, timeout = 8000) {
       Object.defineProperty(navigator, 'getBattery', { value: async () => battery });
       const S = { engines: { chrome: true, hy: {} }, workspaces: ['chrome','ads','bit'].map((type,i)=>({type,key:type,name:type,state:'closed',id:i+1})), external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
       localStorage.setItem('cmd:smooth', JSON.stringify('off'));   // 4 核的测试机上“自动”会打开流畅模式（视频本来就该暂停）
-      const impl = { resizeBackdrop: image=>{window.poster=image;}, state: async () => S, signalWallpaper: async (...args) => {window.lastFrame=args;return true;}, configurePet: async () => true };
+      const impl = { resizeBackdrop: image=>{window.poster=image;}, state: async () => S, signalWallpaper: async (...args) => {window.lastFrame=args;return true;} };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? (name,fn)=>{if(name==='resizing')window.resizeMode=fn;} : impl[k] || (() => Promise.resolve(null)) });
     });
     await page.goto('file://' + path.join(UI, 'index.html'));

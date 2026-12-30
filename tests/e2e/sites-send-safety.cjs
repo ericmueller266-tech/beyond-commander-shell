@@ -1300,8 +1300,10 @@ async function checkEnterLanguages(page,session,panel,site){
 // model can disappear or change independently of the visible native editor.
 async function checkPlainCommit(page,session,panel,site){
   const kind=editorKind(site);
-  if(!['textarea','input','draft','react'].includes(kind))return;
-  for(const mode of ['normal',...(site.startsWith('www.textnow.')?['late','missing','legacy','uncontrolled','settle','settle-changed','write-denied']:[])]){
+  const marked=['lexical','prose','slate'].includes(kind);
+  const cases=marked?['settle','settle-changed','write-denied']:site.startsWith('www.textnow.')?
+    ['late','missing','legacy','uncontrolled','settle','settle-changed','write-denied']:[];
+  for(const mode of ['normal',...cases]){
     await page.reload();
     await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
     const editor=page.locator('#entry');
@@ -1337,11 +1339,12 @@ async function checkPlainCommit(page,session,panel,site){
       unfreeze=()=>isolated('resumeSettle();delete globalThis.resumeSettle');
     }
     hooks.inspectDraft=async d=>{
-      reads.push(['inspect',!!d.text,!!d.commitProof]);
+      reads.push(['inspect',!!d.text,!!d.commitProof,!!d.requireModel]);
       return d.commitProof && mode!=='legacy'?'committed':'match';
     };
     hooks.verifyDraft=async d=>{
       reads.push([d.stage,!!d.text,!!d.commitProof]);
+      if(marked && d.stage==='send')assert.equal(d.requireModel,true);
       if(d.stage==='write' && mode==='write-denied')return 'block';
       if(d.stage==='send'){
         if(mode==='late')await page.evaluate(()=>{window.draft='旧稿';});
@@ -1363,10 +1366,10 @@ async function checkPlainCommit(page,session,panel,site){
       await ui.until(s=>reads.some(r=>r[0]===(rejected?'write':'send'))&&!s.field.busy);
       const quick=!['legacy','uncontrolled'].includes(mode);
       const expected=[['write',true,false]];
-      if(!rejected)expected.push(['send',true,quick]);
+      if(!rejected)expected.push(['send',true,quick&&!marked]);
       assert.deepEqual(reads.filter(r=>r[0]!=='inspect'),expected,site+' '+mode);
       assert.equal(reads.filter(r=>r[0]==='inspect'&&!r[1]).length,1,'one exact empty read before a fresh write');
-      if(quick)assert(reads.some(r=>r[0]==='inspect'&&r[1]&&r[2]),'committed model evidence before early completion');
+      if(quick)assert(reads.some(r=>r[0]==='inspect'&&r[1]&&r[3]&&r[2]===!marked),'committed model evidence before early completion');
       const event=site.endsWith('?enter')?'keydown':'click';
       assert.deepEqual(await page.evaluate(()=>sent),blocked?[]:[[event,'Hello']],site+' '+mode);
       assert.equal((await ui.snapshot()).field.value,blocked?'Hello':'');

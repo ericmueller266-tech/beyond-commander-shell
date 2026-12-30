@@ -41,6 +41,36 @@
     function warnOutgoingHan(src) {
         return /\p{Script=Han}/u.test(src) && !hanOk(src);
     }
+    // A row can outlive many refreshes without ever receiving pointerenter.
+    // Keep the request out of the closures used by its permanent action buttons.
+    function watchBubble(record, entry, pk) {
+        const promote = () => entry.job.promote();
+        const release = () => {
+            if (record.release !== release) return;
+            record.row.removeEventListener('pointerenter', promote);
+            record.release = record.job = record.pk = null;
+            entry.watchers--;
+        };
+        entry.watchers++;
+        record.pk = pk;
+        record.release = release;
+        record.job = { cancel() { release(); if (!entry.watchers) entry.job.cancel(); } };
+        record.row.addEventListener('pointerenter', promote, {once:true});
+        return release;
+    }
+    function bubbleActions(el,row,incoming) {
+        const actions = make('div');
+        actions.className = 'ct-actions';
+        actions.dataset.trOwned = '1';
+        button('刷新', actions, e => { e.stopPropagation(); translateBubble(el, true); });
+        button('修正并记住',actions,e=>{e.stopPropagation();openMessageCorrection(el);});
+        if (incoming) button('智能回复', actions, e => { e.stopPropagation(); smartReply(el); });
+        row.append(actions);
+// #target web desktop
+        decorateBubble(el,row,actions,incoming);
+// #endtarget
+        return actions;
+    }
     function translateBubble(el, force = false, warningsOnly = false) {
         const src = original(el);
         if (!src) return;
@@ -100,22 +130,7 @@
             records.set(el,{scope,mid,time,inside:row.parentElement===el,src,sig,row,text,incoming,warning});
             return;
         }
-        if(!actions){
-            actions = make('div');
-            actions.className = 'ct-actions';
-            actions.dataset.trOwned = '1';
-            button('刷新', actions, e => { e.stopPropagation(); translateBubble(el, true); });
-            button('修正并记住',actions,e=>{e.stopPropagation();openMessageCorrection(el);});
-            if (incoming) {
-                button('智能回复', actions, e => { e.stopPropagation(); smartReply(el); });
-            }
-// #target web desktop
-            row.append(actions); decorateBubble(el,row,actions,incoming);
-// #endtarget
-// #target compat
-            row.append(actions);
-// #endtarget
-        }
+        if(!actions)actions=bubbleActions(el,row,incoming);
         const contextMessages=usesContext(cfg.bubble)?getRecentContext(el,cfg.translationContext):[];
         // 对方的消息是不是中文：看汉字是不是主体（夹一个中文名字、地址的外语消息仍翻成中文）；是中文才翻成对方语言
         const to = bubbleTarget(src);   // 粤语消息翻成普通话
@@ -186,18 +201,12 @@
             entry.promise.catch(() => {}).finally(() => { if (pendingBubbles.get(pk) === entry) pendingBubbles.delete(pk); const i = orphanJobs.indexOf(pk); if (i >= 0) orphanJobs.splice(i, 1); });
             pendingBubbles.set(pk, entry);
         }
-        const mine = entry;
-        mine.watchers++;
-        let released = false;
-        record.release = () => { if (!released) { released = true; mine.watchers--; } };
-        row.addEventListener('pointerenter',()=>mine.job.promote(),{once:true});
-        record.job = { cancel() { record.release(); if (!mine.watchers) mine.job.cancel(); } };
-        record.pk = pk;
-        mine.promise
+        const release = watchBubble(record,entry,pk);
+        entry.promise
             .then(out => {
                 if (fresh()) {
                     text.textContent = renderedTranslation(src, out);
-                    if (mine.job.lostContext) noteLostContext(text);
+                    if (entry.job.lostContext) noteLostContext(text);
                     record.ready=true;record.output=out;
                 }
             })
@@ -207,14 +216,14 @@
                 text.textContent = '翻译失败：' + e.message;
                 record.failed = true;
             })
-            .finally(() => { record.release(); if (records.get(el) === record) record.job = null; });
+            .finally(release);
     }
 
     function inGroupChat() { return !!messageRules.inGroupChat?.(); }
     // A detached subtree can return intact. Remove the old translation row
     // along with its record so reattaching cannot render it twice.
     function discardRecord(el,r) {
-        if (r.job) { r.release?.(); keepOrphan(r.pk); }
+        if (r.job) { const pk=r.pk; r.release(); keepOrphan(pk); }
         r.row.remove();
         records.delete(el);
     }

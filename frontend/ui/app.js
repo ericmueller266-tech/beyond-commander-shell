@@ -378,13 +378,6 @@ function renderSidebar(s, sameData = false) {
   const next = document.createDocumentFragment();
   buildList(s, q, next);
   list.replaceChildren(next);
-  const freshRow=document.documentElement.hasAttribute('data-pet-enabled')&&list.querySelector('.ws.fresh.hot');
-  if(freshRow&&api.petNoticeAt)requestAnimationFrame(()=>{
-    if(!freshRow.isConnected||document.hidden||!innerWidth||!innerHeight)return;
-    const r=freshRow.getBoundingClientRect(),box=list.getBoundingClientRect();
-    if(r.width>0&&r.top>=box.top&&r.bottom<=box.bottom)
-      Promise.resolve(api.petNoticeAt(Math.round(r.right*10000/innerWidth),Math.round((r.top+r.height/2)*10000/innerHeight))).catch(()=>{});
-  });
   if (restoreFocus) (list.querySelector(restoreFocus) || $('search')).focus({preventScroll:true});
   activeRow = list.querySelector('.ws.active');
   listSig = sig;
@@ -1503,12 +1496,12 @@ const comfortKey='commander:comfort:v1';
 let requestedComfort='balanced',lagHits=0,lightUntil=0;
 function comfort(mode,automatic=false){
   if(!automatic){
-    requestedComfort=['eco','balanced','smooth','auto'].includes(mode)?mode:'balanced';
+    requestedComfort=['eco','balanced','auto'].includes(mode)?mode:'balanced';
     lagHits=0;lightUntil=0;
   }
   if(typeof S!=='undefined'&&S?.lightStartup)mode='eco';
   if(mode==='auto')mode=lightUntil>Date.now()?'eco':'balanced';
-  if(!['eco','balanced','smooth'].includes(mode))mode='balanced';
+  if(!['eco','balanced'].includes(mode))mode='balanced';
   document.documentElement.dataset.comfort=mode;
   try{localStorage.setItem(comfortKey,requestedComfort);}catch{}
   applySmooth();
@@ -1579,11 +1572,11 @@ async function recoveryCenter(){
 }
 
 function comfortPicker(){
-  const picker=el('select',{'aria-label':'性能模式'},...['自动（推荐）','均衡','节能','动画优先'].map((text,i)=>el('option',{text,value:['auto','balanced','eco','smooth'][i]})));
+  const picker=el('select',{'aria-label':'性能模式'},...['自动（推荐）','均衡','节能'].map((text,i)=>el('option',{text,value:['auto','balanced','eco'][i]})));
   picker.value=requestedComfort;
   const note=el('small',{'aria-live':'polite'});
   function describe(){
-    note.textContent=({auto:'连续卡顿时自动省电，两分钟后恢复。',balanced:'适合日常聊天和办公。',eco:'电脑卡顿或想省电时选这个。暂停动态壁纸、背景动画和玻璃效果。',smooth:'提高桌宠动画帧率，可能增加耗电。'})[picker.value];
+    note.textContent=({auto:'连续卡顿时自动省电，两分钟后恢复。',balanced:'适合日常聊天和办公。',eco:'电脑卡顿或想省电时选这个。暂停动态壁纸、背景动画和玻璃效果。'})[picker.value];
     if(picker.value!=='eco'&&store.get('cmd:smooth','auto')==='on')note.textContent+=' 已在高级设置中关闭特效。';
   }
   picker.onchange=()=>{comfort(picker.value);describe();};
@@ -2596,7 +2589,7 @@ async function settings() {
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
       CommanderAppearance.wallpaperRow(),
       CommanderAppearance.sharedWallRow(),
-      el('div', { class: 'setrow' }, el('b', { text: '个性化' }), btn('壁纸、标志与桌宠', () => closeModal('personalize'))),
+      el('div', { class: 'setrow' }, el('b', { text: '个性化' }), btn('壁纸、标志与布局', () => closeModal('personalize'))),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱名称' }), btn('修改…', () => closeModal('brandName')), el('small', { text: $('commanderName').textContent })),
       el('div', { class: 'setrow' }, el('b', { text: '主题' }), seg, el('small', { text: '记在指挥舱的设置里，重启后不会变回去。' })),
       el('div', { class: 'setrow' }, el('b', { text: '浏览器顶栏' }), btn('导出主题诊断', async () => { try { const r=await api.exportThemeDiagnostic();if(r?.ok)status('主题诊断已导出。','ok');else if(!r?.cancelled)status('主题诊断导出失败。','warn'); }catch{status('主题诊断导出失败。','warn');} }), el('small', { text: '导出最近一次同步结果，排查顶栏颜色未变化的问题。' })),

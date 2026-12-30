@@ -360,8 +360,8 @@ function runMatching() {
     if (g.needsBackground && !backgroundRan && background && TOP) { backgroundRan = true; runFiles(background); }
     runFiles(g.files);
   }
-  if(any && TOP && !globalThis.__petCountInstalled){
-    globalThis.__petCountInstalled=true;
+  if(any && TOP && !globalThis.__btImeStateInstalled){
+    globalThis.__btImeStateInstalled=true;
     // Only the IME busy flag crosses the bridge. Never send composition text.
     let imeBusy=false,imeLast=0;
     function imeState(active){
@@ -379,44 +379,6 @@ function runMatching() {
     }
     window.addEventListener('blur',()=>imeState(false));
     window.addEventListener('pagehide',()=>imeState(false));
-    let count=0,timer;
-    const committed=(function compositionFilter(){
-  let lastTarget=null,lastType='',lastSignature=0,lastTime=-Infinity,reset;
-  return e=>{
-    if(!e.data || e.isComposing || (e.type==='input' && !['insertText','insertFromComposition'].includes(e.inputType)))return 0;
-    const length=Array.from(e.data).length;
-    // 等长的不同输入（例如中文后紧接标点）也应分别计数。仅在去重窗口内比较指纹。
-    let signature=0;
-    for(let i=0;i<e.data.length;i++)signature=signature*65537+e.data.charCodeAt(i)>>>0;
-    const duplicate=lastTarget===e.target && lastType!==e.type && lastSignature===signature &&
-      e.timeStamp>=lastTime && e.timeStamp-lastTime<30;
-    clearTimeout(reset);
-    lastTarget=duplicate?null:e.target;
-    reset=setTimeout(()=>{lastTarget=null;lastSignature=0;},30);
-    lastType=e.type;lastSignature=signature;lastTime=e.timeStamp;
-    return duplicate?0:length;
-  };
-})();
-    const composing=new WeakSet();
-    const record=e=>{
-      const el=e.target;
-      if(!document.hasFocus()||!el?.matches?.('textarea,[contenteditable=true],[contenteditable=""]')||
-         el.closest('[autocomplete="one-time-code"],[autocomplete*="password"],[aria-secret=true]'))return;
-      if(e.type==='input'){
-        if(!e.isTrusted)return;
-        if(e.isComposing){composing.add(el);return;}
-      }else{
-        // Chromium 有时仅将前面的组合输入标为可信。未见真实输入时不接受合成的结束事件。
-        const seen=composing.delete(el);
-        if(!seen&&!e.isTrusted)return;
-      }
-      const length=committed(e);
-      if(!length)return;
-      count=Math.min(500,count+length);
-      if(!timer)timer=setTimeout(()=>{post({id:0,op:'petTyping',data:{count}});count=0;timer=null;},1500);
-    };
-    document.addEventListener('input',record,true);
-    document.addEventListener('compositionend',record,true);
   }
 // #target web desktop
   registration = any ? { id: 0, op: 'hello', data: { url: location.origin } } : null;

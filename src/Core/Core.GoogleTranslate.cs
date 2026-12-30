@@ -89,18 +89,5 @@ internal static partial class Core
             W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER) ? tool : 0;
     }
 
-    static nint WorkspaceAnchor()
-    {
-        var tool = AlignGoogleWindow();
-        var pet = desktopPet?.WorkspaceAnchor(hostHwnd) ?? 0;
-        if (tool == 0 || pet == 0) return tool != 0 ? tool : pet;
-        // 两个工具同时显示时，浏览器插在位置较低的那个之后。
-        nint above = W.GetWindow(tool,W.GW_HWNDPREV);
-        for (int i = 0; above != 0 && i < 512; ++i)
-        {
-            if (above == pet) return tool;
-            above = W.GetWindow(above,W.GW_HWNDPREV);
-        }
-        return pet;
-    }
+    static nint WorkspaceAnchor() => AlignGoogleWindow();
 }

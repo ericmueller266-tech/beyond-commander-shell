@@ -10,6 +10,7 @@ const UI = path.resolve(process.argv[2]);
     page.setDefaultTimeout(6000);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
+      localStorage.setItem('commander:comfort:v1','smooth');
       const S = { engines: { chrome: true, ads: true, adsInstalled: true, bit: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
         profilesRoot: 'D:\\p', activeId: null, embedding: true, lock: { on: false } };
       const impl = { state: async () => S, versionInfo: async () => ({ label: '2.0', build: 'build-300' }) };
@@ -128,7 +129,8 @@ const UI = path.resolve(process.argv[2]);
     await nav.getByRole('button', { name: '流畅与省电', exact: true }).click();
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
     const modes=page.getByLabel('性能模式',{exact:true});
-    assert.deepEqual(await modes.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['auto','balanced','eco','smooth']);
+    assert.deepEqual(await modes.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['auto','balanced','eco']);
+    assert.equal(await modes.inputValue(),'balanced','retired animation mode returns to balanced');
     const more=page.locator('[data-group="smooth"] details');
     assert.equal(await more.evaluate(d=>d.open),false);
     await page.locator('.set-search').fill('兼容显示');

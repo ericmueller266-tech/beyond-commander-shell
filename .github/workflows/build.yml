@@ -201,7 +201,7 @@ jobs:
               node tests/e2e/nav-clock.cjs payload/resources/app/ui
               node tests/e2e/signal-tab-row.cjs payload/resources/app/ui
               node tests/e2e/green-mode.cjs payload/resources/app/ui
-              node tests/e2e/pet-actions.cjs payload/resources/app/ui
+              node tests/e2e/retired-pet.cjs payload/resources/app/ui
               node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui
               node tests/e2e/personalization.cjs payload/resources/app/ui
               node tests/e2e/ai-scan.cjs payload/resources/app/ui
@@ -371,11 +371,8 @@ jobs:
       - name: Test unread notifications and countdown
         run: dotnet run --project tests/unread-card/UnreadCardTest.csproj -c Release
 
-      - name: Test owned pet window, persistence and docked workspaces
-        run: dotnet run --project tests/pet/PetWindowTest.csproj -c Release
-
       # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
-      - name: Test unreadable key storage and recovery
+      - name: Test unreadable key storage, recovery and retired window absence
         run: dotnet run --project tests/key-recovery/KeyRecovery.csproj -c Release
 
       - name: Test local data encryption

@@ -36,7 +36,6 @@ internal static partial class Core
         appLock = new AppLock(Path.Combine(ROOT, "lock.json"), on =>
         {
             overlay = on || modalOverlay;
-            desktopPet?.SuspendPet(on);
             googleWindow?.Suspend(on);
             if (on) { WarnCard.Dismiss(); UnreadCard.Dismiss(); ReplyCard.HideForLock(); finishMenu(null); }
             layout(); push();
