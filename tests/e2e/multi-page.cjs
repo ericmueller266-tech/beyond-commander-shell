@@ -86,6 +86,9 @@ async function run(browser,seed,count,rounds){
    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
    await page.locator('#entry').evaluate(mountEditor,editorKind(site));
    const ui=await panel(page,session);
+   // The test driver needs the initial remote reference but the product
+   // does not track a DOM inspection tree during normal chat activity.
+   if(rounds)await session.send('DOM.disable');
    await page.locator('#conversation-message-list').evaluate(n=>{
      n.style.cssText='overflow:auto;height:320px;width:620px';
      for(let x=0;x<700;x++){

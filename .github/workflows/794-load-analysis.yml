@@ -1,4 +1,4 @@
-name: Inspect live and retained synthetic nodes
+name: Check DOM retention with inspector tracking disabled
 on:
   push:
     branches: [codex/794-load-analysis]
