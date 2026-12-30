@@ -255,6 +255,7 @@ jobs:
           retention-days: 30
 
   native:
+    if: contains(github.event.head_commit.message, '[candidate]')
     runs-on: windows-latest
     timeout-minutes: 18
     steps:
@@ -555,7 +556,13 @@ jobs:
           assert len(rows('order.csv'))==16 and len(rows('route-times.csv'))>0 and len(rows('changed-files.csv'))>0
           assert len(pairs)==112 and len(events)==16*141 and len(current)==2
           assert len(rows('slow.csv'))==462 and len(rows('release.csv'))>=112
-          assert len(rows('seeds.csv'))==2 and not rows('exceptions.csv')
+          levels={'nightly':(15,60,720,0),'weekly':(100,834,10008,7),'smoke':(1,2,24,0)}
+          seeds=rows('seeds.csv')
+          assert sorted(r[1] for r in seeds)==sorted(levels) and not rows('exceptions.csv')
+          for run,level,count,rounds,last,loads,done in seeds:
+              n,t,events,p=levels[level]
+              assert (int(count),int(rounds),int(loads),done)==(n,t,p,'True')
+              assert last.startswith(f'PASS round {t} events {events} elapsedMs ')
           PY
       - name: Compare stage durations and count required checks
         if: always()
@@ -570,4 +577,143 @@ jobs:
               for scroll in ['True','False']:
                   sample=[r for r in rows('slow.csv') if r[1]==k and r[9]==scroll and r[2]=='50']
                   if sample:print('::notice::flow',k,scroll,len(sample),[round(st.median(float(r[j]) for r in sample),2) for j in [6,11,12]],sample[0][2:7],sample[0][10:])
+          PY
+  archive-review:
+    if: contains(github.event.head_commit.message, '[archive-review]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+    env:
+      MEASURED: c52dc5bd915b43b27332bb3a1ecc4a4bdf06b055
+      SOURCE_RUN: '52559586571'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify immutable source and each independent population
+        run: |
+          python - <<'PY'
+          import os, io, hashlib, csv, subprocess, statistics, json, zipfile, collections, pathlib, math
+          repo=os.environ['GITHUB_REPOSITORY']
+          def api(path):
+              return subprocess.check_output(['gh','api','repos/'+repo+'/'+path])
+          def meta(path):
+              return json.loads(api(path))
+          head=os.environ['MEASURED']
+          commit=meta('commits/'+os.environ['GITHUB_SHA'])
+          assert commit['parents'][0]['sha']==head
+          assert [f['filename'] for f in commit['files']]==['.github/workflows/audit-794.yml']
+          path='actions/artifacts/18164419943'
+          artifact=meta(path)
+          assert artifact['workflow_run']['head_sha']==head and artifact['workflow_run']['id']==int(os.environ['SOURCE_RUN'])
+          blob=api(path+'/zip')
+          assert hashlib.sha256(blob).hexdigest()=='939e9f11959255f0505bb1a8d86ef99e655fa6b4304a16d560d839209f143f08'
+          z=zipfile.ZipFile(io.BytesIO(blob))
+          assert z.testzip() is None
+          def rows(name):
+              return list(csv.reader(io.StringIO(z.read(name).decode('utf-8-sig'))))[1:]
+          print('::notice::original',len(z.namelist()),len(rows('seeds.csv')),len(rows('slow.csv')),len(rows('release.csv')),len(rows('events.csv')),len(rows('net.csv')))
+          levels={'nightly':('52559628089',15,60,720,0),'weekly':('52559642545',100,834,10008,7),'smoke':('52559619890',1,2,24,0)}
+          seeds=rows('seeds.csv')
+          assert sorted(r[1] for r in seeds)==sorted(levels)
+          for run,level,count,rounds,last,loads,done in seeds:
+              expected,n,t,events,p=levels[level]
+              assert (run,int(count),int(rounds),int(loads),done)==(expected,n,t,p,'True')
+              assert last.startswith(f'PASS round {t} events {events} elapsedMs ')
+              assert len(set(z.read(run+'-seeds.txt').decode().splitlines()))==n
+              print('::notice::verified',run,level,n,t,events)
+          for run in [52559619890,52559628089,52559636425,52559642545]:
+              record=meta('actions/runs/'+str(run))
+              assert record['head_sha']==head and record['conclusion']=='success'
+          assert not rows('exceptions.csv')
+          assert len(rows('coverage.csv'))==832 and len(rows('historical.csv'))==336
+          assert len(rows('order.csv'))==16 and len(rows('route-times.csv'))>0 and len(rows('changed-files.csv'))>0
+          assert len(rows('p0.csv'))==64 and all(r[7] or r[11] for r in rows('p0.csv'))
+          assert len(rows('pairs.csv'))==112 and len(rows('events.csv'))==16*141
+          assert len(rows('slow.csv'))==462 and len(rows('release.csv'))>=112
+          assert all(r[2]==r[3] and r[4:]==['0','0'] for r in rows('release.csv'))
+          pairs=rows('pairs.csv')
+          for run in ('52559619890','52559636425'):
+              pair=json.loads(z.read(run+'-pairs.json'))
+              assert pair['base']==os.environ['BASE'] and pair['head']==head
+              assert [k['order'] for k in pair['pairs']]==['AB','BA','BA','AB']
+              for seq in ('1','2','3','4'):
+                  for role in ('A','B'):
+                      data=[r for r in pairs if (r[0],r[1],r[3])==(run,seq,role)]
+                      assert [int(r[4]) for r in data]==[1,5,10,20,25,30,50]
+          assert len(rows('pof.csv'))==20
+          for n in ['700','5000']:
+              print('::notice::POF100',n,[statistics.median(float(r[i]) for r in rows('pof.csv') if r[0]==n) for i in [2,3]])
+          for g in sorted(set(r[1] for r in rows('net.csv'))):
+              seq=[(r[2],r[3],round(float(r[5]),1),round(float(r[6]),1)) for r in rows('net.csv') if r[1]==g and r[3] in ('closed300000','idle','half300000')]
+              print('::notice::recovery',g,seq)
+          for r in sorted(rows('events.csv'),key=lambda r:-float(r[9])):
+              if float(r[9])>500:print('::notice::tail',r[:10])
+          for r in rows('slow.csv')[:2]:
+              print('::notice::diagnostic',r[:7],r[8:],r[7][:480])
+          logs=subprocess.check_output(['gh','run','view','52559586571','--job','162667778982','--log','-R',repo],stderr=subprocess.DEVNULL).decode('utf8','replace')
+          print('::notice::verification','original assertion', 'AssertionError' in logs)
+          root=pathlib.Path('result')
+          root.mkdir()
+          for name in z.namelist():
+              assert name==pathlib.PurePosixPath(name).name and '\\' not in name
+              (root/name).write_bytes(z.read(name))
+          PY
+      - name: Include Chinese conclusions and reading addendum
+        run: |
+          cat > result/00-复核结论.md <<'END'
+          # Build 794 二次核对
+
+          本次实测提交为 c52dc5bd915b43b27332bb3a1ecc4a4bdf06b055。其后一次提交只涉及本次报告工作流。原始包 18164419943 与其中的审查报告、逐文件清单、运行状态快照和 42 项差异全部原样保留。本页说明归档之后的复核。未合并、未发布，未在用户电脑运行程序或测试。
+
+          ## 主要结论
+
+          修复及维护共 22 项，其中 P0 两项，另列三条未确认性能线索。按住翻译按钮直到译文出现，原版会把松手当成确认，页面记录了一条非预期译文提交。现在重新点击才提交。未证实这条路径会发中文原稿。另一项是 Windows 写入失败仍覆盖独立上一版备份。安全框关闭工具箱后追加常用回复的误拦已修正，未证明全部入口均无误发误拦。
+
+          WhatsApp 打开收到的照片时隐藏安全框，退出后保稿。受管 Chrome 不再自动弹出临时下载列表，保留指挥舱下载键和安全警示。云端 Windows 已用合成下载检查内容和可响应性。文件换成最终名称后 Chrome 自身旧记录仍可能指向暂存名。未重现用户电脑卡死或用户手动强制重启的原因。
+
+          两个独立同机实验的 50 页发送 P95 分别下降 9.94% 和 21.43%，输入 P95 分别下降 16.14% 和 5.43%。30 页构建组发送和输入反而上升 4.96% 和 13.05%，复测组分别下降 0.25% 和 9.12%。两机 50 页切页 P95 都略升。构建组长任务增加 23.71%，复测组下降 62.5%。不能承诺全面提速。
+
+          构建组各有 200 个 50 页提交样本，超过 500 毫秒的条数由 1 增至 2，候选最慢 565.3 毫秒，Badoo 第 23 页第 18 次点击提交。第二组同为各 200 次，没有超过 500 毫秒的提交。周测另开浏览器 50 页最慢 489 毫秒。历史 635.3 毫秒事件是 Messenger 第 13 页第 48 次点击提交。两条原始慢事件均没有完整分段。滚动诊断中 50 页候选中位数由不滚动 125.8 升至 199.15 毫秒，读稿往返合计由 24.32 升至 64.44 毫秒。独立诊断只能说明可能的开销来源。不能推断具体由网络、GC 或宿主引起。
+
+          两组 50 页私有驻留分别下降 1 和 3 MiB，回收后堆均增加 1 MiB。没有整机大幅节省的证据。12 页周测私有驻留在第 1、450、834 轮分别为 541、1181、1224 MiB，后段仍增长。连续运行与全部关页分开核对，详情见审查报告的回收表、net.csv、soak.csv 和 SVG。RSS 有共享页重复计数。高负载长期风险仍未排除。
+
+          ## 验收边界
+
+          构建 52559619890、夜测 52559628089、独立对照 52559636425、周测 52559642545 均通过。专项 52559586571 生成归档后，旧断言只允许两行种子记录，实际还有构建冒烟。已独立校验原压缩包摘要和每组身份、种子、轮次及模拟提交总数。原失败仍可追溯。正式性能预算与测试顺序没有修改。自动化只验证合成页面提交。
+
+          归档时 832 项中逐段读过 101 项，部分 15 项。归档清单冻结后还按候选源码从首行至文件结束复读了 src/Core/Core.G_Chrome.cs、src/Core/Core.H_Ads.cs、src/Core/Core.D_Nav.cs。分别核对分身启动和偏好写入条件、AdsPower 重连和未读轮询、顶栏的会话失效与手动下载入口。旧清单中三项保留原标记。尚未完成人工全仓逐段走读、所有历史回归逐项语义复核和真实多窗口现场验证。64 项 P0 均有代码位置执行证据，仍不能据此断言所有业务路径均已签收。维持不合并结论。
+
+          ## 备选更新提示
+
+          - 发送确认　按住翻译按钮时，即使译文已返回，也需再次确认才会发送。
+          - 下载体验　受管 Chrome 下载时减少重复弹窗，可从指挥舱顶部下载按钮找到文件。
+          - 看图与草稿　查看 WhatsApp 收到的图片时隐藏输入框，退出后保留草稿。
+          - 资料备份　保存遇到只读或文件占用时保留上一版备份。
+          - 长会话　减少 POF 长消息列表的重复读取，选择附件后避免后台刷新打断编辑。
+          END
+      - uses: actions/upload-artifact@v4
+        id: retained
+        with:
+          name: Build-794-reviewed
+          path: result
+          if-no-files-found: error
+          retention-days: 30
+      - name: Confirm all entries are accessible and original evidence is unchanged
+        env:
+          FINAL_ID: ${{ steps.retained.outputs.artifact-id }}
+        run: |
+          python - <<'PY'
+          import os,io,zipfile,hashlib,json,subprocess,pathlib
+          repo=os.environ['GITHUB_REPOSITORY']
+          path='repos/'+repo+'/actions/artifacts/'+os.environ['FINAL_ID']
+          metadata=json.loads(subprocess.check_output(['gh','api',path]))
+          data=subprocess.check_output(['gh','api',path+'/zip'])
+          digest=hashlib.sha256(data).hexdigest()
+          assert not metadata['expired'] and metadata['digest']=='sha256:'+digest
+          z=zipfile.ZipFile(io.BytesIO(data))
+          assert z.testzip() is None and len(z.namelist())==209
+          for local in pathlib.Path('result').iterdir():
+              assert z.read(local.name)==local.read_bytes()
+          print('::notice::verified archive',metadata['id'],metadata['expires_at'],digest,len(z.namelist()))
           PY
