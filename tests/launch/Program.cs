@@ -2071,6 +2071,18 @@ internal static partial class Core
         if (!mainWin.UiReady || !mainWin.Visible) throw new Exception("Home is not ready or visible");
         if (await mainWin.ExecJs("!!document.querySelector('#btnSettings') && typeof window.bt.state === 'function'") != "true")
             throw new Exception("Missing settings or IPC");
+        // 重建 WebView 后也必须检查两端，隐藏按钮不能替代注销宿主接口。
+        var retired = new[] { "healthSnapshot", "healthClear", "healthMark", "healthFix",
+            "aiScanChannels", "aiScanCollect", "aiScanAsk", "configurePet", "generatePetPortrait",
+            "generatePetAction", "openPetGallery", "petNoticeAt", "petModels" };
+        var retained = new[] { "setComfort", "setBgSaver", "aiKeys", "repairChatInput", "diagExport" };
+        if (retired.Any(Bridge.Has) || !retained.All(Bridge.Has))
+            throw new Exception("Unexpected host commands after feature retirement");
+        var check = J.Stringify(retired) + ".every(k=>!(k in window.bt)) && " +
+            J.Stringify(retained) + ".every(k=>typeof window.bt[k]==='function')";
+        if (await mainWin.ExecJs(check) != "true")
+            throw new Exception("Workspace bridge differs from registered commands");
+        Console.WriteLine("PASS retired commands absent and shared controls available on native home");
     }
     static void CheckBackupRetention()
     {

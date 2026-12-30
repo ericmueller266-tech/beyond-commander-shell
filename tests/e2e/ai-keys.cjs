@@ -154,6 +154,6 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await page.evaluate(()=>window.__saves.at(-1).key),'fixture-new');
     assert.equal(await page.evaluate(()=>window.__keys[0].baseUrl),'https://two.invalid/v1');
     assert.deepEqual(errors, []);
-    console.log('PASS AI keys: entry, import, add, edit without showing the key, delete, and the computer check shortcut');
+    console.log('PASS AI keys: entry, import, masked edits, deletion and adding a new service from the same entry');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
