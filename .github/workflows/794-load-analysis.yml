@@ -1,28 +1,109 @@
-name: Check DOM retention with inspector tracking disabled
+name: Verify 794 paired and long run evidence
 on:
   push:
     branches: [codex/794-load-analysis]
 permissions:
+  actions: read
   contents: read
 jobs:
-  memory:
+  summarize:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
-        with: {persist-credentials: false}
-      - uses: actions/checkout@v4
-        with:
-          ref: 397db059fde2bea17fe41de7a29e79ef6955f67d
-          path: candidate
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with: {node-version: 22}
-      - name: Measure DOM counts before and after 3600 synthetic submissions
+      - name: Check candidate commits and collect recorded evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: 397db059fde2bea17fe41de7a29e79ef6955f67d
         run: |
           set -eu
-          npm install --no-save --no-audit --no-fund playwright@1.49.1
-          npx playwright install --with-deps chromium
-          echo "CHECKPOINT candidate $(git -C candidate rev-parse HEAD)"
-          (cd candidate && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          node tests/e2e/multi-page.cjs candidate/payload/resources/app/patch/inject --soak=300
+          for entry in build-52776651769 weekly-52776636925 nightly-52776645312 load-52776658164; do
+            id=${entry#*-}
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.head_sha,.conclusion,.run_attempt]|@tsv' > "$entry.tsv"
+            read -r sha state attempt < "$entry.tsv"
+            test "$sha" = "$CANDIDATE"
+            echo "$entry: $sha $state attempt $attempt"
+            gh run download -R "$GITHUB_REPOSITORY" "$id" -n "replay-${id}-$attempt" -D "$entry"
+          done
+          mkdir reports
+          python3 - <<'PY'
+          import csv, json, math, os, re
+          from pathlib import Path
+          from statistics import median
+          base='6565eacefefc2ca6186a83f442d4345df2acf0e9'
+          head=os.environ['CANDIDATE']
+          out=Path('reports')
+          def write(file,rows):
+              with (out/file).open('w',newline='',encoding='utf-8-sig') as f:
+                  w=csv.DictWriter(f,fieldnames=list(rows[0]))
+                  w.writeheader()
+                  w.writerows(rows)
+          def records(path):
+              return path.read_text().splitlines()
+          perf=[]; summary=[]; soak=[]; routes=[]
+          for label in ['build','load','weekly','nightly']:
+              root=next(p for p in Path('.').glob(label+'-*') if p.is_dir())
+              run=root.name.split('-')[1]
+              if label in ['weekly','nightly']:
+                  logs=[records(p) for p in root.rglob('run.log')]
+                  lines=next(l for l in logs if json.loads(l[0])['level']==label)
+                  assert lines[-1].startswith('PASS '+label+' ')
+                  n=834 if label=='weekly' else 60
+                  rounds=[tuple(map(int,m.groups())) for l in lines if (m:=re.match(r'PASS round (\d+) events (\d+) elapsedMs',l))]
+                  assert rounds==[(i,i*12) for i in range(1,n+1)]
+                  seeds=[tuple(map(int,m.groups())) for l in lines if (m:=re.match(r'PASS (\d+) (\d+) operations 12 independent simulated submissions',l))]
+                  assert len(set(s for s,c in seeds))==(100 if n==834 else 15)
+                  for l in lines:
+                      if l.startswith('RESOURCES '):
+                          _,i,data=l.split(' ',2)
+                          row={'run':run,'level':label,'head':head,'round':int(i),**json.loads(data)}
+                          soak.append(row)
+                          if int(i) in (1,450,n): print('SOAK',label,i,row['privateMiB'],row['anonymousMiB'],row['heapMiB'],row['nodes'],row['listeners'])
+                  print('TOTAL',label,len(seeds),sum(c for s,c in seeds),n,n*12)
+                  continue
+              obj=json.loads(next(root.rglob('pairs.json')).read_text())
+              assert obj['head']==head and obj['base']==base and [p['order'] for p in obj['pairs']]==['AB','BA','BA','AB']
+              for i,pair in enumerate(obj['pairs'],1):
+                  for role in 'AB':
+                      path=(root/pair[role+'Log']).resolve()
+                      assert path.is_relative_to(root.resolve())
+                      lines=records(path)
+                      assert lines[-1].startswith('PASS load ')
+                      samples=[json.loads(l[8:]) for l in lines if l.startswith('SAMPLES ')]
+                      assert [s['pages'] for s in samples]==[1,5,10,20,25,30,50]
+                      for s,row in zip(samples,pair[role],strict=True):
+                          n=row['pages']
+                          assert len(s['send'])==len(s['fill'])==n==s['pages']
+                          assert sum(s['renderers']['longTasks'])==row['longTasks']
+                          for k in ['rssMiB','anonymousMiB','privateMiB','pssMiB']:
+                              assert row[k]==s['resources'][k] and row[k]>0
+                          for k in ['send','fill','switch']:
+                              values=sorted(s[k])
+                              assert abs(values[math.ceil(len(values)*.95)-1]-row[k+'P95Ms'])<.006
+                          assert sum(v>500 for v in s['send'])==row['over500']
+                          d={'run':run,'pair':i,'order':pair['order'],'version':role,'sha':base if role=='A' else head,'pages':n}
+                          perf.append({**d,**{k:row[k] for k in ['sendP95Ms','fillP95Ms','switchP95Ms','privateMiB','pssMiB','rssMiB','heapMiB','anonymousMiB','retainedMiB','longTasks','cpuMs','over500']},'maxSendMs':round(max(s['send']),2)})
+                          for p,ms in enumerate(s['send']):
+                              routes.append({**d,'page':p+1,'route':s['routes'][p],'sendMs':round(ms,2),'longTasks':s['renderers']['longTasks'][p]})
+              for n in [1,5,10,20,25,30,50]:
+                  for role in 'AB':
+                      rows=[r for r in perf if r['run']==run and r['pages']==n and r['version']==role]
+                      assert len(rows)==4
+                      data={'run':run,'pages':n,'version':role,'sha':base if role=='A' else head}
+                      for k in list(rows[0])[6:]:
+                          xs=[r[k] for r in rows]
+                          data[k]=sum(xs) if k=='over500' else max(xs) if k=='maxSendMs' else round(median(xs),3)
+                      summary.append(data)
+                      if n>=30:print('MEDIANS',label,n,role,' '.join(k+'='+str(v) for k,v in list(data.items())[4:]))
+          write('paired.csv',perf)
+          write('summary.csv',summary)
+          write('pages.csv',routes)
+          write('soak.csv',soak)
+          print('VALIDATED',len(perf),len(summary),len(routes),len(soak))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 794-verified-performance
+          path: reports/*.csv
+          retention-days: 14
+          if-no-files-found: error

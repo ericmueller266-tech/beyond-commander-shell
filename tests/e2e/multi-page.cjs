@@ -34,11 +34,6 @@ async function run(browser,seed,count,rounds){
        for(const [i,name] of ['pssMiB','privateMiB'].entries()){
          if(privateRows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(privateRows.reduce((s,row)=>s+row[i],0)/1024);
        }
-       if(rounds){
-         const grouped={};
-         processInfo.forEach(({type},i)=>{grouped[type]=(grouped[type]||0)+privateRows[i][1];});
-         result.byType=Object.fromEntries(Object.entries(grouped).map(([k,v])=>[k,Math.round(v/1024)]));
-       }
        // Anonymous RSS excludes file-backed mappings but can still include shared pages.
        for(const [i,name] of ['rssMiB','anonymousMiB'].entries()){
          if(rows.every(row=>Number.isFinite(row[i])))result[name]=Math.round(rows.reduce((s,row)=>s+row[i],0)/1024);
@@ -54,7 +49,6 @@ async function run(browser,seed,count,rounds){
      return result;
    }finally{await cdp.detach();}
  };
- if(rounds)console.log('CHECKPOINT empty',JSON.stringify(await resourceSample()));
  const routes=count ? Array.from({length:count},(_,i)=>chatRoutes[i%chatRoutes.length]) : chatRoutes;
  const started=performance.now();
  hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
@@ -86,9 +80,6 @@ async function run(browser,seed,count,rounds){
    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
    await page.locator('#entry').evaluate(mountEditor,editorKind(site));
    const ui=await panel(page,session);
-   // The test driver needs the initial remote reference but the product
-   // does not track a DOM inspection tree during normal chat activity.
-   if(rounds)await session.send('DOM.disable');
    await page.locator('#conversation-message-list').evaluate(n=>{
      n.style.cssText='overflow:auto;height:320px;width:620px';
      for(let x=0;x<700;x++){
@@ -123,29 +114,6 @@ async function run(browser,seed,count,rounds){
  if(seed!==null)return stress(tabs,errors,seed);
  if(rounds){
    // 同一批页面持续使用，不清空站点事件记录。延迟重复提交也会在后续轮次中被发现。
-   const graph=async phase=>{
-     for(const [index,{session}] of tabs.entries()){
-       const {nodes,documents,jsEventListeners}=await session.send('Memory.getDOMCounters');
-       const tree=await session.send('DOMSnapshot.captureSnapshot',{computedStyles:[]});
-       const live=tree.documents.reduce((s,d)=>s+d.nodes.nodeType.length,0);
-       const data={index,nodes,documents,jsEventListeners,live};
-       if(phase==='end'){
-         try{
-           await session.send('DOM.enable');
-           const {detachedNodes}=await session.send('DOM.getDetachedDomNodes');
-           const names={};
-           for(const entry of detachedNodes){
-             const key=entry.treeNode.nodeName;
-             names[key]=(names[key]||0)+1;
-           }
-           data.detachedRoots=detachedNodes.length;
-           data.tags=Object.fromEntries(Object.entries(names).sort((a,b)=>b[1]-a[1]).slice(0,5));
-         }catch{data.detachedRoots=null;}
-       }
-       console.log('GRAPH',phase,JSON.stringify(data));
-     }
-   };
-   await graph('start');
    for(const t of tabs)t.expected=[];
    for(let round=0;round<rounds;round++){
      for(const [index,t] of tabs.entries()){
@@ -180,37 +148,6 @@ async function run(browser,seed,count,rounds){
        console.log('RESOURCES',round+1,JSON.stringify({...await resourceSample(),...live}));
      }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
-   }
-   // Diagnostic runner only. All input and correctness assertions end
-   // before any request for collection or simulated browser memory pressure.
-   if(process.env.GITHUB_ACTIONS==='true'){
-     const checkpoint=async phase=>{
-       const rows=await Promise.all(tabs.map(async({session})=>({
-         ...await session.send('Memory.getDOMCounters'),
-         ...await session.send('Runtime.getHeapUsage')
-       })));
-       const totals={};
-       for(const k of Object.keys(rows[0])){
-         const v=rows.reduce((s,r)=>s+r[k],0);
-         totals[k]=k.endsWith('Size')?Math.round(v/1048576):v;
-       }
-       console.log('CHECKPOINT',phase,JSON.stringify({...await resourceSample(),...totals}));
-     };
-     await checkpoint('running');
-     await new Promise(resolve=>setTimeout(resolve,60000));
-     await checkpoint('idle');
-     for(const {session} of tabs)await session.send('HeapProfiler.collectGarbage');
-     await checkpoint('collected');
-     await graph('end');
-     const controller=await browser.newBrowserCDPSession();
-     try{await controller.send('Memory.simulatePressureNotification',{level:'critical'});}
-     finally{await controller.detach();}
-     await new Promise(resolve=>setTimeout(resolve,5000));
-     await checkpoint('pressure');
-     for(const {page} of tabs)await page.context().close();
-     assert.equal(browser.contexts().length,0);
-     await new Promise(resolve=>setTimeout(resolve,20000));
-     console.log('CHECKPOINT closed',JSON.stringify(await resourceSample()));
    }
    return;
  }
