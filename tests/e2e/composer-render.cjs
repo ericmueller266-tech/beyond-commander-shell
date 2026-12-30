@@ -24,7 +24,8 @@ async function stableAttributes(session){
         let changes=0;
         const observer=new MutationObserver(list=>changes+=list.length);
         try{
-          observer.observe(this,{subtree:true,attributes:true,attributeFilter:['title','aria-label','placeholder','data-error']});
+          observer.observe(this,{subtree:true,attributes:true,
+            attributeFilter:['title','aria-label','placeholder','data-error','hidden','readonly','disabled']});
           await paint();
           return changes;
         }finally{observer.disconnect();}
@@ -123,17 +124,17 @@ async function fontFallback(browser,mode,errors){
           const restored=host.style.getPropertyValue('--composer-bg');
           let changes=0;
           const watch=new MutationObserver(list=>changes+=list.length);
-          watch.observe(host,{attributes:true,attributeFilter:['style']});
+          watch.observe(host,{attributes:true,attributeFilter:['style','hidden']});
           await repaint();
           watch.disconnect();
           return {old,restored,changes};
         });
         assert.ok(state.old);
         assert.equal(state.restored,state.old);
-        assert.equal(state.changes,0,'a stable repaint must leave the overlay style alone');
+        assert.equal(state.changes,0,'a stable repaint must leave the overlay style and visibility alone');
         const writes=await stableAttributes(cdp);
         console.log('::notice::repeated composer attributes='+writes);
-        assert.equal(writes,0,'stable layout must not rewrite composer accessibility attributes');
+        assert.equal(writes,0,'stable layout must not rewrite composer labels, visibility or input state');
       }
       if(scale===1 && colorScheme==='dark'){
         // Exercise the pre-fromBase64 engine in the actual isolated world.

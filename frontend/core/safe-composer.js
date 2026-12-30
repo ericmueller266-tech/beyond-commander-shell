@@ -344,8 +344,8 @@ function createSafeComposer(parent) {
     // A menu or a second keystroke can arrive before the scheduled paint.
     // Sync the action in the input event without reading native layout twice.
     let nativeActions=true;
-    // Setting the same ARIA label or placeholder still mutates the shadow
-    // tree. Keep the accessible values current without rewriting stable ones.
+    // Reassigning reflected DOM properties can notify observers even if
+    // the rendered state did not change.
     function reflect(node,key,value){
         if(node[key]!==value)node[key]=value;
     }
@@ -363,7 +363,7 @@ function createSafeComposer(parent) {
         const action=sendAction();
         reflect(send,'title',action);
         reflect(send,'ariaLabel',action);
-        send.hidden=nativeActions || (busy ? !flight || flight.dispatching : !field.value.trim());
+        reflect(send,'hidden',nativeActions || (busy ? !flight || !!flight.dispatching : !field.value.trim()));
     }
     function draw(){
         releaseFocusLocks();
@@ -409,8 +409,9 @@ function createSafeComposer(parent) {
         if(document.hidden || !composerAdapter.active() || btSite.recording?.(el) || composerAdapter.obstructed(el))return pause(null);
         // Preserve the mounted textarea and selection under a native picker or message menu.
         // ready() still rejects sends while the dialog hides its owner.
-        if(el && el===watching && !host.hidden && connected() &&
-            (el.closest('[aria-hidden=true]') || host.closest('[aria-hidden=true]')) && composerAdapter.coveredEditor(el))return;
+        if(el && el===watching && !host.hidden &&
+            (el.closest('[aria-hidden=true]') || host.closest('[aria-hidden=true]')) &&
+            connected() && composerAdapter.coveredEditor(el))return;
         if(!visible(el))return pause(btSite.missingInline?.());
         // A focused action list still blocks submission in watchComposer.
         if(parts && !parts.caption && !parts.editing && !parts.staged && composerAdapter.hasPreview(parts.footer) ||
@@ -456,7 +457,7 @@ function createSafeComposer(parent) {
         ensureComposerPictographs(field.value,layout);
         theme('--accent',dark?'#5bc993':'#087456');
         theme('--warning',dark?'#ffb4a8':'#ae2920');
-        host.hidden=false;
+        reflect(host,'hidden',false);
         const following=flight?.caption && flight.canType;
         reflect(field,'placeholder',following?'输入下一条消息':parts.editing?'编辑消息':parts.caption?'添加配文':'输入消息');
         reflect(field,'ariaLabel',following?'下一条聊天消息':parts.editing?'安全编辑消息':parts.caption?'安全配文':'安全输入');
@@ -472,14 +473,16 @@ function createSafeComposer(parent) {
         const ownToolbar=parts.caption || parts.editing;
         nativeActions=!!ownToolbar;
         refreshSend();
-        send.disabled=field.readOnly=!!editSession?.complete || !!flight && !flight.canType;
-        ui.swap.hidden=busy || !held;
-        ui.back.hidden=!reviewMode || busy || !notice;
+        const locked=!!editSession?.complete || !!flight && !flight.canType;
+        reflect(field,'readOnly',locked);
+        reflect(send,'disabled',locked);
+        reflect(ui.swap,'hidden',busy || !held);
+        reflect(ui.back,'hidden',!reviewMode || busy || !notice);
         const mention=/(?:^|\s)@/u.test(field.value);
         const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
         if(status.textContent!==message)status.textContent=message;
-        status.hidden=!message;reflect(status.dataset,'error',String(error));
-        tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
+        reflect(status,'hidden',!message);reflect(status.dataset,'error',String(error));
+        reflect(tray,'hidden',!message && ui.back.hidden && ui.swap.hidden);
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);
         // Captions and edits keep the site's own toolbar.
