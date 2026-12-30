@@ -89,12 +89,19 @@ async function run(browser,seed,count,rounds){
    }
    if(count)await session.send('Page.addScriptToEvaluateOnNewDocument',{worldName:'bt_patch',source:"("+function(){
      const perf=window.samplePerf={};
+     let inDraw=false,signals=0,scrollEvent=false;
      function measured(name,fn){
        return function(...a){
+         const draw=name==='requestAnimationFrame-draw';
+         if(draw){inDraw=true;signals=0;}
+         if(name==='scroll-scrolled')scrollEvent=true;
+         if(inDraw && name==='ready')signals++;
          const t=performance.now();
          try{return fn.apply(this,a);}
          finally{
-           const d=performance.now()-t,c=perf[name]??=[0,0,0,0]; c[0]++;c[1]+=d;c[2]=Math.max(d,c[2]);c[3]+=+(d>=48);
+           const d=performance.now()-t, label=draw?name+'-'+signals+'-'+(scrollEvent?'scroll':'ordinary'):name;
+           const c=perf[label]??=[0,0,0,0]; c[0]++;c[1]+=d;c[2]=Math.max(d,c[2]);c[3]+=+(d>=48);
+           if(draw){inDraw=false;scrollEvent=false;}
          }
        };
      }
@@ -113,6 +120,13 @@ async function run(browser,seed,count,rounds){
         if(e.type!=='bt-strict-send-guard-ready')return dispatch.call(this,e);
         return measured('ready',dispatch).call(this,e);
      };
+     for(const kind of ['getBoundingClientRect','querySelector','querySelectorAll','getClientRects','closest']){
+       const fn=Element.prototype[kind];
+       Element.prototype[kind]=function(...a){
+         if(!inDraw)return fn.apply(this,a);
+         return measured('draw-'+kind,fn).apply(this,a);
+       };
+     }
      for(const kind of ['MutationObserver','IntersectionObserver','ResizeObserver']){
        const C=window[kind];
        window[kind]=class extends C{constructor(cb,...a){super(measured(kind+'-'+(cb.name||'anon'),cb),...a)}};
