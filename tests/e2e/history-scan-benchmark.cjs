@@ -50,6 +50,17 @@ async function compare() {
         if(a.length!==b.length||a.some((n,i)=>n!==b[i]))throw Error('缓存的历史消息列表已失效');
       }
       compareRows(); compareRows();
+      // Alerts-only scans must neither subscribe every plain row to viewport
+      // updates nor suppress regular context queries or newly arrived Han.
+      const alerts=()=>current(container,false,true);
+      if(alerts().length || current(container).length!==rows.length)throw Error('关闭气泡时仍观察全部英文行或丢失普通上下文');
+      rows[100].firstChild.data='好';
+      if(!alerts().includes(rows[100]))throw Error('同步替换单字中文后未恢复警示扫描');
+      rows[100].textContent='OK';
+      if(alerts().length)throw Error('替换回英文后未更新缓存');
+      rows[100].append('附加中文');
+      if(!alerts().includes(rows[100]))throw Error('追加正文未恢复警示扫描');
+      rows[100].lastChild.remove();compareRows();
       rows[1].firstChild.data=''; compareRows();
       rows[2].setAttribute('aria-hidden','true'); compareRows();
       rows[3].remove(); compareRows();

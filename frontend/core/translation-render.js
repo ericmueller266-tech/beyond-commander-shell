@@ -222,7 +222,7 @@
     function scan() {
         if (document.hidden) return;
         const warningsOnly = cfg.bubble === 'off' || (cfg.groupTranslate === false && inGroupChat());
-        const found = candidates();
+        const found = candidates(warningsOnly && !records.size);
         // R53：已经翻好的消息，文字没变就不用每次都把整套“是不是消息”的判断再跑一遍（每 10 次全量复核一次）
         const full = ++scanRound % 10 === 0;
         for (const [el, r] of records) {

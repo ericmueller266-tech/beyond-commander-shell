@@ -32,6 +32,34 @@ function layout(site,contextTest=false){
  console.log('Signal Web shared designer',webOK);
  if(!webOK)failed.push('Signal Web');
  await web.close();
+ if(!process.env.ONLY||'web.snapchat.com/'.includes(process.env.ONLY)){
+   const p=await b.newPage(),url='https://web.snapchat.com/',key='gm:translate:chat-tr-all-v3:https://web.snapchat.com';
+   const assert=require('node:assert/strict'),requests=[];
+   store[key]={lang:'en',bubble:'off',draft:'off',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+   hooks.fetch=async d=>{
+     if(!d.url.startsWith('http://127.0.0.1:'))requests.push(d.url);
+     return {status:503,url:d.url,headers:{},body:''};
+   };
+   try{
+     const html='<!doctype html><meta charset="utf-8"><style>main,textarea{width:640px}#history{height:320px;overflow:auto}#history>div{margin-left:auto;width:100px;min-height:25px;background:#eef;border-radius:8px}</style>'+
+       '<main id="main" data-conversation-id="test"><div id="history" role="log">'+
+       '<div>Ordinary English</div>'.repeat(150)+'</div><footer><textarea placeholder="Message" aria-label="Message"></textarea></footer></main>';
+     await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:html}):r.abort());
+     await attach(await p.context().newCDPSession(p),[]);
+     await p.goto(url);
+     await p.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+     const warning=p.locator('#history [data-bt-han-warning]');
+     const change=text=>p.locator('#history>div').first().evaluate((n,value)=>n.firstChild.data=value,text);
+     await change('好');
+     await warning.waitFor({timeout:8000});
+     await change('OK');
+     await warning.waitFor({state:'detached',timeout:8000});
+     await change('中文');
+     await warning.waitFor({timeout:8000});
+     assert.deepEqual(requests,[]);
+     console.log('PASS flat history warning, single Han and recycled messages with translation off');
+   }finally{await p.close();delete store[key];}
+ }
  if(!process.env.ONLY||'web.whatsapp.com/'.includes(process.env.ONLY)){
    const p=await b.newPage(),url='https://web.whatsapp.com/',key='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
    const assert=require('node:assert/strict'),requests=[];

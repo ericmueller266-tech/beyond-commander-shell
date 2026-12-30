@@ -76,7 +76,7 @@
     // Only direct text rows are independent of computed inline styles. Never
     // retain their text, position, visibility or message classification.
     const flatLists = new WeakMap();
-    function genericTexts(list, allowButtons = false) {
+    function genericTexts(list, allowButtons = false, warningsOnly = false) {
         const seen = new Set(), inlineParents = new Map();
         // Only inline children can reach this check, so the result is the
         // same for every fragment in this parent during one synchronous scan.
@@ -92,7 +92,7 @@
         if (list.closest(skip)) return [];
         const cached = flatLists.get(list);
         if (cached && cached.allowButtons === allowButtons && !cached.observer.takeRecords().length)
-            return cached.rows;
+            return warningsOnly && cached.noHan ? [] : cached.rows;
         if (cached) {
             cached.observer.disconnect();
             flatLists.delete(list);
@@ -100,7 +100,8 @@
         let flat = list.childElementCount >= 100 && typeof MutationObserver === 'function';
         const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-            if (clean(n.nodeValue).length < 2) continue;
+            const text = clean(n.nodeValue);
+            if (text.length < 2 && !/\p{Script=Han}/u.test(text)) continue;
             let el = n.parentElement;
             if (el?.parentElement !== list) flat = false;
             if (!el || (el.parentElement === list ? el.matches(skip) : el.closest(skip))) continue;
@@ -120,7 +121,11 @@
                 flatLists.delete(list);
             });
             observer.observe(list,{subtree:true,childList:true,characterData:true,attributes:true});
-            flatLists.set(list,{rows,allowButtons,observer});
+            // Only text from ordinary rows can use this negative result. The
+            // observer above invalidates it even on a synchronous row reuse.
+            const noHan = !/\p{Script=Han}/u.test(list.textContent);
+            flatLists.set(list,{rows,allowButtons,observer,noHan});
+            if (warningsOnly && noHan) return [];
         }
         return rows;
     }
@@ -171,7 +176,7 @@
         return Array.from(nodes, el => ({el, top: el.getBoundingClientRect().top}))
             .sort((a, b) => a.top - b.top).map(row => row.el);
     }
-    function candidates() {
+    function candidates(warningsOnly = false) {
         if (!composerAdapter.active()) return new Set();
-        return composerAdapter.readMessages();
+        return composerAdapter.readMessages(warningsOnly);
     }
