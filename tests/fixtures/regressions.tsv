@@ -344,3 +344,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-W6	P1	失效的读稿句柄不得继续使用，导航后释放	tests/launch/EditorReader.cs	remote editor reader checks fresh tags, expires and releases on navigation
 794-P3	P1	长列表在关闭气泡翻译时仍提醒单字中文与复用行	tests/e2e/sites-bubbles.cjs	single Han and recycled messages with translation off
 794-G5	P1	通配域名仍遵守站点范围和会话路径	tests/launch/Program.cs	MatchesChatDocument(new Uri(url),"*.example.test/messages/*")
+794-G6	P1	高负载下核验私有内存原始样本，限制跨版本退化和长测后半段持续增长	tests/performance-budget.cjs	privateMiB differs from raw counters

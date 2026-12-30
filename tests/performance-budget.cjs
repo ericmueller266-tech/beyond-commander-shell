@@ -9,9 +9,9 @@ function sample(change=()=>{}) {
     const routes=fill.map((_,i)=>'route'+(i%12));
     const raw={pages,routes,fill,send,switch:Array(5*pages).fill(3),scrollFrame:fill.map(()=>[16]),
       fillSteps:fill.map((_,i)=>({route:routes[(i*(pages%3?3:7))%pages],ready:10,click:10,select:20,insert:40,read:10})),
-      resources:{processes:pages+4,rssMiB:8100,anonymousMiB:750,cpuMs:35000}};
+      resources:{processes:pages+4,rssMiB:8100,anonymousMiB:750,privateMiB:700,cpuMs:35000}};
     const row={pages,actionsMs:1200,readyMs:300,fillMs:90,sendMs:200,fillP95Ms:90,sendP95Ms:200,
-      heapMiB:200,retainedMiB:140,rssMiB:8100,anonymousMiB:750,longTasks:2,
+      heapMiB:200,retainedMiB:140,rssMiB:8100,anonymousMiB:750,privateMiB:700,longTasks:2,
       cpuMs:35000,nodes:85000,hiddenControls:0,
       latency:{fill:{n:pages,p95:90},send:{n:pages,p95:200,over500:0},
         switch:{n:pages*5,p95:3},scrollFrame:{n:pages,p95:16}}};
@@ -45,12 +45,16 @@ test('requires matched complete logs and validates raw latency samples',()=>{
   const pairs=trials();
   delete pairs[1].B.at(-1).anonymousMiB;
   assert.throws(()=>gate(pairs),/anonymousMiB missing/);
+  const incomplete=trials();
+  delete incomplete[0].B.at(-2).privateMiB;
+  assert.throws(()=>gate(incomplete),/privateMiB missing/);
   assert.throws(()=>gate(trials().slice(1)));
 });
 test('rejects forged peaks, invalid input phases and substituted process counters',()=>{
   assert.throws(()=>sample(row=>row.latency.send.max=1),/max differs/);
   assert.throws(()=>sample((_,raw)=>raw.fillSteps[0].insert=0),/input stages/);
   assert.throws(()=>sample(row=>row.rssMiB--),/raw counters/);
+  assert.throws(()=>sample((_,raw)=>raw.resources.privateMiB++),/privateMiB differs from raw counters/);
   assert.throws(()=>sample(row=>row.fillMs*=row.pages),/strictly equal/);
   assert.throws(()=>sample((_,raw)=>raw.routes[0]='other'),/mismatched route/);
   const {verifyBuilds}=require('./e2e/performance-evidence.cjs');
@@ -95,7 +99,7 @@ test('rejects the one-order send stalls observed on the 779 candidate',()=>{
 });
 test('rejects sustained load and memory regressions at both high loads',()=>{
   for(const index of [-2,-1])for(const metric of ['fillP95Ms','sendP95Ms','sendMs','longTasks',
-    'retainedMiB','heapMiB','rssMiB','anonymousMiB','actionsMs','switchP95Ms','scrollP95Ms','readyMs',
+    'retainedMiB','heapMiB','rssMiB','anonymousMiB','privateMiB','actionsMs','switchP95Ms','scrollP95Ms','readyMs',
     'cpuMs','nodes','hiddenControls']){
     const pairs=trials();
     // A single noisy pair is tolerated only below the independent hard limit.

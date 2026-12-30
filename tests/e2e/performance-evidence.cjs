@@ -64,8 +64,8 @@ function verifyLoad(lines){
       const total=xs.reduce((s,x)=>s+x,0);
       assert.equal(row[key],key.endsWith('MiB')?Math.round(total/1048576):key==='taskMs'?Math.round(total*1000):total,key+' raw mismatch');
     }
-    for(const key of ['rssMiB','anonymousMiB','cpuMs','processes']){
-      if(key==='rssMiB'||key==='anonymousMiB'){
+    for(const key of ['rssMiB','anonymousMiB','privateMiB','cpuMs','processes']){
+      if(key.endsWith('MiB')){
         if(process.platform!=='linux'&&row[key]==null)continue;
       }
       assert(row[key]>0 && Number.isFinite(row[key]),key+' missing');
@@ -85,17 +85,20 @@ function verifySoak(lines, rounds){
   assert.deepEqual(samples.map(s=>s.index),expected,'missing soak resource sample');
   for(const {values} of samples){
     for(const key of ['heapMiB','nodes','listeners','processes','cpuMs',
-      ...(process.platform==='linux'?['rssMiB','anonymousMiB']:[])]){
+      ...(process.platform==='linux'?['rssMiB','anonymousMiB','privateMiB']:[])]){
       assert(Number.isFinite(values[key])&&values[key]>0,'invalid soak '+key);
     }
   }
   // In the reference 834-round soak, anonymous RSS rose by 38 MiB from
   // round 450 to 834. Ignore warm-up and require persistent late growth.
   if(rounds>=800 && process.platform==='linux'){
-    const tail=samples.filter(s=>s.index>rounds/2).map(s=>s.values.anonymousMiB);
-    const rises=tail.slice(1).filter((v,i)=>v>tail[i]).length;
-    assert(tail.at(-1)-tail[0]<=Math.max(100,tail[0]*.10) || rises<(tail.length-1)*.75,
-      'sustained late anonymous memory growth');
+    // Private file mappings can grow while anonymous RSS is steady.
+    for(const kind of ['anonymous','private']){
+      const tail=samples.filter(s=>s.index>rounds/2).map(s=>s.values[kind+'MiB']);
+      const rises=tail.slice(1).filter((v,i)=>v>tail[i]).length;
+      assert(tail.at(-1)-tail[0]<=Math.max(100,tail[0]*.10) || rises<(tail.length-1)*.75,
+        'sustained late '+kind+' memory growth');
+    }
   }
 }
 function verifyBuilds(base,head,git){

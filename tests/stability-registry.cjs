@@ -28,7 +28,7 @@ test('historical regression references still resolve; P0 entries name an actual 
   // Historical IDs stay addressable when cases move or share a parameterized test.
   const ids = (prefix,count,pad=1)=>Array.from({length:count},(_,i)=>prefix+String(i+1).padStart(pad,'0'));
   for(const id of [
-    ...ids('794-W',6),...ids('794-D',3),...ids('794-M',8),...ids('794-G',5),...ids('794-P',3),...ids('794-C',3),
+    ...ids('794-W',6),...ids('794-D',3),...ids('794-M',8),...ids('794-G',6),...ids('794-P',3),...ids('794-C',3),
     '775-GV','775-UI','775-EM','779-F1','779-P1','779-U1',
     ...ids('779-L',5),
     ...ids('779-W',8),'779-Z1','779-P2','779-P3','779-I1','779-I2','779-T2','779-M2','779-C1',
@@ -67,7 +67,7 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
   for(const option of plan('weekly','2026-12-27')) assert.throws(()=>checkResult(option,''));
   checkResult('--seed=10','PASS 10 130 operations 12 independent simulated submissions\n');
   assert.throws(()=>checkResult('--seed=11','PASS 10 130 operations 12 independent simulated submissions\n'));
-  const resource={heapMiB:100,nodes:100,listeners:50,processes:16,cpuMs:10,rssMiB:2000,anonymousMiB:900};
+  const resource={heapMiB:100,nodes:100,listeners:50,processes:16,cpuMs:10,rssMiB:2000,anonymousMiB:900,privateMiB:800};
   checkResult('--soak=1','RESOURCES 1 '+JSON.stringify(resource)+'\nPASS round 1 events 12 elapsedMs 90');
   assert.throws(()=>checkResult('--soak=1','PASS round 1 events 12 elapsedMs 90'),/missing soak/);
   assert.throws(()=>checkResult('--soak=2','PASS round 1 events 12 elapsedMs 90'));
@@ -84,10 +84,13 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
 
 test('distinguishes warm-up from sustained late memory growth',()=>{
   const {verifySoak}=require('./e2e/performance-evidence.cjs');
-  const rows=step=>[1,...Array.from({length:16},(_,i)=>50*(i+1)),834].map((r,i)=>
-    'RESOURCES '+r+' '+JSON.stringify({rssMiB:2000,anonymousMiB:i===0?400:900+step*i,
+  const rows=(step,privateStep=4)=>[1,...Array.from({length:16},(_,i)=>50*(i+1)),834].map((r,i)=>
+    'RESOURCES '+r+' '+JSON.stringify({rssMiB:2000,anonymousMiB:i===0?400:900+step*i,privateMiB:i===0?350:800+privateStep*i,
       heapMiB:200,listeners:3,nodes:100,processes:4,cpuMs:100}));
   verifySoak(rows(4),834);
   assert.throws(()=>verifySoak(rows(4).slice(1),834),/missing soak/);
-  if(process.platform==='linux')assert.throws(()=>verifySoak(rows(30),834),/sustained late/);
+  if(process.platform==='linux'){
+    assert.throws(()=>verifySoak(rows(30),834),/sustained late anonymous/);
+    assert.throws(()=>verifySoak(rows(4,30),834),/sustained late private/);
+  }
 });

@@ -16,7 +16,7 @@ const limits = {
   fillP95Ms:[1.15,5], sendP95Ms:[1.12,10], sendMs:[1.10,8],
   actionsMs:[1.12,100], readyMs:[1.15,200], longTasks:[1.25,4], cpuMs:[1.15,100],
   nodes:[1.03,100], hiddenControls:[1,0],
-  retainedMiB:[1.03,2], heapMiB:[1.05,4], rssMiB:[1.025,16], anonymousMiB:[1.04,10],
+  retainedMiB:[1.03,2], heapMiB:[1.05,4], rssMiB:[1.025,16], anonymousMiB:[1.04,10], privateMiB:[1.04,10],
   switchP95Ms:[1.25,2], scrollP95Ms:[1.20,4], over500:[1,0]
 };
 
