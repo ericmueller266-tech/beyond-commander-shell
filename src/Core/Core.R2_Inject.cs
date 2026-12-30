@@ -195,6 +195,7 @@ internal static partial class Core
     static readonly (string[] Documents, string Check) ChatSites = LoadChatSites();
     static readonly string[] ChatDocuments = ChatSites.Documents;
 
+    const string RegionalHostPrefix = @"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+";
     static (string[], string) LoadChatSites()
     {
         using var stream = typeof(Core).Assembly.GetManifestResourceStream("Beyond.ChatAdapters")
@@ -213,12 +214,29 @@ internal static partial class Core
                 int slash = route.IndexOf('/');
                 string host = route[..slash];
                 string domain = host.StartsWith("*.", StringComparison.Ordinal)
-                    ? @"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+" + Regex.Escape(host[2..])
+                    ? RegionalHostPrefix + Regex.Escape(host[2..])
                     : Regex.Escape(host);
                 routes.Add(domain + (site["healthPath"]?.GetValue<string>() ?? Regex.Escape(route[slash..])));
             }
         }
         return (documents.ToArray(), "^https://(?:" + string.Join("|", routes) + ")");
+    }
+
+    // Fetch URL patterns also match text outside the host. Recheck the
+    // registered host and path separately before applying the chat policy.
+    static bool MatchesChatDocument(Uri uri, string pattern)
+    {
+        int slash = pattern.IndexOf('/');
+        if (uri.Scheme != Uri.UriSchemeHttps || slash < 1 || !pattern.EndsWith('*') ||
+            !uri.AbsolutePath.AsSpan().StartsWith(pattern.AsSpan(slash, pattern.Length-slash-1), StringComparison.Ordinal))
+            return false;
+        var host = pattern.AsSpan(0,slash);
+        if (!host.StartsWith("*.", StringComparison.Ordinal))
+            return uri.Host.AsSpan().Equals(host, StringComparison.OrdinalIgnoreCase);
+        var domain = host[2..];
+        if (domain.IsEmpty || uri.Host.Length <= domain.Length ||
+            !uri.Host.AsSpan().EndsWith(domain, StringComparison.OrdinalIgnoreCase)) return false;
+        return Regex.IsMatch(uri.Host[..^domain.Length], "^" + RegionalHostPrefix + "$");
     }
 
     static object FetchPatterns(bool green)
@@ -1616,10 +1634,8 @@ internal static partial class Core
                 {
                     if (J.Get(p,"responseHeaders") is JsonArray headers && J.N0(p,"responseStatusCode") is >= 200 and < 300 &&
                         patchPages.Any(page=>page.sid==sid && page.cdp==cdp && !page.green) &&
-                        Uri.TryCreate(url,UriKind.Absolute,out var uri) && uri.Scheme=="https" &&
-                        ChatDocuments.Any(pattern=>pattern.StartsWith("*.",StringComparison.Ordinal)
-                            ? uri.Host.EndsWith(".badoo.com",StringComparison.Ordinal)
-                            : (uri.Host+uri.AbsolutePath).StartsWith(pattern[..^1],StringComparison.Ordinal)))
+                        Uri.TryCreate(url,UriKind.Absolute,out var uri) &&
+                        ChatDocuments.Any(pattern=>MatchesChatDocument(uri,pattern)))
                     {
                         // Chromium rejects an explicit empty reason phrase even for a successful response.
                         var response=new JsonObject {

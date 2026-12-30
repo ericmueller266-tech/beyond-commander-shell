@@ -600,6 +600,21 @@ internal static partial class Core
             foreach(var host in new[]{"usc1.badoo.com","badoo.com","www.badoo.com","euw4.badoo.com"})
                 if(!CHAT_URL.IsMatch($"https://{host}/pt-BR/messages/42") || CHAT_URL.IsMatch($"https://{host}/messages/?q=1") ||
                    CHAT_URL.IsMatch($"https://{host}/messages/"))throw new Exception("Badoo chat detection");
+            foreach(var (url,expected) in new[]{
+                ("https://eu-1.chat.example.test/messages/42",true),
+                ("https://example.test/messages/42",false),
+                ("http://uk.example.test/messages/42",false),
+                ("https://uk.example.test/other/messages/42",false),
+                ("https://uk.example.test.invalid/messages/42",false),
+                ("https://other.test/messages/uk.example.test/messages/42",false),
+                ("https://uk.badoo.com/messages/42",false)})
+                if(MatchesChatDocument(new Uri(url),"*.example.test/messages/*")!=expected)
+                    throw new Exception("regional document path or domain mismatch");
+            foreach(var (url,expected) in new[]{
+                ("https://uk.badoo.com/messages/42",true),("https://evilbadoo.com/messages/42",false),
+                ("https://web.telegram.org/a/42",true),("https://web.telegram.org/else",false)})
+                if(ChatDocuments.Any(pattern=>MatchesChatDocument(new Uri(url),pattern))!=expected)
+                    throw new Exception("unexpected document scope");
             foreach(var resource in new[]{0,-1,5})
                 try { GuardClient.ReadAsset("",resource); throw new Exception("invalid resource"); }
                 catch(ArgumentOutOfRangeException) { }

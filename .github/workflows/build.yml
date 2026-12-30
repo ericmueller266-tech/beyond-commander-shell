@@ -21,6 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # 审查分支运行同一套检查，不归档签发工具或窗口截图。
+  AUDIT_794: ${{ github.ref == 'refs/heads/codex/full-audit-794' || github.ref == 'refs/heads/codex/794-followup' }}
   # Signal 网页桥等外部资源锁定到已验证的版本。网页补丁和工作台使用本仓库源码。
   PAYLOAD_REF: 13767995f1a9b1014e68a8ae7278143052b73b11
 
@@ -79,7 +81,7 @@ jobs:
             if($LASTEXITCODE){throw 'official client test failed'}
             Start-Sleep -Seconds 3
           }
-          if($env:GITHUB_REF -ne 'refs/heads/codex/full-audit-794' -and (Test-Path signal-preview.jpg)){
+          if($env:AUDIT_794 -ne 'true' -and (Test-Path signal-preview.jpg)){
             $photo=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path signal-preview.jpg).Path))
             for($offset=0;$offset -lt $photo.Length;$offset+=2048){Write-Host ('GVSHOT '+$photo.Substring($offset,[Math]::Min(2048,$photo.Length-$offset)))}
           }
@@ -129,7 +131,7 @@ jobs:
         shell: pwsh
         run: ./installer/Test-Wizard.ps1
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref != 'refs/heads/codex/full-audit-794'
+        if: always() && env.AUDIT_794 != 'true'
         with:
           name: wizard-layout
           path: wizard*.png
@@ -296,7 +298,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: ${{ github.ref != 'refs/heads/codex/full-audit-794' }}
+          persist-credentials: ${{ env.AUDIT_794 != 'true' }}
 
       - name: Require updated release notes on main
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]') && !contains(github.event.head_commit.message, '[keep-notes]')
@@ -434,7 +436,7 @@ jobs:
         run: dotnet run --project tests/branddialog/BrandDialogShots.csproj -c Release -- "${{ github.workspace }}/brand-dialog-shots"
 
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref != 'refs/heads/codex/full-audit-794'
+        if: always() && env.AUDIT_794 != 'true'
         with:
           name: brand-dialog-shots
           path: brand-dialog-shots/*.png
@@ -632,7 +634,7 @@ jobs:
         shell: pwsh
         run: ./installer/Test-Wizard.ps1 -InstallOnRunner
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref != 'refs/heads/codex/full-audit-794' && hashFiles('wizard.png') != ''
+        if: always() && env.AUDIT_794 != 'true' && hashFiles('wizard.png') != ''
         with:
           name: installer-window
           path: wizard*.png
@@ -646,7 +648,7 @@ jobs:
           Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
 
       - name: Save issuer tool separately from the customer installer
-        if: github.ref != 'refs/heads/codex/full-audit-794'
+        if: env.AUDIT_794 != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: BeyondLicenseSigner-v2
@@ -760,7 +762,7 @@ jobs:
 
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
-        if: failure() && github.ref != 'refs/heads/codex/full-audit-794' && github.head_ref != 'feat/signal-panel-cs'
+        if: failure() && env.AUDIT_794 != 'true' && github.head_ref != 'feat/signal-panel-cs'
         with:
           name: BeyondCommander-Setup
           path: out/BeyondCommander-Setup.exe
