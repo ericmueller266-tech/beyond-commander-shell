@@ -426,6 +426,18 @@ internal static class JsCompat
     }
     public static bool IsFiniteNumber(JsonNode n) => IsNumber(n, out double v) && double.IsFinite(v);
     public static bool IsInteger(JsonNode n) => IsNumber(n, out double v) && double.IsFinite(v) && Math.Floor(v) == v;
+    // JSON 转义可以留下半个代理对。规范化之前拒绝它，避免替换字符改变待发正文。
+    public static bool WellFormedText(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (!char.IsSurrogate(text[i])) continue;
+            if (!char.IsSurrogatePair(text, i)) return false;
+            i++;
+        }
+        return true;
+    }
+
     public static bool IsString(JsonNode n, out string s)
     {
         s = null;

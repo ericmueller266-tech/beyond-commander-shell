@@ -1005,7 +1005,11 @@ internal static partial class Core
                         var readAll = J.IsTrue(J.Get(d, "all"));
                         v = withSharedKeys(envStore.Get(readAll, requestedKeys), requestedKeys);
                         if (J.IsTrue(J.Get(d, "withCrmRevision")))
-                            v = new JsonObject { ["crmRevision"] = readAll ? envStore.PackRevision : envStore.CrmRevision, ["snapshot"] = v };
+                        {
+                            string version = readAll ? envStore.PackRevision : requestedKeys is [PatchStore.AliasKey]
+                                ? envStore.AliasRevision : envStore.CrmRevision;
+                            v = new JsonObject { ["crmRevision"] = version, ["snapshot"] = v };
+                        }
                         break;
                     }
                 case "storage.set":

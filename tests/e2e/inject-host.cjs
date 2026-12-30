@@ -5,6 +5,9 @@ const inj=path.resolve(process.argv[2]);
 const ISO=fs.readFileSync(path.join(inj,'bundle-isolated.js'),'utf8'),MAIN=fs.readFileSync(path.join(inj,'bundle-main.js'),'utf8');
 const store={};
 let crmRevision=0;
+let aliasRevision=0;
+const aliasKey='bt:wa-lid-alias';
+const revisionFor=keys=>keys?.length===1 && keys[0]===aliasKey ? 'aliases-'+aliasRevision : String(crmRevision);
 const crmFields=['gm:crm:wa-crm-data','bt:crm:trash','bt:data:before-import'];
 const hooks={};
 // Paired benchmarks must use each side's reader protocol, including older
@@ -131,17 +134,19 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
           (m.data.language==='zh-CN'||/\p{Script=Han}/u.test(m.data.text)?'review':'ok');break;
         case 'storage.get':
           v={};for(const k of m.data.all?Object.keys(store):m.data.keys)if(k in store)v[k]=store[k];
-          if(m.data.withCrmRevision && !hooks.legacyStorage)v={snapshot:v,crmRevision:String(crmRevision)};
+          if(m.data.withCrmRevision && !hooks.legacyStorage)v={snapshot:v,crmRevision:revisionFor(m.data.all ? null : m.data.keys)};
           if(hooks.afterStorageGet)await hooks.afterStorageGet(m.data);
           break;
         case 'storage.set': {
           if(hooks.beforeStorageSet)await hooks.beforeStorageSet(m.data.items);
-          if('crmRevision' in m.data && m.data.crmRevision!==String(crmRevision))throw Error('其他页面刚修改了客户资料，请重新核对后重试。');
+          if('crmRevision' in m.data && m.data.crmRevision!==revisionFor(m.data.remove ? null : Object.keys(m.data.items)))throw Error('其他页面刚修改了客户资料，请重新核对后重试。');
+          if(aliasKey in m.data.items)aliasRevision++;
           if(crmFields.some(k=>k in m.data.items || m.data.remove?.includes(k)))crmRevision++;
           const ch={};for(const [k,val] of Object.entries(m.data.items)){ch[k]={oldValue:store[k],newValue:val};store[k]=val;}
           for(const k of m.data.remove||[])if(k in store){ch[k]={oldValue:store[k]};delete store[k];}
           for(const c of contexts)s.send('Runtime.evaluate',{contextId:c,expression:`__btEvent("storage",${JSON.stringify(ch)})`}).catch(()=>{});break;}
         case 'storage.remove':
+          if(m.data.keys.includes(aliasKey))aliasRevision++;
           if(m.data.keys.some(k=>k in store && crmFields.includes(k)))crmRevision++;
           for(const k of m.data.keys)delete store[k];break;
         case 'storage.keys': v=Object.keys(store);break;

@@ -75,6 +75,10 @@ internal sealed class BridgeFollowup(IBridgeReader bridge, int port, ContactStor
         {
             reply=Error(!writing ? 409 : e.StatusCode>0 ? e.StatusCode : 400,e.Message);
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            reply=Error(503,"客户资料或备注文件暂时无法访问，请检查后重试。");
+        }
         var result=reply.ToHttp();
         if (account!=null)
         {

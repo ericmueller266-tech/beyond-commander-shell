@@ -206,6 +206,17 @@ internal static partial class Core
             store = PatchStore.For(key);
             RejectStale(revision);
             Console.WriteLine("PASS stale CRM write refused across edits, deletion and environment recreation");
+            string aliases = store.AliasRevision, contactsVersion = store.CrmRevision;
+            store.Set(new JsonObject { [PatchStore.AliasKey] = new JsonObject { ["first"] = "saved" } }, aliases);
+            try
+            {
+                store.Set(new JsonObject { [PatchStore.AliasKey] = new JsonObject() }, aliases);
+                throw new Exception("Stale alias snapshot accepted");
+            }
+            catch (InvalidOperationException e) when (e.Message.Contains("其他页面")) { }
+            if (store.CrmRevision != contactsVersion || (string)store.Get(false, [PatchStore.AliasKey])[PatchStore.AliasKey]["first"] != "saved")
+                throw new Exception("Learning one alias invalidated a contact edit or lost the earlier mapping");
+            store.Remove([PatchStore.AliasKey]);
             const string undo = "bt:data:before-import";
             string added = AiKeys.TranslateConfigPrefix + "https://new.test";
             store.Set(new JsonObject { [undo] = "prior", [added] = "setting" });

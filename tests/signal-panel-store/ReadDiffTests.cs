@@ -263,6 +263,8 @@ static partial class BridgeDiffTests
         foreach(string route in new[]{"conversations/a/send","conversations/a/messages/b/edit","review-single-chinese","link-preview/warm"})
             Check(await Post(route,text)==400 && reader.Calls.Count==0,"invalid UTF-16 stays local: "+route);
         Check(await Post("conversations/a/send",@"hi\ud83d\ude00")==200 && reader.Calls.Count==1,"paired emoji reaches bridge once");
+        using var input=new MemoryStream("""{"provider":"hymt","text":"test\ud83d","to":"en"}"""u8.ToArray());
+        Check((await new BridgeTranslation().Post(input,default)).Status==400,"translation rejects an unpaired surrogate");
     }
 
     static async Task CheckFollowup(ContactStore contacts,LocalNotesStore notes)

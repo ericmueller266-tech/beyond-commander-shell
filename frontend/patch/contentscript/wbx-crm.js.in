@@ -567,11 +567,27 @@ const GM = { xmlHttpRequest: o => {
     let waAliases={}, waDiagText='', waDiagCopied=false;
     const WA_ALIAS_KEY='bt:wa-lid-alias';
     const waObj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
-    chrome.storage.local.get([WA_ALIAS_KEY]).then(r=>{waAliases={...waObj(r[WA_ALIAS_KEY]),...waAliases};waKeyMemo=null;}).catch(()=>{});
+    let aliasLoaded=false;
+    const pendingAliases=new Set();
+    chrome.storage.local.get([WA_ALIAS_KEY]).then(r=>{
+        if(!aliasLoaded){waAliases=waObj(r[WA_ALIAS_KEY]);aliasLoaded=true;waKeyMemo=null;}
+    }).catch(()=>{});
     chrome.storage.onChanged.addListener((ch,area)=>{
         if(area!=='local'||!ch[WA_ALIAS_KEY])return;
-        waAliases=waObj(ch[WA_ALIAS_KEY].newValue);waKeyMemo=null;
+        aliasLoaded=true;waAliases=waObj(ch[WA_ALIAS_KEY].newValue);waKeyMemo=null;
     });
+    function learnAlias([lid,phone]){
+        if(pendingAliases.has(lid))return;
+        pendingAliases.add(lid);
+        __btWrite({op:'crm-wa-alias',lid,phone}).then(()=>{
+            // 已经收到的其他页面变更优先，迟到的回执不能把整张旧表放回去。
+            if(!Object.hasOwn(waAliases,lid))waAliases={...waAliases,[lid]:phone};
+            waKeyMemo=null;
+        }).catch(e=>btLog('客户资料','编号未保存：'+e.message)).finally(()=>{
+            pendingAliases.delete(lid);
+            onDomChange();
+        });
+    }
     function waLabel() {
         const span=document.querySelector('#main header span[title]') || document.querySelector('#main header span[dir="auto"]');
         return span?.getAttribute('title') || span?.textContent?.trim() || '';
@@ -605,8 +621,8 @@ const GM = { xmlHttpRequest: o => {
                 if(phones.size && (phones.size!==1 || !phones.has(key.slice(3))))key='';
             }
             if(key && aliases!==waAliases && key==='wa:'+pair[1]){
-                waAliases=aliases;
-                chrome.storage.local.set({[WA_ALIAS_KEY]:waAliases}).catch(()=>{});
+                if(aliasLoaded)learnAlias(pair);
+                key='';
             }
             waKeyMemo={root,quick,key};}
         const evidence=key+'|'+waLabel();

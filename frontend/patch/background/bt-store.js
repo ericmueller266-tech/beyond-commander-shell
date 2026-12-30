@@ -172,6 +172,28 @@ function create(area) {
   }
   async function execute(m, origin, storage=area) {
     if (!object(m) || JSON.stringify(m).length > 50*1024*1024) throw Error('保存内容无效或过大');
+    if (m.op === 'crm-wa-alias') {
+      const {lid,phone}=m, key='bt:wa-lid-alias';
+      if (origin!=='https://web.whatsapp.com' || typeof lid!=='string' || typeof phone!=='string' ||
+          !/^\d{5,40}@lid$/.test(lid) || !/^\d{5,40}@c\.us$/.test(phone)) throw Error('联系人编号无效');
+      // 多个页面的队列互相独立。只有版本确实变化才能基于新快照重试，已有绑定绝不改写。
+      let snapshot=await readCrm(storage,key);
+      for (let retry=0;;retry++) {
+        const aliases=snapshot.state[key];
+        if (aliases!==undefined && !object(aliases)) throw Error('联系人编号表损坏');
+        if (aliases && Object.hasOwn(aliases,lid)) {
+          if (aliases[lid]!==phone) throw Error('联系人编号冲突');
+          return {};
+        }
+        try { await snapshot.save({[key]:{...aliases,[lid]:phone}}); return {}; }
+        catch (error) {
+          if (!snapshot.crmRevision || retry>=3) throw error;
+          const fresh=await readCrm(storage,key);
+          if (!fresh.crmRevision || fresh.crmRevision===snapshot.crmRevision) throw error;
+          snapshot=fresh;
+        }
+      }
+    }
     // R48：指挥舱把别的浏览器里的客户跟进同步过来。按客户逐个写：这个客户在这期间被页面改过（和指挥舱读到的不一样）就先跳过，下一轮再合
     if (m.op === 'crm-sync') {
       if (!object(m.base) || !object(m.next)) throw Error('同步格式错误');

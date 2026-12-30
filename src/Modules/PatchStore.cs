@@ -175,6 +175,9 @@ internal sealed class PatchStore
     // 注入后台每个页面各有一份队列。环境内的版本号在 UI 线程上随客户表一起更新，
     // 不随数据持久化，重开环境后旧页面持有的快照也不能写回。
     internal string CrmRevision { get; private set; } = Guid.NewGuid().ToString("N");
+    // 学习编号和人工修改客户资料互不打断。每次只允许从同一版编号表追加。
+    internal const string AliasKey = "bt:wa-lid-alias";
+    internal string AliasRevision { get; private set; } = Guid.NewGuid().ToString("N");
     // 资料包会同时改写客户和站点设置。单独保存跟进时，其他页面切换语言不应造成冲突。
     string settingsRevision = Guid.NewGuid().ToString("N");
     internal string PackRevision => CrmRevision + "." + settingsRevision;
@@ -183,6 +186,7 @@ internal sealed class PatchStore
         if (changes.Count == 0) return;
         if (changes.ContainsKey(Core.CRM_DATA_KEY) || changes.ContainsKey("bt:crm:trash") || changes.ContainsKey("bt:data:before-import"))
             CrmRevision = Guid.NewGuid().ToString("N");
+        if (changes.ContainsKey(AliasKey)) AliasRevision = Guid.NewGuid().ToString("N");
         if (changes.Any(item => item.Key.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)))
             settingsRevision = Guid.NewGuid().ToString("N");
         Dirty();
@@ -192,7 +196,8 @@ internal sealed class PatchStore
     public JsonObject Set(JsonObject items, string crmRevision = null, string[] remove = null)
     {
         // applyPack 的导入和撤销总会一并提交清理列表，导入时列表为空。
-        if (crmRevision != null && crmRevision != (remove == null ? CrmRevision : PackRevision))
+        string expected = remove != null ? PackRevision : items.Count == 1 && items.ContainsKey(AliasKey) ? AliasRevision : CrmRevision;
+        if (crmRevision != null && crmRevision != expected)
             throw new InvalidOperationException(remove == null ? "其他页面刚修改了客户资料，请重新核对后重试。" :
                 "其他页面刚修改了客户资料或翻译设置，请重新核对后重试。");
         // 仅同一份资料包快照能在恢复内容的同时清理撤销点和新增站点。
