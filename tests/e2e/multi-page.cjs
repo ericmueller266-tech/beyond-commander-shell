@@ -89,14 +89,33 @@ async function run(browser,seed,count,rounds){
      await session.send('Performance.enable');
      await page.addInitScript(()=>{
        window.longTasks=0;
+       // Attribute a stall to the last interaction at task end. Observer
+       // delivery can lag behind a later click. Never record draft text or keys.
+       window.stalls=[];
+       const markers=[[0,'load']];
+       window.markStage=stage=>markers.push([performance.now(),stage]);
        // Measure the interval from the last user gesture to the fixture's approved click.
        for(const name of ['click','keydown'])window.addEventListener(name,e=>{
-         if(e.isTrusted)window.gestureAt=performance.now();
+         if(e.isTrusted){
+           window.gestureAt=performance.now();
+           markStage(name==='click'?'click':e.key==='Enter'?'enter':'key');
+         }
        },true);
        document.addEventListener('click',e=>{
-         if(e.target.id==='go')window.sendMs=performance.now()-window.gestureAt;
+         if(e.target.id==='go'){
+           window.sendMs=performance.now()-window.gestureAt;
+           markStage('submit');
+         }
        },true);
-       new PerformanceObserver(list=>longTasks+=list.getEntries().length).observe({type:'longtask'});
+       document.addEventListener('beforeinput',e=>{if(e.isTrusted)markStage('input');},true);
+       new PerformanceObserver(list=>{
+         const entries=list.getEntries();
+         longTasks+=entries.length;
+         for(const {startTime,duration} of entries){
+           const [,stage]=markers.findLast(([at])=>at<=startTime+duration);
+           stalls.push({startTime,duration,stage});
+         }
+       }).observe({type:'longtask'});
      });
    }
    await attach(session,[]);
@@ -126,6 +145,7 @@ async function run(browser,seed,count,rounds){
    let i=0,last;
    // Measure frame spacing during synthetic scrolling, separately from input latency.
    window.scrollFrames=[];
+   window.markStage?.('scroll');
    function move(now){
      if(window.loadFinished)return;
      if(last!=null)window.scrollFrames.push(now-last);
@@ -230,7 +250,7 @@ async function run(browser,seed,count,rounds){
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
        window.loadFinished=true;
-       return {longTasks,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
+       return {longTasks,stalls,sendMs,scrollFrames,hiddenControls:document.querySelectorAll('#ct-bar select,#ct-bar option').length};
      })};
    }));
    const resources=await resourceSample();
@@ -257,7 +277,7 @@ async function run(browser,seed,count,rounds){
      heapBytes:renderer('JSHeapUsedSize'),retainedBytes,listeners:renderer('JSEventListeners'),
      layouts:renderer('LayoutCount'),taskSeconds:renderer('TaskDuration')};
    console.log('SAMPLES',JSON.stringify({pages:count,routes,resources,renderers,fill:timings,fillSteps,send:sends,switch:switches,
-     scrollFrame:samples.map(s=>s.scrollFrames)}));
+     stalls:renderer('stalls'),scrollFrame:samples.map(s=>s.scrollFrames)}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
