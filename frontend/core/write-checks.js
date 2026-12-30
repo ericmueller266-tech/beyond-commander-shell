@@ -1,8 +1,8 @@
 function createWriteChecks({sleep,same}) {
     async function verifyWritten(el, target, check = () => {}, confirmCommit, pendingDelay=0) {
-        // A fresh plain draft can start the model round-trip while the editor
-        // settles. Keep the full stability window, plus the independent host
-        // write and final dispatch checks. A late model gets the normal retry.
+        // A fresh plain draft can perform both model and host body reads
+        // while settling. Neither can end the window early. Final dispatch
+        // still needs a new read after the window and any pending composition.
         const early = target && confirmCommit && same(el,target);
         if (early) check();
         for (const delay of [80, 160, 240]) {

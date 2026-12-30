@@ -1000,7 +1000,7 @@ function createSafeComposer(parent) {
         const modelEditor=plainOnly && !s.safe.quoted && composerAdapter.modelMarker(el);
         const fresh=plainOnly && !s.safe.quoted && s.text==='' && s.raw==='';
         const commitProof=fresh && !modelEditor && el.matches('textarea,input,[contenteditable=true]');
-        let committed=false;
+        let committed=false,writeChecked=false;
         const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
             s.epoch===epoch && s.mark===stamp(el) && s.safe(plainOnly) &&
             !composing && gate.revision()===seq && ready(el) && (!committed || commitProof || el.matches(modelEditor));
@@ -1015,6 +1015,7 @@ function createSafeComposer(parent) {
         const sentDraft=draft();
         const item=flight={draft:sentDraft,caption,canType:plainOnly || !!(caption && parked && !parked.held)};
         const handoff=focusHandoff(el,current);
+        let failure='网页草稿核对失败';
         // Only a fresh, plain message can settle early. A host read of the
         // committed model is extra evidence, never permission to dispatch.
         if(fresh && (modelEditor || commitProof)){
@@ -1023,6 +1024,14 @@ function createSafeComposer(parent) {
                 if(text.includes('\n') && readSendEditor(el,'visible')!==text)return false;
                 committed=await inspect({el,text,commitProof},true);
                 if(!current())throw Error();
+                // Only a fresh, model-confirmed plain write can use the settling
+                // window for the independent host body check. Never carry its
+                // result across rewrites or use it as a dispatch permit.
+                if(committed && commitProof && !handoff.replaceLines){
+                    failure='网页正文核对失败';
+                    if(!await gate.verify(el,text,cfg.lang) || !current())throw Error();
+                    writeChecked=true;
+                }
                 return committed;
             };
         }
@@ -1032,7 +1041,6 @@ function createSafeComposer(parent) {
         field.readOnly=!item.canType;
         field.focus({preventScroll:true});
         let attempted=false,success=false,owned;
-        let failure='网页草稿核对失败';
         stop();
         say('正在核对草稿…');
         try{
@@ -1067,6 +1075,7 @@ function createSafeComposer(parent) {
                     const empty=await clearWebDraft(el,owned,current,handoff,true);
                     if(!current() || !valid(empty) || ime || !handoff.active())throw Error();
                     handoff.replaceLines=true;
+                    writeChecked=false;
                     if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();
                     owned=captureWebDraft(el);
                 }
@@ -1076,7 +1085,8 @@ function createSafeComposer(parent) {
                 }
                 writeTarget=text;
                 failure='网页正文核对失败';
-                if(!await gate.verify(el,text,cfg.lang) || !current() || readSendEditor(el,'visible')!==text)throw Error();
+                if(!writeChecked && !await gate.verify(el,text,cfg.lang))throw Error();
+                if(!current() || readSendEditor(el,'visible')!==text)throw Error();
                 observed=value(el);
                 editRev++;
                 translated={...snapshot(el,true,s.safe),verified:true,original:source,approvedBody:text,
