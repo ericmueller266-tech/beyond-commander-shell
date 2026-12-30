@@ -325,6 +325,15 @@ static partial class BridgeDiffTests
         }
         Check(await SaveBoth()==200 && notes.Read(cid)=="after" && events.Count==5 &&
               (string)contacts.Read("aci:first")["fields"]["job"]=="changed","followup: retry after unlock commits both changes once");
+        const string fresh="contact-with-no-note-file";
+        try { notes.CommitWithContact(fresh,"","uncommitted",()=>throw new IOException("disk full")); }
+        catch (IOException) { }
+        Check(!File.Exists(notes.FileFor(fresh)) && notes.Read(fresh)=="" &&
+            !Directory.EnumerateFiles(notes.Directory,"*.rollback").Any(),"followup: failed first save leaves no shadow note or rollback file");
+        bool staleWrite=false;
+        try { notes.CommitWithContact(cid,"before","stale",()=>staleWrite=true); }
+        catch (BridgeHttpException e) when (e.StatusCode==409) { }
+        Check(!staleWrite && notes.Read(cid)=="after","followup: stale note prevents contact commit");
     }
 
     sealed class ReviewClock : TimeProvider

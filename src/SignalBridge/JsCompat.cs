@@ -492,7 +492,7 @@ internal static class JsCompat
     public static string Sha256Hex(string s) => System.Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(s))).ToLowerInvariant();
 
     // 先写临时文件、刷到磁盘再改名替换（Node 版：writeFileSync + fsync + renameSync）。临时文件最后总会删掉
-    public static void WriteDurable(string file, string temp, byte[] bytes, bool createNew = false)
+    public static void WriteDurable(string file, string temp, byte[] bytes, bool createNew = false, string backup = null)
     {
         try
         {
@@ -501,7 +501,8 @@ internal static class JsCompat
                 fs.Write(bytes);
                 fs.Flush(true);
             }
-            File.Move(temp, file, true);
+            if (backup == null) File.Move(temp, file, true);
+            else File.Replace(temp, file, backup);
         }
         finally { try { File.Delete(temp); } catch { } }
     }
