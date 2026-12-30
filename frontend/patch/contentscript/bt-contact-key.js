@@ -96,5 +96,5 @@ function describe(messageIds) {
   }
   return [...shapes].slice(0, 12).map(([s, n]) => n + '× ' + s);
 }
-globalThis.BTContactKey = { fromEvidence, aliasFrom, describe };
+globalThis.BTContactKey = { fromEvidence, aliasFrom, describe, chatEvidence };
 })();

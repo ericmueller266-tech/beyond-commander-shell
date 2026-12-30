@@ -22,3 +22,8 @@ jobs:
           node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Contact ownership
         run: node tests/e2e/crm-identity.cjs payload/resources/app/patch/inject
+      - name: Customer identity, timezone and recovery
+        run: |
+          node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject
+          node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject
+          node tests/e2e/crm-city.cjs payload/resources/app/patch/inject
