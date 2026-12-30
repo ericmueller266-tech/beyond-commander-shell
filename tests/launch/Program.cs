@@ -505,6 +505,7 @@ internal static partial class Core
             await CheckManualRecheck();
             await CheckWaRepair();
             await CheckSendEditorReasons();
+            await CheckEditorReader();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
             await CheckGreenRecovery();
             await CheckBrowserRecovery();

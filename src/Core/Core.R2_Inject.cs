@@ -40,6 +40,7 @@ internal static partial class Core
         int context;
         public bool greenDirty, greenUncertain;
         public int signalEditorContext;
+        public string editorReader;
         CancellationTokenSource lifetime;
         public CancellationToken Lifetime => (lifetime ??= new()).Token;
         public int ctx
@@ -48,6 +49,7 @@ internal static partial class Core
             set
             {
                 if (context == value) return;
+                if (editorReader != null) ReleaseEditorReader(this, editorReader);
                 context = value;
                 signalEditorContext = 0;
                 chat = false;
@@ -862,14 +864,8 @@ internal static partial class Core
     {
         try
         {
-            var request = new JsonObject {
-                ["expression"] = "(" + ReadSendEditor + ")('" + tag + "','" + (visibleOnly ? "visible" : commitProof ? "committed" : requireModel ? "media" : "host") + "')",
-                ["returnByValue"] = true
-            };
-            // Signal's DOM is shared across worlds, but Quill bindings and the
-            // one-use model rechecks must live in the renderer that owns Quill.
-            if (page.signalEditorContext > 0) request["contextId"] = page.signalEditorContext;
-            var check = await page.cdp.Send("Runtime.evaluate", request, 1800, page.sid);
+            string mode = visibleOnly ? "visible" : commitProof ? "committed" : requireModel ? "media" : "host";
+            var check = await ReadCurrentEditor(page, tag, mode);
             if (J.Get(check,"exceptionDetails") != null) return "read-error";
             var value = J.At(check,"result","value");
             if (J.IsStr(value)) return J.Str(value) == expected ? null : "mismatch";
@@ -964,6 +960,8 @@ internal static partial class Core
                 case "hello":
                     if (ctx <= 0 || page.ctx != ctx || page.cdp.Closed || quitting) return;
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
+                    if (!page.green && !string.IsNullOrEmpty(page.sid) && page.editorReader == null)
+                        Js.Fire(PrepareEditorReader(page));
                     if (googleWindow != null) PaintGoogleButton(page);
                     return;
                 case "sharedReplies":

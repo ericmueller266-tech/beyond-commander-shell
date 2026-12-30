@@ -1234,7 +1234,7 @@ async function checkSiblingReply(page,ui,site,event){
   // The site places its reply beside the form, not inside the editor row.
   await ui.fill('field','OK');
   await page.locator('#main footer').evaluate(n=>n.insertAdjacentHTML('afterbegin',
-    '<div data-reply-to="first">中文引用</div>'));
+    '<div data-reply-to="first" data-testid="quoted-message">中文引用</div>'));
   await ui.until(s=>s.field.focused && s.shield.visible && s.field.value==='OK');
   let switched=false;
   hooks.verifyDraft=async ({stage})=>{
@@ -1256,6 +1256,11 @@ async function checkSiblingReply(page,ui,site,event){
   await page.keyboard.press('Enter');
   await ui.until(s=>!s.field.busy && s.field.value==='');
   assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']],site+' stable sibling reply sends only the confirmed text');
+  await ui.fill('field','Another reply');
+  await ui.click('send');
+  await ui.until(s=>!s.field.busy && !s.field.value);
+  assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK'],[event,'Another reply']],
+    site+' quote language is independent of the reviewed body on click');
   await page.locator('[data-reply-to]').evaluate(n=>n.remove());
   console.log('PASS nested composer with a sibling reply',site);
 }

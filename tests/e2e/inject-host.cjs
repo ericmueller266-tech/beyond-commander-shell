@@ -7,7 +7,13 @@ const store={};
 let crmRevision=0;
 const crmFields=['gm:crm:wa-crm-data','bt:crm:trash','bt:data:before-import'];
 const hooks={};
-const readEditor=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.R2_Inject.cs'),'utf8')
+// Paired benchmarks must use each side's reader protocol, including older
+// releases which sent the full reader on every verification.
+const sibling=path.resolve(inj,'../../../../../src/Core');
+const core=fs.existsSync(path.join(sibling,'Core.R2_Inject.cs'))?sibling:path.resolve(__dirname,'../../src/Core');
+const launcher=path.join(core,'Core.EditorReader.cs');
+const invoke=fs.existsSync(launcher) && fs.readFileSync(launcher,'utf8').match(/const string InvokeEditorReader = "([^"]+)";/)[1];
+const readEditor=fs.readFileSync(path.join(core,'Core.R2_Inject.cs'),'utf8')
   .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
 async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false,editorContext,openChat=false}={}){
   await s.send('Page.enable');
@@ -37,6 +43,22 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
   }
   if(!isolated)return;
   const contexts=new Set();
+  const readers=new Map();
+  async function prepare(ctx){
+    const result=await s.send('Runtime.evaluate',{expression:'('+readEditor+')',returnByValue:false});
+    const id=result.result.objectId;
+    if(!id)return;
+    if(contexts.has(ctx) && !readers.has(ctx))readers.set(ctx,id);
+    else await s.send('Runtime.releaseObject',{objectId:id});
+  }
+  async function read(ctx,tag,mode){
+    const objectId=readers.get(ctx);
+    if(objectId){
+      log.push('host-reader-call');
+      return s.send('Runtime.callFunctionOn',{objectId,functionDeclaration:invoke,arguments:[{value:tag},{value:mode}],returnByValue:true});
+    }
+    return s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(tag)+','+JSON.stringify(mode)+')',returnByValue:true});
+  }
   (async function pump(){
     for(;;){
       let ctx;
@@ -59,7 +81,10 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
             log.push('lost hello');
             continue;
           }
-          if(m.op==='hello')registered=true;
+          if(m.op==='hello'){
+            if(!registered && invoke && !editorContext && main)prepare(ctx).catch(()=>{});
+            registered=true;
+          }
           if(loseHello && !registered && ['checkDraft','verifyDraft'].includes(m.op)){
             await reply(ctx,m.id,false,'当前窗口发送保护未就绪');
             continue;
@@ -68,6 +93,9 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
         }
       }
       contexts.delete(ctx);
+      const id=readers.get(ctx);
+      readers.delete(ctx);
+      if(id)await s.send('Runtime.releaseObject',{objectId:id}).catch(()=>{});
       await new Promise(r=>setTimeout(r,150));
     }
   })();
@@ -86,12 +114,12 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
           if(m.data.text.length>12000){v='block';break;}
           const proof=m.data.requireModel && m.data.commitProof && ['inspect','send','confirmed'].includes(m.data.stage);
           const mode=proof?'committed':m.data.requireModel||['media','voice'].includes(m.data.stage)||m.data.stage!=='write'&&!MAIN?'media':'host';
-          const check=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(mode)+')',returnByValue:true});
+          const check=await read(ctx,m.data.tag,mode);
           if(check.result.value!==m.data.text){
             await hooks.readFailure?.(check.result.value?.reason);
             if(check.result.value?.reason==='mismatch' && m.data.stage==='inspect' && m.data.allowClear &&
                 !m.data.requireModel && MAIN && m.data.text){
-              const visible=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+',"visible")',returnByValue:true});
+              const visible=await read(ctx,m.data.tag,'visible');
               if(visible.result.value===m.data.text){v='clear-only';break;}
             }
             v='block';break;

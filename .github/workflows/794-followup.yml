@@ -5,6 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
+  sending:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser sending and quotes
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/send-gate.cjs tests/write-checks.cjs tests/patch-inject.cjs
+          node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject
+          node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject
   windows:
     runs-on: windows-latest
     timeout-minutes: 15
