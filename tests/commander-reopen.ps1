@@ -1,7 +1,12 @@
 $ErrorActionPreference='Stop'
 $src=Get-Content (Join-Path $PSScriptRoot '../src/Core/Core.V_Main.cs') -Raw
 $a=$src.IndexOf('    static Mutex singleInstance;')
-$b=$src.IndexOf('    [DllImport',$a)
+if($a -lt 0){throw 'Missing single-instance state'}
+# End at the event consumed by the fixture, independent of unrelated Win32 imports.
+$event=$src.IndexOf('    const string SHOW_EVENT =',$a)
+if($event -lt 0){throw 'Missing single-instance activation event'}
+$b=$src.IndexOf(';',$event)+1
+if($b -le $event){throw 'Incomplete activation event declaration'}
 $segment=$src.Substring($a,$b-$a).Replace('Local\BeyondCommanderShell','Local\BeyondFixture-'+[Guid]::NewGuid().ToString('N'))
 $segment=[regex]::Replace($segment,'(MessageBox|BrandDialog)\.Show\([^\n]+\);','throw new Exception("handoff timeout");')
 $fixture=@'

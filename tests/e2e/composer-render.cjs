@@ -144,8 +144,37 @@ async function fontFallback(browser,mode,errors){
           expression:'delete Uint8Array.fromBase64; typeof Uint8Array.fromBase64',returnByValue:true});
         assert.equal(fallback.result.value,'undefined');
       }
+      // Real fonts vary by image. Exercise both normal coverage and a
+      // full-width missing glyph in a fresh, isolated renderer for each case.
+      const probe=scale===1.25 ? (colorScheme==='light'?'covered':'missing') : scale===1.5 && colorScheme==='dark'?'unavailable':null;
+      if(probe){
+        const {frameTree}=await cdp.send('Page.getFrameTree');
+        const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+        const setup=await cdp.send('Runtime.evaluate',{contextId,expression:`(()=>{
+          const mode=${JSON.stringify(probe)};
+          globalThis.OffscreenCanvas=class {
+            getContext(){
+              if(mode==='unavailable')throw Error('No metrics');
+              return {measureText(c){
+                const missing=mode==='missing'||c.codePointAt(0)===0x378||c.codePointAt(0)===0x10ffff;
+                return {width:32,actualBoundingBoxAscent:missing?20:25,actualBoundingBoxDescent:5};
+              }};
+            }
+          };
+        })()`});
+        assert(!setup.exceptionDetails);
+      }
       const sizes=[];
       assert.equal(operations.includes('composerFont'),false,'no font payload at startup');
+      if(probe){
+        const text='👩🏽‍💻 😊';
+        await ui.fill('field',text);
+        await ui.until(s=>s.field.value===text&&s.send.clickable);
+        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+        if(probe!=='covered')await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs')));
+        assert.equal(operations.filter(op=>op==='composerFont').length,probe==='covered'?0:1,probe);
+        assert.deepEqual(await page.evaluate(()=>[bodyText(),sent]),['',[]]);
+      }
       for(const [name,value] of [['short','早安 😊'],['emoji','🥹😁😄🫶🏽🫡🫨👩‍💻'],['multi','Hello\n\n测试🙂\n'],['long','测试 abc 123\n'.repeat(550)],['reset','Next']]){
         await ui.fill('field',value);
         if(name==='emoji'){
