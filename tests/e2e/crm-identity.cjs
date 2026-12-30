@@ -41,8 +41,28 @@ const errors=[];
     assert.equal(store[table][legacy].notes,'legacy only');
     assert.equal(writes,1);
     delete hooks.beforeStorageSet;
+    // WhatsApp updates its header and its message history in separate renders.
+    // Neither the old record nor a newly learned alias is safe during that gap.
+    await page.locator('#main [data-id]').evaluate(el=>{
+      el.dataset.id='false_15551234562@c.us_prev';
+      el.insertAdjacentHTML('afterend','<div id="oldLid" data-id="true_88888888@lid_prev"></div>');
+      document.querySelector('#identity').href='https://wa.me/15551234561';
+    });
+    const unbound=()=>page.waitForFunction(selector=>!document.querySelector(selector) &&
+      document.querySelector('#wa-crm-body')?.innerText.includes('没有读到客户编号'),field,{timeout:6000});
+    await unbound();
+    assert.equal(store['bt:wa-lid-alias']?.['88888888@lid'],undefined);
+    await page.locator('#oldLid').evaluate(el=>el.remove());
+    await page.locator('#main [data-id]').evaluate(el=>el.dataset.id='false_15551234561@c.us_now');
+    await expectNotes('edited first');
+    await page.locator('#identity').evaluate(el=>{const link=el.cloneNode();link.id='other';link.href='https://wa.me/15551234562';el.after(link);});
+    await unbound();
+    await page.locator('#other').evaluate(el=>el.remove());
+    await expectNotes('edited first');
+    await page.locator('#main [data-id]').evaluate(el=>el.dataset.id='bare');
     await page.locator('#identity').evaluate(el=>el.removeAttribute('href'));
-    await page.locator(field).waitFor({state:'detached',timeout:8000});
+    await unbound();
+    assert.equal(store[table][key(2)].notes,'second');
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 })().catch(e=>{console.error('::error::'+e.message.split('\n')[0]);process.exitCode=1;});
