@@ -232,7 +232,37 @@ static partial class BridgeDiffTests
         Check(writes.Count(x=>x)==1 && notes.Read("race")==Array.IndexOf(writes,true).ToString(),
             "only one concurrent edit can commit against the same note base");
         await CheckConfirmation();
+        await CheckUnicodeSafety();
         await CheckFollowup(contacts,notes);
+    }
+
+    public static async Task<int> Safety(string mode)
+    {
+        var root=Directory.CreateTempSubdirectory();
+        try
+        {
+            if(mode=="--unicode-safety") await CheckUnicodeSafety();
+            else await CheckFollowup(new ContactStore(Path.Combine(root.FullName,"contacts")),
+                new LocalNotesStore(Path.Combine(root.FullName,"legacy.json"),Path.Combine(root.FullName,"notes")));
+            return fails;
+        }
+        finally { root.Delete(true); }
+    }
+
+    static async Task CheckUnicodeSafety()
+    {
+        var reader=new ReaderFixture(new JsonObject { ["data"]=J("""{"ok":true}""") });
+        var send=new BridgeSendApi(reader,_=>{});
+        async Task<int> Post(string route,string escaped)
+        {
+            string json="{\"id\":\"a\",\"language\":\"zh-CN\",\"expectedConversationId\":\"a\",\"text\":\""+escaped+"\"}";
+            using var body=new MemoryStream(JsCompat.Utf8.GetBytes(json));
+            return (await send.Post(new Uri("http://127.0.0.1/api/"+route),false,body,default)).Status;
+        }
+        foreach(string text in new[]{@"hi\ud83d",@"\ude00hello",@"\ud83d\ud83d"})
+        foreach(string route in new[]{"conversations/a/send","conversations/a/messages/b/edit","review-single-chinese","link-preview/warm"})
+            Check(await Post(route,text)==400 && reader.Calls.Count==0,"invalid UTF-16 stays local: "+route);
+        Check(await Post("conversations/a/send",@"hi\ud83d\ude00")==200 && reader.Calls.Count==1,"paired emoji reaches bridge once");
     }
 
     static async Task CheckFollowup(ContactStore contacts,LocalNotesStore notes)
@@ -274,6 +304,25 @@ static partial class BridgeDiffTests
         using var changed=await api.Handle(url,"POST",false,"9301",account,binding,fields,default);
         Check(changed.IsSuccessStatusCode && notes.Read(cid)==webNote && (string)contacts.Read("aci:first")["fields"]["job"]=="new" &&
             events.Count==3 && (string)events[2]["type"]=="followup","followup: field update preserves concurrent large web note");
+
+        async Task<int> SaveBoth()
+        {
+            using var body=new MemoryStream("""{"revision":2,"fields":{"job":"changed","notes":"after"},"baseNote":"before","records":[]}"""u8.ToArray());
+            using var result=await api.Handle(url,"POST",false,"9301",account,binding,body,default);
+            return (int)result.StatusCode;
+        }
+        bool Unchanged(string expected) => notes.Read(cid)==expected && events.Count==3 &&
+            (string)contacts.Read("aci:first")["fields"]["job"]=="new" &&
+            JsCompat.IsNumber(contacts.Read("aci:first")["revision"],out double revision) && revision==2;
+        Check(await SaveBoth()==409 && Unchanged(webNote),"followup: fresh contact revision cannot override changed web note");
+        notes.Set(cid,"before");
+        foreach(var file in new[]{contacts.FileFor("aci:first"),notes.FileFor(cid)})
+        {
+            using var locked=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read);
+            Check(await SaveBoth()>=400 && Unchanged("before"),"followup: locked "+Path.GetExtension(file)+" preserves both originals");
+        }
+        Check(await SaveBoth()==200 && notes.Read(cid)=="after" && events.Count==5 &&
+              (string)contacts.Read("aci:first")["fields"]["job"]=="changed","followup: retry after unlock commits both changes once");
     }
 
     sealed class ReviewClock : TimeProvider
