@@ -194,14 +194,25 @@ internal static partial class Core
                 for (int i = 0; i < 8; i++) imeLiftTick();
                 if (elapsed.ElapsedMilliseconds >= 1000 || resumed.Task.IsCompleted || W.GetForegroundWindow() != foreground)
                     throw new Exception("Repeated maintenance blocked the workspace");
+                if (tab.pendingHideWindow != tab.hwnd)
+                    throw new Exception("No hide request queued before browser recovery");
                 resume.Set();
-                resumed.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                // 显隐时跨线程窗口可能向 owner 回发消息。只在停泵计时结束后
+                // 恢复宿主的消息循环，隐藏与重新显示都必须在原时限内完成。
+                if (!SpinWait.SpinUntil(() => { Application.DoEvents(); return resumed.Task.IsCompleted; }, 5000))
+                    throw new Exception("Browser did not resume after release");
+                resumed.Task.GetAwaiter().GetResult();
                 Hide();
-                bool hidden = SpinWait.SpinUntil(() => !W.IsWindowVisible(tab.hwnd), 1000);
+                bool ownerDispatched = false;
+                host.BeginInvoke((Action)(() => ownerDispatched = true));
+                bool hidden = SpinWait.SpinUntil(() => {
+                    Application.DoEvents();
+                    return ownerDispatched && !W.IsWindowVisible(tab.hwnd);
+                }, 1000);
                 State("hidden");
-                if (!hidden || !tab.OwnsWindow ||
+                if (!hidden || W.IsWindowVisible(tab.hwnd) || !tab.OwnsWindow ||
                     W.GetWindow(tab.hwnd, GW_OWNER) != hostHwnd || W.GetForegroundWindow() != foreground)
-                    throw new Exception("Background browser lost ownership or remained visible after recovery");
+                    throw new Exception($"Background recovery failed: route={route}, ownerDispatched={ownerDispatched}, hidden={hidden}");
                 activeId = tab.id;
                 showTab(tab, true);
                 // 异步显示期间目标窗口会向 owner 发消息。让宿主照常派发，
@@ -396,8 +407,12 @@ internal static partial class Core
         CheckGestureWhenBusy();
         foreach (string route in new[] { "monitor", "direct", "park", "dock", "reveal", "rapid", "theme" })
         {
-            CheckBackgroundAfterDownload(false, route);
-            CheckBackgroundAfterDownload(true, route);
+            // 每次重建独立窗口与线程，覆盖定时巡检和恢复显示先后到达的情况。
+            for (int i = 0; i < (route == "monitor" ? 5 : 1); i++)
+            {
+                CheckBackgroundAfterDownload(false, route);
+                CheckBackgroundAfterDownload(true, route);
+            }
         }
         var t = new Tab { id = 1, type = "chrome", navReady = true, navActive = "selected" };
         var seen = new List<string>();
