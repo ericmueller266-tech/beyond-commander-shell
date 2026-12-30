@@ -224,7 +224,7 @@ internal static partial class Core
                         : Floating();
                 }, 1000);
                 State("reopen");
-                if (!shown || W.GetForegroundWindow() != foreground)
+                if (!shown || tab.wantShown != true || W.GetForegroundWindow() != foreground)
                     throw new Exception("Reopening the recovered browser failed or stole foreground");
                 return;
             }
@@ -243,6 +243,15 @@ internal static partial class Core
                 W.GetForegroundWindow() != foreground) throw new Exception("窗口恢复后未正常收回并遮挡");
             hostGestureEnd();
             if (hostGesture || tab.gestureHidden) throw new Exception("拖动标记未复位");
+            // 拖动结束会先投递恢复动作，再排一次布局。测试宿主不可见，
+            // 这次布局应当隐藏自己的窗口，不能等到下一场景换了宿主才执行。
+            bool drained = false;
+            setTimeout(() => setTimeout(() => drained = true, 0), 0);
+            if (!SpinWait.SpinUntil(() => {
+                Application.DoEvents();
+                return drained && !layoutQueued && tab.wantShown == false && !W.IsWindowVisible(tab.hwnd);
+            }, 1000) || W.GetForegroundWindow() != foreground)
+                throw new Exception("拖动结束后的布局未在原窗口内完成或改变了前台");
             Console.WriteLine("PASS 拖动跳过停泵窗口，恢复响应后正常收回并保留前台");
         }
         finally
