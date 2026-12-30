@@ -321,7 +321,7 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-G1	P1	原始样本与资源和输入分段核对	tests/performance-budget.cjs	rejects forged peaks
 794-G2	P1	重复单条极慢和单路持续变慢	tests/performance-budget.cjs	detects recurring isolated slow sends
 794-G3	P1	长测样本完整性和后段持续增长	tests/stability-registry.cjs	distinguishes warm-up
-794-P1	P2	稳定重绘不重复写入输入框提示和辅助功能属性	tests/e2e/composer-render.cjs	stable layout must not rewrite composer accessibility attributes
+794-P1	P2	稳定重绘不重复写入输入提示、辅助功能、可见性和读写状态	tests/e2e/composer-render.cjs	stable layout must not rewrite composer labels, visibility or input state
 794-M3	P1	断线期间超时写入和取消请求在重连后不重放	tests/e2e/runtime-queue.cjs	reconnect must not replay expired writes or aborted fetches
 794-M4	P1	Signal 旧工具栏可回收且存活观察器随守护退出	tests/e2e/runtime-queue.cjs	observer registry must not pin discarded desktop editors
 794-G4	P1	高负载关闭后全部页面和隔离上下文已释放，资源汇总可逐页复算	tests/performance-budget.cjs	detects retained contexts
@@ -335,3 +335,11 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-W2	P0	按住翻译期间回执到达，松手不得自动确认后来出现的译文	tests/e2e/safe-composer.cjs	pressing Translate must not confirm a later translation
 794-W3	P2	首次显示确认发送时绿盾同步显示目标语言	tests/e2e/signal-picker-focus.cjs	first confirmation must already identify the reviewed language
 794-P2	P2	POF 长列表避免反复枚举实时子集合，换序后保留可见正文	tests/e2e/pof-membership.cjs	stable long POF lists must not enumerate live children again
+794-C1	P0	同名会话没有可靠编号时不自动展示另一人的客户资料	tests/e2e/crm-identity.cjs	name-only binding exposed another customer
+794-C2	P1	会话标题与旧消息身份冲突时不得绑定错误别名	tests/e2e/crm-identity.cjs	['88888888@lid'],undefined
+794-M8	P2	相同客户快照共享存储，分叉后仍按各窗口独立合并	tests/launch/StorageSnapshots.cs	50 matching browser snapshots share one immutable payload
+794-W4	P1	点击发送时只核验待发正文，不因引用含中文拒绝正常回复	tests/e2e/sites-send-safety.cjs	quote language is independent of the reviewed body on click
+794-W5	P1	复用读稿函数时仍逐次读取编辑器现场内容	tests/e2e/safe-composer.cjs	independent editor checks use the registered browser reader
+794-W6	P1	失效的读稿句柄不得继续使用，导航后释放	tests/launch/EditorReader.cs	remote editor reader checks fresh tags, expires and releases on navigation
+794-P3	P1	长列表在关闭气泡翻译时仍提醒单字中文与复用行	tests/e2e/sites-bubbles.cjs	single Han and recycled messages with translation off
+794-G5	P1	通配域名仍遵守站点范围和会话路径	tests/launch/Program.cs	MatchesChatDocument(new Uri(url),"*.example.test/messages/*")
