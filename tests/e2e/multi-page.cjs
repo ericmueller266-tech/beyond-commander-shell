@@ -87,6 +87,37 @@ async function run(browser,seed,count,rounds){
          }).observe({type:'long-animation-frame'});
      });
    }
+   if(count)await session.send('Page.addScriptToEvaluateOnNewDocument',{worldName:'bt_patch',source:"("+function(){
+     const perf=window.samplePerf={};
+     function measured(name,fn){
+       return function(...a){
+         const t=performance.now();
+         try{return fn.apply(this,a);}
+         finally{
+           const d=performance.now()-t,c=perf[name]??=[0,0,0,0]; c[0]++;c[1]+=d;c[2]=Math.max(d,c[2]);c[3]+=+(d>=48);
+         }
+       };
+     }
+     for(const kind of ['requestAnimationFrame','setTimeout','setInterval']){
+       const orig=window[kind];
+       window[kind]=function(cb,...args){
+         return orig.call(window,typeof cb==='function'?measured(kind+'-'+(cb.name||args[0]||'anon'),cb):cb,...args);
+       };
+     }
+     const listen=EventTarget.prototype.addEventListener;
+     EventTarget.prototype.addEventListener=function(kind,cb,options){
+       return listen.call(this,kind,kind==='scroll'&&typeof cb==='function'?measured(kind+'-'+(cb.name||'anon'),cb):cb,options);
+     };
+     const dispatch=EventTarget.prototype.dispatchEvent;
+     EventTarget.prototype.dispatchEvent=function(e){
+        if(e.type!=='bt-strict-send-guard-ready')return dispatch.call(this,e);
+        return measured('ready',dispatch).call(this,e);
+     };
+     for(const kind of ['MutationObserver','IntersectionObserver','ResizeObserver']){
+       const C=window[kind];
+       window[kind]=class extends C{constructor(cb,...a){super(measured(kind+'-'+(cb.name||'anon'),cb),...a)}};
+     }
+   }.toString()+")()"});
    await attach(session,[]);
    await page.goto(url);
    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
@@ -236,6 +267,16 @@ async function run(browser,seed,count,rounds){
      }
    }
    console.log('RESULT',JSON.stringify(totals),JSON.stringify(Object.entries(costs).sort((a,b)=>b[1]-a[1]).slice(0,14)));
+   const all={};
+   for(const {session} of tabs){
+     const frameId=(await session.send('Page.getFrameTree')).frameTree.frame.id;
+     const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'});
+     const data=(await session.send('Runtime.evaluate',{contextId:executionContextId,expression:'window.samplePerf',returnByValue:true})).result.value;
+     for(const [k,[n,sum,max,slow]] of Object.entries(data)){
+       const t=all[k]??=[0,0,0,0];t[0]+=n;t[1]+=sum;t[2]=Math.max(t[2],max);t[3]+=slow;
+     }
+   }
+   for(const [k,xs] of Object.entries(all).sort((a,b)=>b[1][1]-a[1][1]).slice(0,22))console.log('RESULT COST',k,...xs.map(Math.round));
    // Sample the steady JS heap after all timed work. Bound the number of
    // simultaneous collections so the measurement itself cannot flood the runner.
    let retained=0;
