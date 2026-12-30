@@ -54,7 +54,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
   async function read(ctx,tag,mode){
     const objectId=readers.get(ctx);
     if(objectId){
-      log.push('host-reader-call');
+      hooks.onReaderCall?.();
       return s.send('Runtime.callFunctionOn',{objectId,functionDeclaration:invoke,arguments:[{value:tag},{value:mode}],returnByValue:true});
     }
     return s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(tag)+','+JSON.stringify(mode)+')',returnByValue:true});

@@ -458,7 +458,7 @@ internal static partial class Core
         var switching=new List<string>();
         JsonNode earlyRegistration=null;
         bool rejectLock=false,changeScope=false;
-        int covered=0;
+        int covered=0, readerRefusals=0;
         c=new Cdp(raw=>{
             var msg=JsonNode.Parse(raw);
             var method=J.S(msg,"method");
@@ -484,6 +484,13 @@ internal static partial class Core
                 return;
             }
             var expr=J.S(msg["params"],"expression");
+            if(method=="Runtime.evaluate" && expr=="("+ReadSendEditor+")" && J.IsFalse(msg["params"]["returnByValue"])){
+                // A browser that declines remote handles must keep its active
+                // session and use the normal one-shot checks.
+                readerRefusals++;
+                c.Receive(J.Stringify(new{id=(int)msg["id"],error=new{code=-32000,message="unsupported handle"}}));
+                return;
+            }
             if(expr==inputLockSource.Value && J.N0(msg["params"],"contextId")==87){
                 covered++;
                 c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{result=new{type="undefined"}}}));
@@ -576,6 +583,8 @@ internal static partial class Core
                     throw new Exception("stale hello after reconnect");
                 await handlePatchMessage(page,43,hello);
                 if(!DraftSessionReady(page,43,key))throw new Exception("replayed handshake");
+                if(readerRefusals!=2 || page.editorReader!=null || c.Closed)
+                    throw new Exception("unsupported handles or stale hello changed session");
                 c.pages.Remove(sid);
                 if(DraftSessionReady(page,43,key))throw new Exception("detached session");
                 sdLinks[key]=page;

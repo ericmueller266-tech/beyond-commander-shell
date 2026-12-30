@@ -55,8 +55,11 @@ const panel=require('../fixtures/safe-panel.cjs');
       },true);
     });
     await ui.checkNativeResidue(host.hooks,'#entry','😍');
+    let readerCalls=0;
+    host.hooks.onReaderCall=()=>readerCalls++;
     await fill('Just this');await enter();await expectSent('Just this');
-    assert(log.filter(op=>op==='host-reader-call').length>=2,'independent editor checks use the registered browser reader');
+    delete host.hooks.onReaderCall;
+    assert(readerCalls>=2,'independent editor checks use the registered browser reader');
     // Hold the site's accepted paste past every poll. Release it explicitly
     // after the operation, so no timer can make the failure disappear.
     for(const method of ['Enter','button']){
