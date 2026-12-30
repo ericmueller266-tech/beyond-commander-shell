@@ -144,6 +144,18 @@ test('concurrent pagehide, background flush and import serialize cache merges an
     pending[3].resolve({epoch:1,value:pending[3].request.entries});
     assert.ok(await retry);
     assert.equal(api.dirtyCache.size,0);
+    api.dirtyCache.set('old',{text:'old'});
+    const stale=api.flush();
+    changed({'bt:cache:epoch:local':{oldValue:1},b:{oldValue:{}}},'local');
+    pending[4].resolve({epoch:1,value:pending[4].request.entries});
+    assert.ok(await stale);
+    assert.equal(api.read().old,undefined);
+    api.dirtyCache.set('after',{text:'after'});
+    const fresh=api.flush();
+    assert.equal(pending[5].request.epoch,0);
+    pending[5].resolve({epoch:0,value:pending[5].request.entries});
+    assert.ok(await fresh);
+    assert.equal(api.read().after.text,'after');
 });
 test('a pending write checks a fresh recipient once and rejects deferred navigation',()=>{
     const code=extract(web,'function sync(target, expected)', 'function watchComposer(');

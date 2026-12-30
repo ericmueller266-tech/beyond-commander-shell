@@ -3321,8 +3321,9 @@ function webPulse(key,on){
                         if(['__proto__','prototype','constructor'].includes(k))continue;
                         entries[k]={text:v.text,t:Number(v.t)||Date.now()};
                     }
+                    const generation=cacheGeneration;
                     const result=await __btWrite({op:'cache-merge',epoch:cacheEpoch,entries,preferExisting:true});
-                    if(result.stale || result.epoch!==cacheEpoch)throw Error('缓存刚被其他页面清理，请重新导入');
+                    if(result.stale || generation!==cacheGeneration || result.epoch!==cacheEpoch)throw Error('缓存刚被其他页面清理，请重新导入');
                     mergeCacheSnapshot(result.value);clearBubbles();scheduleScan();
                     notify('缓存导入完成，已有译文优先保留（最多保留 800 条）');
                 } catch (e) { notify('导入失败：' + e.message); }
@@ -3333,7 +3334,12 @@ function webPulse(key,on){
         button('清理翻译缓存', cacheTools, async () => {
             if (!confirm('清理后再次翻译会重新使用额度。确定清理当前网站的翻译缓存？')) return;
             clearTimeout(bubbleSaveTimer);
-            try{const r=await __btWrite({op:'cache-clear'});advanceCache(r.epoch);cache.clear();}
+            try{
+                const generation=cacheGeneration;
+                const r=await __btWrite({op:'cache-clear'});
+                if(generation===cacheGeneration)advanceCache(r.epoch);
+                cache.clear();
+            }
             catch(e){notify('缓存未清理：'+e.message);return;}
             clearBubbles(); scheduleScan();
             notify('缓存已清理');

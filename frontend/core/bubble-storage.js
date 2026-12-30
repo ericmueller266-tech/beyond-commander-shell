@@ -7,8 +7,10 @@
     __initial=null;
 
     const dirtyCache=new Map();
+    let cacheGeneration=0;
     function advanceCache(epoch){
-        if(epoch<=cacheEpoch)return;
+        if(epoch===cacheEpoch)return;
+        cacheGeneration++;
         cacheEpoch=epoch;
         dirtyCache.clear();
         bubbleCache={};
@@ -20,17 +22,17 @@
         if(area!=='local')return;
         if(changes[cacheEpochKey]){
             const next=Number(changes[cacheEpochKey].newValue)||0;
-            if(next<cacheEpoch)return;
+            // A storage reset can remove the key entirely and restart at zero.
             advanceCache(next);
         }
         if(changes[bubbleKey])mergeCacheSnapshot(changes[bubbleKey].newValue);
     });
 
     async function writeBubbleBatch(){
-        const entries=Object.fromEntries(dirtyCache), epoch=cacheEpoch;
+        const entries=Object.fromEntries(dirtyCache), epoch=cacheEpoch, generation=cacheGeneration;
         try{
             const r=await __btWrite({op:'cache-merge',epoch,entries});
-            if(r.epoch<cacheEpoch)return true;
+            if(generation!==cacheGeneration)return true;
             advanceCache(r.epoch);
             // A newer translation under the same key may already be pending.
             for(const [k,v] of Object.entries(entries)){
