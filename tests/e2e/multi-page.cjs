@@ -120,6 +120,29 @@ async function run(browser,seed,count,rounds){
  if(seed!==null)return stress(tabs,errors,seed);
  if(rounds){
    // 同一批页面持续使用，不清空站点事件记录。延迟重复提交也会在后续轮次中被发现。
+   const graph=async phase=>{
+     for(const [index,{session}] of tabs.entries()){
+       const {nodes,documents,jsEventListeners}=await session.send('Memory.getDOMCounters');
+       const tree=await session.send('DOMSnapshot.captureSnapshot',{computedStyles:[]});
+       const live=tree.documents.reduce((s,d)=>s+d.nodes.nodeType.length,0);
+       const data={index,nodes,documents,jsEventListeners,live};
+       if(phase==='end'){
+         try{
+           await session.send('DOM.enable');
+           const {detachedNodes}=await session.send('DOM.getDetachedDomNodes');
+           const names={};
+           for(const entry of detachedNodes){
+             const key=entry.treeNode.nodeName;
+             names[key]=(names[key]||0)+1;
+           }
+           data.detachedRoots=detachedNodes.length;
+           data.tags=Object.fromEntries(Object.entries(names).sort((a,b)=>b[1]-a[1]).slice(0,5));
+         }catch{data.detachedRoots=null;}
+       }
+       console.log('GRAPH',phase,JSON.stringify(data));
+     }
+   };
+   await graph('start');
    for(const t of tabs)t.expected=[];
    for(let round=0;round<rounds;round++){
      for(const [index,t] of tabs.entries()){
@@ -175,6 +198,7 @@ async function run(browser,seed,count,rounds){
      await checkpoint('idle');
      for(const {session} of tabs)await session.send('HeapProfiler.collectGarbage');
      await checkpoint('collected');
+     await graph('end');
      const controller=await browser.newBrowserCDPSession();
      try{await controller.send('Memory.simulatePressureNotification',{level:'critical'});}
      finally{await controller.detach();}

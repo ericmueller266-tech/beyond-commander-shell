@@ -1,4 +1,4 @@
-name: Long soak renderer memory checkpoints
+name: Inspect live and retained synthetic nodes
 on:
   push:
     branches: [codex/794-load-analysis]
@@ -18,11 +18,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with: {node-version: 22}
-      - name: Measure active, idle and closed renderers after 10008 simulated submissions
+      - name: Measure DOM counts before and after 3600 synthetic submissions
         run: |
           set -eu
           npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           echo "CHECKPOINT candidate $(git -C candidate rev-parse HEAD)"
           (cd candidate && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          node tests/e2e/multi-page.cjs candidate/payload/resources/app/patch/inject --soak=834
+          node tests/e2e/multi-page.cjs candidate/payload/resources/app/patch/inject --soak=300
