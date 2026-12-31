@@ -366,7 +366,7 @@ const capturedEdit=require('../fixtures/wa-edit-portal.json');
       });
     };
     await align();
-    const historyQueries=await page.evaluate(async()=>{
+    const scrollHistory=()=>page.evaluate(async()=>{
       const main=document.querySelector('#main');
       const list=document.createElement('div');
       list.style.cssText='height:250px;overflow:auto';
@@ -385,6 +385,7 @@ const capturedEdit=require('../fixtures/wa-edit-portal.json');
     });
     // Periodic health checks can overlap the scroll, but a stationary
     // composer should not resolve the active chat on every frame.
+    const historyQueries=await scrollHistory();
     assert(historyQueries<12,'repeated chat lookups while reading history: '+historyQueries);
     await page.locator('main').evaluate(n=>{
       n.style.overflow='auto';
@@ -676,6 +677,17 @@ const capturedEdit=require('../fixtures/wa-edit-portal.json');
     assert.deepEqual(await sent(),[]);
     assert.equal(await staleTimer.getAttribute('aria-pressed'),'true','blocked send must keep the timer');
     console.log('PASS committed empty-editor send, full replacement checks and late model-only rollback');
+    await load();await fill('Checked while scrolling');
+    await page.evaluate(()=>draft('😍'));
+    const scrolling=holdCheck('inspect');
+    await enter();await scrolling.ready();
+    const pendingQueries=await scrollHistory();
+    assert(pendingQueries<12,'repeated chat lookups during draft inspection: '+pendingQueries);
+    assert.deepEqual(await sent(),[]);
+    assert.equal(await native(),'😍');
+    await align();
+    scrolling.resume('match');
+    await expectSent('Checked while scrolling');
     // Lexical may emit input for an already restored emoji after inspection
     // begins. It is still the same web draft, never the outgoing body.
     await load();await fill('新的原文');

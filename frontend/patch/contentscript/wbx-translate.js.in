@@ -807,8 +807,9 @@ function smallRail(){
     const s=e.target;
     if(!s || s.nodeType!==1)return;
     const prev=stick.get(s), top=s.scrollTop;
-    const pinned=gap(s)<8 || (!!prev?.pinned && top>=prev.top-1);
-    stick.set(s,{top,pinned});
+    const pinned=(!!prev?.pinned && top>=prev.top-1) || s.scrollHeight-top-s.clientHeight<8;
+    if(prev){prev.top=top;prev.pinned=pinned;}
+    else stick.set(s,{top,pinned});
   }, { capture:true, passive:true });
   const heights=new WeakMap();
   const pin = rows => {
@@ -821,9 +822,9 @@ function smallRail(){
       if(!s)continue;
       const h=row.offsetHeight,old=heights.get(row)||0;
       heights.set(row,h);
-      const a=changes.get(s)||{height:0,above:0};
+      const a=changes.get(s)||{height:0,above:0,top:s.getBoundingClientRect().top};
       a.height+=h-old;
-      if(row.getBoundingClientRect().bottom<=s.getBoundingClientRect().top)a.above+=h-old;
+      if(row.getBoundingClientRect().bottom<=a.top)a.above+=h-old;
       changes.set(s,a);
     }
     for(const [s,{height,above}] of changes){
@@ -844,9 +845,9 @@ function smallRail(){
     const watch=row=>{if(seen.has(row))return;seen.add(row);sizes.observe(row);added.push(row);};
     for (const m of list) for (const n of m.addedNodes) {
       if (n.nodeType !== 1) continue;
-      if (n.classList.contains('ct-row')) watch(n); else if (n.querySelector) n.querySelectorAll('.ct-row').forEach(watch);
+      if (n.classList.contains('ct-row')) watch(n); else if (n.childElementCount) n.querySelectorAll('.ct-row').forEach(watch);
     }
-    pin(added);
+    if(added.length)pin(added);
   }).observe(document, { childList: true, subtree: true });
 })();
 /* /BT_TRANSLATION_BOTTOM_V1 */

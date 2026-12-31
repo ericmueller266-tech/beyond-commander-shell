@@ -169,6 +169,7 @@ function createSafeComposer(parent) {
         if(accepts(el)){
             const before=generation;
             cancelAnimationFrame(frame);
+            scrollOnly=false;
             draw();
             if(before!==generation || !accepts(el))throw Error('聊天已变化，请重新打开工具');
         }
@@ -229,11 +230,15 @@ function createSafeComposer(parent) {
         frame=0;
         // History and contact lists usually scroll independently. A sticky
         // ancestor can still move the field, so compare the actual rectangles.
-        if(scrollOnly && mount===parent && !busy && !picker && !returnFocus && !host.hidden &&
-            watching===editor && editor?.isConnected && host.isConnected && url===location.href &&
+        // Plain writes check ownership and body again in deliver(), independently
+        // of painting. Modal, attachment and dispatch changes need a full paint.
+        const plainCheck=flight?.canType && !flight.caption && !flight.dispatching;
+        if(scrollOnly && mount===parent && (!busy || plainCheck) && !picker && !returnFocus && !host.hidden &&
+            watching===editor && editor?.isConnected && area?.isConnected && host.isConnected && url===location.href &&
             (!threadNode || threadNode.isConnected) && !document.hidden && connected()){
             const a=editor.getBoundingClientRect(),b=host.getBoundingClientRect();
-            if(a.width && a.height && ['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<0.5))return;
+            if(a.width && a.height && Math.abs(a.left-b.left)<0.5 && Math.abs(a.top-b.top)<0.5 &&
+                Math.abs(a.width-b.width)<0.5 && Math.abs(a.height-b.height)<0.5)return;
         }
         const el=sync(),parts=el && btSite.inlineComposer(el);
         // No replacement may arrive after closing a conversation. Release the
