@@ -42,12 +42,11 @@ function createBTComposerAdapter(messages) {
   const active = btSite.active;
   const extraSite = !!btSite.extra;
   const text = (el) => (readSendEditor(el, 'visible') ?? el?.value ?? el?.innerText ?? '').trim();
-  const visible = (el) =>
-    !!el?.isConnected &&
-    el.getClientRects().length > 0 &&
-    !el.closest('[hidden],[aria-hidden="true"],[inert]') &&
-    getComputedStyle(el).visibility !== 'hidden' &&
-    getComputedStyle(el).display !== 'none';
+  const visible = (el) => {
+    if (!el?.isConnected || el.closest('[hidden],[aria-hidden="true"],[inert]') || !el.getClientRects().length) return false;
+    const style=getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  };
   const hint = (el) =>
     ['aria-label', 'title', 'data-placeholder', 'placeholder', 'data-testid']
       .map((k) => el.getAttribute(k) || '')
@@ -57,31 +56,32 @@ function createBTComposerAdapter(messages) {
     if (btSite.editors) return btSite.editors({ visible, owned });
     return fields().filter((el) => {
       if (
-        !visible(el) ||
-        owned(el) ||
-        nonChat(el) ||
-        contactControl(el) ||
         el.disabled ||
         el.readOnly ||
-        el.parentElement?.closest(editSelector)
+        el.parentElement?.closest(editSelector) ||
+        owned(el) ||
+        !visible(el) ||
+        nonChat(el) ||
+        contactControl(el)
       )
         return false;
+      const description=hint(el);
       if (
         el.matches('input') &&
-        !/message|caption|消息|訊息|说明|說明/i.test(hint(el)) &&
+        !/message|caption|消息|訊息|说明|說明/i.test(description) &&
         !el.closest('[data-testid*="caption"],[data-testid*="compose"]')
       )
         return false;
       if (el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"]'))
         return false;
-      if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人/i.test(hint(el)))
+      if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人/i.test(description))
         return false;
       // Do not include profile fields, file inputs, filename labels or page navigation.
       return (
         !!el.closest(scopeSelector + ',footer,[data-testid*="compose"]') ||
-        /message|caption|消息|訊息|说明|說明/i.test(hint(el)) ||
+        /message|caption|消息|訊息|说明|說明/i.test(description) ||
         (extraSite &&
-          (/chat|text|聊天|短信/i.test(hint(el)) ||
+          (/chat|text|聊天|短信/i.test(description) ||
             !!el.closest(
               'gv-message-entry,[class*="composer" i],[class*="message-input" i],[class*="chat-input" i]',
             ))) ||

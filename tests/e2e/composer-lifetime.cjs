@@ -45,6 +45,12 @@ async function membership(page){
     ok.push(!current());
     next.type='text';
     ok.push(current()===next);
+    for (const label of ['Search','Verification code','Phone number','Recipient']) {
+      next.placeholder=label;
+      ok.push(!current());
+      next.placeholder='Message';
+      ok.push(current()===next);
+    }
     const modal=document.createElement('div');
     document.body.append(modal);
     ok.push(!dialog());
@@ -76,6 +82,32 @@ async function membership(page){
     return ok;
   },code.slice(start,end));
   assert.deepEqual(result,result.map(()=>true),'live editor and blocking dialog identity');
+  const history=await page.evaluate(async source=>{
+    const select=new Function('location','$$',source+'\nreturn messageElements;')(
+      new URL('https://voice.google.com/u/0/messages'),(s,root)=>[...root.querySelectorAll(s)]);
+    const parent=document.createElement('section'),list=document.createElement('article');
+    parent.append(list);document.body.append(parent);
+    list.innerHTML='<span dir="auto">before</span><div></div>';
+    const read=()=>Array.from(select(list),el=>el.textContent);
+    const result=[read()];
+    parent.setAttribute('role','row');
+    result.push(read());
+    const row=list.firstElementChild, previous=select(list);
+    row.firstChild.data='中文';
+    await Promise.resolve();
+    result.push(select(list)===previous,read());
+    row.removeAttribute('dir');
+    list.lastElementChild.className='msg-text';
+    result.push(read());
+    list.innerHTML='<div dir="auto">replacement</div>';
+    result.push(read());
+    list.replaceChildren();
+    await Promise.resolve();
+    result.push(read());
+    return result;
+  },code.slice(start,end));
+  assert.deepEqual(history,[[],['before'],true,['中文'],[''],['replacement'],[]],
+    'scroll reuses selector results, never text or rows from a recycled history');
 }
 
 async function history(browser){
