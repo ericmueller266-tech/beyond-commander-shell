@@ -15,11 +15,12 @@ function dialog(saved = 'ask', trayAvailable = true) {
   const api = { win: async () => { state.tray++; return trayAvailable; }, quit: async () => { state.quit++; } };
   const nameStart = source.indexOf('const defaultCommanderName =');
   const nameEnd = source.indexOf('async function editCommanderName()', nameStart);
-  const elements = {};
+  const elements = {lockClose:{onclick:()=>{ state.lockRequests++; }}};
+  state.lockRequests = 0;
   const { ask, rename } = vm.runInNewContext(source.slice(nameStart, nameEnd) +
     source.slice(start, end + 2) + '\n({ ask: askQuit, rename: showCommanderName })', {
     document: {}, $: id => elements[id] ??= {},
-    S: {}, api, store: { get: () => state.saved, set: (_, v) => { state.saved = v; } },
+    currentWorkspace: () => ({locked:state.locked}), api, store: { get: () => state.saved, set: (_, v) => { state.saved = v; } },
     el: (tag) => tag === 'input' ? (remember = { checked: false }) : {},
     btn: (text, click) => ({ text, click }), closeModal: choice => resolve(choice),
     openModal: (title, body, buttons) => {
@@ -35,6 +36,17 @@ function dialog(saved = 'ask', trayAvailable = true) {
   rename('');
   return { state, rename, click: (button, remember = false) => { next = {button, remember}; return ask(); } };
 }
+test('close uses the live lock state before applying a saved quit action', async () => {
+  const d = dialog('quit');
+  d.state.locked = true;
+  await d.click();
+  assert.equal(d.state.lockRequests, 1);
+  assert.equal(d.state.asked, 0);
+  assert.equal(d.state.quit, 0);
+  d.state.locked = false;
+  await d.click();
+  assert.equal(d.state.quit, 1);
+});
 test('close dialog follows the current display name and reset', async () => {
   const d = dialog();
   for (const name of ['', '  客服组  ', '🌍'.repeat(20), '']) {
