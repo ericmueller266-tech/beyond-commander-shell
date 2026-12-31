@@ -1,6 +1,6 @@
   function editors() {
     if (!active()) return [];
-    if (btSite.editors) return btSite.editors({ visible, owned });
+    if (btSite.editors) return btSite.editors({ visible, owned, fields });
     return fields().filter((el) => {
       if (
         el.disabled ||

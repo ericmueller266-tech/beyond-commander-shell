@@ -12,13 +12,12 @@ function badoo() {
     secondary,
     isSend: b => isSend(b) || !!secondary.caption(b) && secondary.send(b),
     chatPage: (target) => active() && !!target?.closest?.('form.csms-chat-composer-frame,footer,.chat-footer,[role=dialog],dialog,[aria-modal=true]'),
-    editors: ({ visible, owned }) =>
-      [
-        ...document.querySelectorAll(
-          'form.csms-chat-composer-frame textarea.csms-chat-controls-base-input-message__field,'+
-          ':is(dialog,[role=dialog],[aria-modal=true]) textarea',
-        ),
-      ].filter((el) => visible(el) && !owned(el) && !el.disabled && !el.readOnly &&
+    // A dialog or form can change roles while retaining its textarea.
+    editors: ({ visible, owned, fields }) =>
+      fields().filter(el => el.matches(
+        'form.csms-chat-composer-frame textarea.csms-chat-controls-base-input-message__field,'+
+        ':is(dialog,[role=dialog],[aria-modal=true]) textarea') &&
+        visible(el) && !owned(el) && !el.disabled && !el.readOnly &&
         (el.closest('form.csms-chat-composer-frame') || secondary.caption(el) || secondary.edit(el))),
     exemptButton: (b) =>
       b?.matches(

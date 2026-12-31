@@ -82,6 +82,53 @@ async function membership(page){
     return ok;
   },code.slice(start,end));
   assert.deepEqual(result,result.map(()=>true),'live editor and blocking dialog identity');
+  const platforms=await page.evaluate(source=>{
+    const adapterFor=new Function('location',source+'\nreturn createBTComposerAdapter(messageRules);');
+    const ok=[];
+    for(const [url,markup] of [
+      ['https://usc1.badoo.com/pt/messages/123','<form class="csms-chat-composer-frame"><textarea class="csms-chat-controls-base-input-message__field"></textarea></form>'],
+      ['https://web.telegram.org/a/','<main id="MiddleColumn"><section class="Composer"><div role="textbox" contenteditable="true" data-testid="message-input">hi</div></section></main>'],
+      ['https://web.telegram.org/k/','<main class="chat active"><section class="chat-input-main"><div role="textbox" contenteditable="true" data-chat-input-editor="tiptap" class="input-message-input">hi</div></section></main>']
+    ]){
+      document.body.innerHTML=markup;
+      const field=document.querySelector('textarea,[contenteditable]'), parent=field.parentElement;
+      const adapter=adapterFor(new URL(url));
+      const query=document.querySelectorAll.bind(document);
+      let scans=0;
+      document.querySelectorAll=selector=>{scans++;return query(selector);};
+      try{
+        for(let i=0;i<50;i++)ok.push(adapter.editors()[0]===field);
+        ok.push(scans===1);
+        const cls=parent.className;
+        parent.className='inactive';
+        ok.push(adapter.editors().length===0);
+        parent.className=cls;
+        ok.push(adapter.editors()[0]===field,scans===1);
+        const replacement=field.cloneNode(true);
+        field.replaceWith(replacement);
+        ok.push(adapter.editors()[0]===replacement,scans===2);
+        const file=document.createElement('input');
+        file.type='file';
+        const button=document.createElement('button');
+        button.append(document.createElement('img'),file);
+        parent.append(button);
+        ok.push(!adapter.hasPreview(parent));
+        const transfer=new DataTransfer();
+        transfer.items.add(new File(['test'],'file.png',{type:'image/png'}));
+        file.files=transfer.files;
+        ok.push(adapter.hasPreview(parent));
+        file.value='';
+        ok.push(!adapter.hasPreview(parent));
+        const picture=document.createElement('img');
+        parent.append(picture);
+        ok.push(adapter.hasPreview(parent));
+        picture.dataset.emoji='true';
+        ok.push(!adapter.hasPreview(parent));
+      }finally{document.querySelectorAll=query;}
+    }
+    return ok;
+  },code.slice(start,end));
+  assert.deepEqual(platforms,platforms.map(()=>true),'reuse field candidates but reread platform owner and current files');
   const history=await page.evaluate(async source=>{
     const select=new Function('location','$$',source+'\nreturn messageElements;')(
       new URL('https://voice.google.com/u/0/messages'),(s,root)=>[...root.querySelectorAll(s)]);
