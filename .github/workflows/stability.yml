@@ -62,6 +62,20 @@ jobs:
         run: |
           node --test tests/stability-registry.cjs tests/write-checks.cjs tests/performance-budget.cjs
           if [[ "$LEVEL" != load ]]; then node tests/e2e/stability-run.cjs "$LEVEL"; fi
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/nav-bench-831'
+        with:
+          ref: 22f61c3ffd245ef957e948065108642c5520bad7
+          path: baseline
+          persist-credentials: false
+      - name: Measure navigation on the same runner with the Build 831 workspace fixture
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/nav-bench-831'
+        run: |
+          (cd baseline && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node nav-probe.cjs
+          for dir in baseline . . baseline; do
+            node compare-nav.cjs "$dir/payload/resources/app/ui"
+          done
       - name: Enforce paired load and memory budgets on one runner
         if: inputs.gate || env.LEVEL == 'load'
         run: |
