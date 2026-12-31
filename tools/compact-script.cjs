@@ -9,14 +9,16 @@ function escaped(text) {
     c.length===2 ? c : '\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 }
 
-// Compare both complete syntax trees, including directive prologues and
-// implicit semicolons. Tags can observe the exact spelling of template text.
-function signature(tree, tagged = new Set()) {
+// Directives depend on the raw spelling. Tags can observe that spelling too.
+// Compare both syntax trees, including statement boundaries after ASI.
+function signature(tree, verbatim = new Set()) {
   return JSON.stringify(tree, (key,node) => {
     if (key==='start' || key==='end') return undefined;
+    if (node?.type==='ExpressionStatement' && node.directive!==undefined)
+      verbatim.add(node.expression.start);
     if (node?.type==='TaggedTemplateExpression')
-      for (const part of node.quasi.quasis) tagged.add(part.start);
-    if (node?.type==='TemplateElement' && !tagged.has(node.start))
+      for (const part of node.quasi.quasis) verbatim.add(part.start);
+    if (node?.type==='TemplateElement' && !verbatim.has(node.start))
       return {type:node.type,tail:node.tail,cooked:node.value.cooked};
     if (node?.type==='Literal' && node.regex)
       return {type:node.type,pattern:escaped(node.regex.pattern),flags:node.regex.flags};
@@ -27,14 +29,14 @@ function signature(tree, tagged = new Set()) {
 }
 
 function compactScript(source) {
-  const tokens=[], tagged=new Set();
+  const tokens=[], verbatim=new Set();
   const options={ecmaVersion:2024,allowReturnOutsideFunction:true};
   const tree=parse(source,{...options,onToken:tokens,onComment(block,text,start,end){
     // The host splits the early lock here. Keep attribution and debug directives.
     if (text===' end of early send lock ' || /^!|@license|@preserve|^# source(?:Mapping)?URL=/.test(text))
       tokens.push({type:{label:'comment'},start,end});
   }});
-  const original=signature(tree,tagged);
+  const original=signature(tree,verbatim);
   let end=0;
   const pieces=[];
   for (const token of tokens) {
@@ -46,7 +48,7 @@ function compactScript(source) {
       pieces.push(raw.replace(/[^\x00-\x7f]/gu,c=>'\\u{'+c.codePointAt(0).toString(16)+'}'));
     } else {
       const literal=kind==='string' || kind==='template' || kind==='regexp';
-      pieces.push(literal && !tagged.has(token.start) ? escaped(raw) : raw);
+      pieces.push(literal && !verbatim.has(token.start) ? escaped(raw) : raw);
     }
     end=token.end;
   }

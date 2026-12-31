@@ -33,6 +33,8 @@ test('tagged template raw spelling, license comments and the host boundary survi
   assert.equal(vm.runInNewContext(packed),'表情\\n中😄');
   assert.equal(compactScript(packed),packed);
   const identity='"\\中\\\u2028文"';
+  assert.equal(compactScript(identity),identity,'preserve directive spelling');
   assert.equal(vm.runInNewContext(compactScript(identity)),'中文');
+  assert.equal(vm.runInNewContext(compactScript('('+identity+')')),'中文');
   assert.throws(()=>compactScript('const = 1;'),SyntaxError);
 });
