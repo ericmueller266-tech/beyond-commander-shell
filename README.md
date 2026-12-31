@@ -4,6 +4,12 @@
 
 **[下载 Windows 64 位正式版](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/latest/download/BeyondCommander-Setup.exe)**　[最新版本与更新说明](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/latest)　[安装与使用指南](https://github.com/ericmueller266-tech/beyond-commander-releases#readme)　[SHA-256 校验文件](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/latest/download/installer-sha256.txt)
 
+## 第一次使用
+
+1. 点左上角「＋」添加窗口，登录后打开会话。已有窗口可从左侧切换。
+2. 核对收件人和右侧的发送语言。以英语为例，默认模式下，中文按一次回车翻译，核对后再按一次发送。纯英文或表情按一次回车就可能发出。换行用 Shift + Enter。
+3. 在「设置 → 帮助」点「开始引导」重看操作步骤，或点「使用须知」旁的「查看」查阅发送模式、下载与备份说明。
+
 ## 支持的账号和窗口
 
 - Chrome 分身、AdsPower 和比特浏览器的窗口可嵌入指挥舱，随主窗口移动和缩放。点击左侧账号即可切换。在「添加窗口」点击网站图标，会新建 Chrome 分身并打开网站。需要代理或指纹隔离时，先在 AdsPower 或比特浏览器配置，再添加对应环境。
@@ -40,7 +46,7 @@
 - 在设置的「资料与备份」中选择「从备份恢复」，可先查看将恢复的资料类别和文件数。若备份文件不可读或格式异常，请改选其他备份。恢复前先保存草稿，操作会重启指挥舱。
 - 客户跟进可记录备注、标签和跟进状态。Telegram Web、POF 和 Badoo 暂不提供客户跟进。能识别联系人时可点击备注复制全文。设置客户时区后，能确定日期和时刻的消息可显示客户当地时间。在支持的页面上，可以播放语音或视频后转写并翻译。
 - 点击新消息通知切换到对应账号，右滑关闭。窗口顶栏时区与客户时区分开设置。支持自定义壁纸、主题和桌面快捷方式。
-- 可检查启动项、网络连接和远程控制软件并生成报告。
+- 在浏览器顶栏点「下载列表」查看当前环境的最近下载和进度。点击已完成的文件可打开文件位置。到「设置 → 资料与备份 → 文件保存位置」修改保存目录。
 
 ## 安装
 
@@ -48,7 +54,7 @@
 
 - 需要 Windows 10 / 11 64 位，以及微软 Edge WebView2 运行库（Windows 11 自带，Windows 10 一般也有；没有的话启动时会提示）。
 - 默认安装在 `%LOCALAPPDATA%\Programs\BeyondCommander`，可更改路径，无需管理员权限。
-- 启动时会在本机校验授权。需要激活时，按窗口提示提供机器码，粘贴对应的授权码。
+- 安装完成后即可打开指挥舱，无需机器码或授权码。升级时无需处理旧授权文件。已设置的锁屏密码仍然有效。
 - 在「设置 → 版本与诊断」检查更新，也可以直接安装新版。卸载可使用开始菜单或 Windows 设置中的「应用」，请留意是否删除个人资料的提示。
 
 ## 异常退出和排查

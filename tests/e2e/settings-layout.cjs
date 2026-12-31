@@ -49,11 +49,43 @@ const UI = path.resolve(process.argv[2]);
     await page.getByText('选择浏览器环境',{exact:true}).waitFor();
     await page.getByText('发送中文原文',{exact:true}).waitFor();
     await page.getByText(/发送语言改为“中文”.*切回对方的语言/).waitFor();
+    const notice=page.locator('#modalBody .notice');
+    for(const text of ['Shift + Enter','绿色模式下没有翻译和发送保护','下载列表','谷歌小窗','重新载入补丁'])
+      assert.ok((await notice.textContent()).includes(text),text);
     await page.locator('#modalActions button').first().click();
     await page.evaluate(()=>{void commanderTour()});
     await page.getByText('下一步',{exact:true}).click();
     await page.getByText('查看添加选项',{exact:true}).waitFor();
     await page.getByText('退出引导',{exact:true}).click();
+    const next=page.locator('#modalActions').getByText('下一步',{exact:true});
+    const group=page.locator('.set-panel:not([hidden])');
+    for(const [step,button,id] of [[4,'查看翻译设置','translate'],[6,'查看文件保存位置','data'],[7,'查看版本与诊断','update']]){
+      if(step===4){
+        await page.evaluate(()=>{void showNotice(true);});
+        await page.getByText('认识指挥舱',{exact:true}).click();
+      }else{
+        await page.evaluate(()=>{void settings({section:'help'});});
+        await page.getByText('开始引导',{exact:true}).click();
+      }
+      for(let i=1;i<step;i++)await next.click();
+      if(step===4){
+        await page.getByText(/纯英文或表情按一次就可能发出/).waitFor();
+        await next.click();
+        await page.getByText('上一步',{exact:true}).click();
+      }
+      await page.getByText(button,{exact:true}).click();
+      await group.waitFor();
+      assert.equal(await group.getAttribute('data-group'),id,'tour should override the last settings category');
+      await page.keyboard.press('Escape');
+      await page.locator('#modalRoot').waitFor({state:'hidden'});
+    }
+    await page.evaluate(()=>{void commanderTour();});
+    for(let i=1;i<5;i++)await next.click();
+    await page.getByText('查看使用须知',{exact:true}).click();
+    await notice.waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#modalRoot').waitFor({state:'hidden'});
+    console.log('PASS first-run and help tours, draft guidance, translation, download location and diagnostics');
     page.evaluate(() => settings()).catch(() => {});
     const nav = page.locator('.settings2 .set-nav');
     await nav.waitFor();

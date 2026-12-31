@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Installer,[switch]$VerifyActivation)
+param([Parameter(Mandatory)][string]$Installer,[string]$DisposableSid)
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
@@ -32,7 +32,7 @@ if ($setup.ExitCode -ne 0) {
     throw "Setup exit $($setup.ExitCode). $detail"
 }
 $program = Join-Path $dest '出海指挥舱.exe'
-if (!(Test-Path -LiteralPath (Join-Path $dest 'BeyondGuard.dll') -PathType Leaf)) { throw 'Missing offline guard in installation' }
+if (!(Test-Path -LiteralPath (Join-Path $dest 'BeyondGuard.dll') -PathType Leaf)) { throw 'Missing asset verification library in installation' }
 if (!(Test-Path -LiteralPath $program)) { throw 'Default per-user install location missing.' }
 $manifest = Join-Path $PSScriptRoot 'expected-files.json'
 if (Test-Path -LiteralPath $manifest -PathType Leaf) {
@@ -58,6 +58,12 @@ if (Test-Path -LiteralPath $manifest -PathType Leaf) {
     $bridge = @($names -like 'Signal-web\*').Count
     Write-Output "PASS installed total=$($inventory.Count) verified=$verified extra=$($inventory.Count-$verified) patch=$patch inject=$inject ui=$ui bridge=$bridge"
 }
+function Assert-CleanInstall {
+    foreach ($name in 'license.key','license.key.bak','BeyondLicenseSigner.exe') {
+        if (Test-Path -LiteralPath (Join-Path $dest $name)) { throw "Unexpected file on a fresh install: $name" }
+    }
+}
+Assert-CleanInstall
 $child = Start-Process -FilePath $program -WorkingDirectory $dest -PassThru
 try {
     $expires = (Get-Date).AddSeconds(60)
@@ -65,24 +71,35 @@ try {
         Start-Sleep -Milliseconds 250
         $child.Refresh()
         if ($child.HasExited) { throw "First launch exited $($child.ExitCode)" }
-        if ($child.MainWindowTitle -like '*激活*') { break }
-    } while ((Get-Date) -lt $expires)
-    if ($child.MainWindowTitle -notlike '*激活*') { throw 'Activation dialog did not appear.' }
-    Write-Output 'PASS per-user setup and activation dialog'
-    if ($VerifyActivation) {
-        Write-Output '在测试窗口输入有权使用的授权码，继续验证 WebView2 主界面。'
-        $expires = (Get-Date).AddMinutes(5)
-        do {
-            Start-Sleep -Milliseconds 500
-            $child.Refresh()
-            if ($child.HasExited) { throw 'Application exited during activation' }
-            $log = Join-Path $dest 'commander.log'
+        if ($child.MainWindowTitle -match '激活|授权') { throw 'Retired activation prompt was shown' }
+        if ($child.MainWindowTitle -match '^(\(\d+\) )?出海指挥舱$' -and $child.Responding) {
             $web = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($child.Id)"
-            if ($child.MainWindowTitle -match '出海指挥舱$' -and $child.Responding -and $web) { Write-Output 'PASS activated main window and WebView2 process'; return }
-        } while ((Get-Date) -lt $expires)
-        throw 'Activated main window and WebView2 did not become ready.'
-    }
+            if ($web) {
+                Assert-CleanInstall
+                Write-Output 'PASS direct first launch with responsive main window and WebView2'
+                return
+            }
+        }
+    } while ((Get-Date) -lt $expires)
+    throw "Main window and WebView2 did not become ready. Window: $($child.MainWindowTitle)"
 } finally {
-    if (!$child.HasExited) { $null = $child.CloseMainWindow(); if (!$child.WaitForExit(5000)) { $child.Kill() } }
+    # 首次进主界面会启动独立 Signal 面板。它可能在主窗口关闭后才开始监听，
+    # 必须在临时用户注销前一并回收，不得按进程名或端口结束其他安装。
+    if ($DisposableSid -and $identity.User.Value -eq $DisposableSid -and
+        $identity.Name.Split('\')[-1] -match '^BeyondSmoke[0-9a-f]{8}$') {
+        if (!$child.HasExited) {
+            try { $child.Kill($true) } catch { if (!$child.HasExited) { throw } }
+            if (!$child.WaitForExit(10000)) { throw 'First-launch process did not exit' }
+        }
+        $remaining = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($program)) -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $program })
+        foreach ($item in $remaining) {
+            if (!$item.WaitForExit(10000)) { throw 'First-launch helper survived process-tree cleanup' }
+        }
+        Write-Output 'PASS disposable first-launch process tree closed'
+    } elseif (!$child.HasExited) {
+        $null = $child.CloseMainWindow()
+        if (!$child.WaitForExit(5000)) { $child.Kill() }
+    }
 }
 

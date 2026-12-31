@@ -4,6 +4,46 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static void CheckCommandFrames()
+    {
+        static byte[] Previous(object args, string session, bool pipe)
+        {
+            var msg = new JsonObject { ["id"] = 29, ["method"] = "Runtime.evaluate", ["params"] = J.Node(args) ?? new JsonObject() };
+            if (!string.IsNullOrEmpty(session)) msg["sessionId"] = session;
+            var raw = msg.ToJsonString(J.Opts);
+            return System.Text.Encoding.UTF8.GetBytes(pipe ? raw + "\0" : raw);
+        }
+        static byte[] Encode(object args, string session, bool pipe) =>
+            Cdp.EncodeCommand(29, "Runtime.evaluate", args, session, pipe);
+        var parent = new JsonObject { ["fields"] = new JsonObject { ["body"] = "草稿\0\n🥹", ["flag"] = true } };
+        var large = new { expression = new string('a', 1024 * 1024) + "\n'中文😊'", contextId = 42, returnByValue = true };
+        object[] cases = [null, new { }, parent["fields"], new { body = "a\nb\r\n\"🥹\"\0", n = (int?)null, values = new[] { 0.5, -1.0 } }];
+        foreach (bool pipe in new[] { false, true })
+        {
+            foreach (string session in new[] { null, "", "会话-12" })
+                foreach (object args in cases)
+                    if (!Encode(args, session, pipe).AsSpan().SequenceEqual(Previous(args, session, pipe)))
+                        throw new Exception("CDP parameters, escaping or framing changed");
+            var frozen = Encode(parent["fields"], null, pipe);
+            parent["fields"]["flag"] = false;
+            if (!frozen.AsSpan().SequenceEqual(Previous(new { body = "草稿\0\n🥹", flag = true }, null, pipe)))
+                throw new Exception("CDP frame retained mutable parameters");
+            parent["fields"]["flag"] = true;
+            if (!Encode(large, "session", pipe).AsSpan().SequenceEqual(Previous(large, "session", pipe)))
+                throw new Exception("large CDP frame changed");
+            static long Allocated(Func<byte[]> make)
+            {
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 3; i++) GC.KeepAlive(make());
+                return (GC.GetAllocatedBytesForCurrentThread() - start) / 3;
+            }
+            long before = Allocated(() => Previous(large, "session", pipe));
+            long after = Allocated(() => Encode(large, "session", pipe));
+            if (after >= before) throw new Exception("large CDP request allocation did not improve");
+            Console.WriteLine($"PASS CDP 1 MiB frame pipe={pipe} allocated bytes {before} -> {after}");
+        }
+    }
+
     static async Task CheckFrameDelivery()
     {
         var queue = new Queue<Action>();
@@ -47,6 +87,7 @@ internal static partial class Core
 
     static async Task CheckEditorReader()
     {
+        CheckCommandFrames();
         await CheckFrameDelivery();
         const string first="28d8b817-18a5-4416-9386-05f154000001", second="28d8b817-18a5-4416-9386-05f154000002";
         var calls=new List<(string Method,JsonNode Data)>();

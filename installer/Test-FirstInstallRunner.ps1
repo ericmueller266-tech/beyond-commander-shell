@@ -27,23 +27,23 @@ try {
     if (!(Get-LocalGroupMember $group | Where-Object SID -eq $user.SID)) { Add-LocalGroupMember $group -Member $user }
     & icacls $root /grant ("*" + $user.SID.Value + ':(OI)(CI)M') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Test folder ACL failed' }
-    $verify = if ($env:BEYOND_TEST_LICENSE) { ' -VerifyActivation' } else { '' }
-    $script = "try { & '$root\Test-FirstInstall.ps1' -Installer '$root\BeyondCommander-Setup.exe'$verify | Out-File '$root\result.txt'; exit 0 } catch { `$_ | Out-File '$root\error.txt'; exit 1 }"
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $script = "try { & '$root\Test-FirstInstall.ps1' -Installer '$root\BeyondCommander-Setup.exe' -DisposableSid '$($user.SID.Value)' | Out-File '$root\result.txt'; exit 0 } catch { `$_ | Out-File '$root\error.txt'; exit 1 }"
+    # 备用登录的命令行有长度限制。把路径和临时用户 SID 留在测试目录内。
+    $entry = Join-Path $root 'Invoke-FirstInstall.ps1'
+    Set-Content -LiteralPath $entry -Value $script -Encoding utf8
     $service = Get-Service seclogon
     if ($service.StartType -eq 'Disabled') { Set-Service seclogon -StartupType Manual }
     if ($service.Status -ne 'Running') { Start-Service seclogon }
     $credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
-    $verifyArg = if ($env:BEYOND_TEST_LICENSE) { '-VerifyActivation' } else { $null }
-    $args = @('-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',$encoded)
+    $args = @('-NoLogo','-NoProfile','-NonInteractive','-File',('"' + $entry + '"'))
     $child = Start-Process -FilePath (Get-Command pwsh.exe).Source -Credential $credential -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -ArgumentList $args -PassThru
     if (!$child.WaitForExit(360000)) { throw 'Timed out waiting for standard user installer test' }
     if (Test-Path "$root\error.txt") { Get-Content "$root\error.txt"; throw 'Fresh profile smoke test failed' }
-    if ($env:BEYOND_TEST_LICENSE) {
-        if ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS activated main window and WebView2 process' -Quiet)) { throw "Activated first-install test incomplete ($($child.ExitCode))" }
-    } elseif ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS per-user setup and activation dialog' -Quiet)) { throw "Fresh profile test incomplete ($($child.ExitCode))" }
+    if ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS direct first launch with responsive main window and WebView2' -Quiet)) { throw "Fresh profile test incomplete ($($child.ExitCode))" }
     $result = Get-Content "$root\result.txt"
     $result
+    if (!($result -contains 'PASS disposable first-launch process tree closed')) { throw 'First-launch teardown was not verified' }
+    if (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue) { throw 'Signal panel port still in use after first-launch teardown' }
     $inventory = @($result -match '^PASS installed total=\d+ verified=\d+ extra=\d+ patch=\d+ inject=\d+ ui=\d+ bridge=\d+$')
     if ($inventory.Count -ne 1) { throw 'Missing first-install inventory' }
     Write-Host "::notice title=First install::$($inventory[0])"

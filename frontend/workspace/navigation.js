@@ -111,6 +111,35 @@ window.addEventListener('commander-icon',e=>{
   renderedStrip=null;
   if(navState)renderNav(navState);
 });
+// 单个按钮只保留自己的目标和所属窗口，避免闭包长期引用整排旧标签及图标。
+function makeNavTab(t,owner,selected) {
+  const b = el('button', { class: 'nav-tab' + (t.pinId ? ' pinned' : '') + (selected ? ' active' : ''), role: 'tab', title: t.title + (t.url ? '\n' + t.url : '') });
+  b.setAttribute('aria-selected', String(selected));
+  b.setAttribute('aria-label', (t.title || '新标签页') + (t.pinId ? '，已固定' : ''));
+  b.addEventListener('contextmenu',e=>navTabMenu(e,owner,t));
+  const letter = () => el('span', { class: 'ico letter', 'aria-hidden': 'true', text: ((t.title || t.url || '?').replace(/^\(\d+\+?\)\s*/, '').trim()[0] || '?').toUpperCase() });
+  const ownPage=t.url==='https://beyond-commander.invalid/home.html'||/^http:\/\/127\.0\.0\.1:\d+\/\?chat=1(?:&|$)/.test(t.url);
+  const icon=t.customIcon||(ownPage&&commanderIcon?{img:commanderIcon}:null);
+  if (icon && !icon.img) {
+    const mark=letter();
+    if (icon.text) mark.textContent=icon.text;
+    if (icon.bg) { mark.style.background=icon.bg; mark.style.color='white'; }
+    b.append(mark);
+  } else if (icon?.img || t.icon) { const img = el('img', { class: 'ico', src: icon?.img || t.icon, alt: '' }); img.addEventListener('error', () => img.replaceWith(letter())); b.append(img); } else b.append(letter());
+  if (t.pinId) {
+    bindPinnedButton(b,owner,t.pinId);
+    b.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
+    return b;
+  }
+  const parts = document.importNode(navTabParts.content,true);
+  parts.firstElementChild.textContent = t.title || t.url || '新标签页';
+  const x = parts.lastElementChild;
+  x.addEventListener('click', e => { e.stopPropagation(); api.nav('close', {tabId:owner,value:t.id}); });
+  b.append(parts);
+  b.addEventListener('click', () => api.nav('tab', {tabId:owner,value:t.id}));
+  b.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); api.nav('close', {tabId:owner,value:t.id}); } });   // 鼠标中键关闭
+  return b;
+}
 function renderNav(v) {
   navState = v;
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
@@ -161,35 +190,20 @@ function renderNav(v) {
     return;
   }
   box.classList.toggle('single', tabs.length <= 1);
-  box.replaceChildren(...tabs.map(t => {
-    const selected = !!t.id && t.id===v.active;
-    const b = el('button', { class: 'nav-tab' + (t.pinId ? ' pinned' : '') + (selected ? ' active' : ''), role: 'tab', title: t.title + (t.url ? '\n' + t.url : '') });
-    b.setAttribute('aria-selected', String(selected));
-    b.setAttribute('aria-label', (t.title || '新标签页') + (t.pinId ? '，已固定' : ''));
-    b.addEventListener('contextmenu',e=>navTabMenu(e,v.tabId,t));
-    const letter = () => el('span', { class: 'ico letter', 'aria-hidden': 'true', text: ((t.title || t.url || '?').replace(/^\(\d+\+?\)\s*/, '').trim()[0] || '?').toUpperCase() });
-    const ownPage=t.url==='https://beyond-commander.invalid/home.html'||/^http:\/\/127\.0\.0\.1:\d+\/\?chat=1(?:&|$)/.test(t.url);
-    const icon=t.customIcon||(ownPage&&commanderIcon?{img:commanderIcon}:null);
-    if (icon && !icon.img) {
-      const mark=letter();
-      if (icon.text) mark.textContent=icon.text;
-      if (icon.bg) { mark.style.background=icon.bg; mark.style.color='white'; }
-      b.append(mark);
-    } else if (icon?.img || t.icon) { const img = el('img', { class: 'ico', src: icon?.img || t.icon, alt: '' }); img.addEventListener('error', () => img.replaceWith(letter())); b.append(img); } else b.append(letter());
-    if (t.pinId) {
-      bindPinnedButton(b,v.tabId,t.pinId);
-      b.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
-      return b;
+  // 只复用同一窗口、同一位置且内容未变的按钮。切换窗口时重新绑定所有操作。
+  if(before && before.tabId===v.tabId && box.childElementCount===before.tabs.length){
+    const shared=Math.min(tabs.length,before.tabs.length);
+    for(let i=0;i<shared;i++){
+      const t=tabs[i],selected=!!t.id && t.id===v.active,b=box.children[i];
+      if(!sameTab(t,before.tabs[i]))b.replaceWith(makeNavTab(t,v.tabId,selected));
+      else if(!!t.id && selected!==(t.id===before.active)){
+        b.classList.toggle('active',selected);
+        b.setAttribute('aria-selected',String(selected));
+      }
     }
-    const parts = document.importNode(navTabParts.content,true);
-    parts.firstElementChild.textContent = t.title || t.url || '新标签页';
-    const x = parts.lastElementChild;
-    x.addEventListener('click', e => { e.stopPropagation(); api.nav('close', {tabId:v.tabId,value:t.id}); });
-    b.append(parts);
-    b.addEventListener('click', () => api.nav('tab', {tabId:v.tabId,value:t.id}));
-    b.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); api.nav('close', {tabId:v.tabId,value:t.id}); } });   // 鼠标中键关闭
-    return b;
-  }));
+    while(box.childElementCount>tabs.length)box.lastElementChild.remove();
+    if(tabs.length>shared)box.append(...tabs.slice(shared).map(t=>makeNavTab(t,v.tabId,!!t.id && t.id===v.active)));
+  }else box.replaceChildren(...tabs.map(t=>makeNavTab(t,v.tabId,!!t.id && t.id===v.active)));
   renderedStrip={tabId:v.tabId,tabs,active:v.active};
   box.dataset.selected = JSON.stringify([v.tabId,v.active]);
 }

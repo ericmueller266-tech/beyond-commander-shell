@@ -27,10 +27,11 @@ foreach(var host in new[]{"evilbadoo.com","badoo.com.evil.com","-us.badoo.com","
     if(chatUrl.IsMatch($"https://{host}/messages/42"))throw new Exception("Invalid Badoo host");
 Console.WriteLine("PASS Badoo regional host and chat URL boundaries");
 var guard=cdp.Assembly.GetType("BeyondShell.GuardClient",true)!;
-if(guard.GetMethod("Authorize",BindingFlags.NonPublic|BindingFlags.Static)!=null ||
-    cdp.Assembly.GetType("BeyondShell.License",true)!.GetMethod("Verify")==null)
-    throw new Exception("Ordinary builds must not require a separately published guard");
-Console.WriteLine("PASS ordinary build keeps offline managed verification");
+if(guard.GetMethod("VerifyAsset",BindingFlags.NonPublic|BindingFlags.Static)!=null ||
+    guard.GetMethod("ReadAsset",BindingFlags.NonPublic|BindingFlags.Static)==null ||
+    cdp.Assembly.GetType("BeyondShell.License")!=null || cdp.Assembly.GetType("BeyondShell.LicenseGate")!=null)
+    throw new Exception("Ordinary builds must load assets without native or activation dependencies");
+Console.WriteLine("PASS ordinary build keeps independent asset loading");
 var client=Activator.CreateInstance(cdp,(Action<string>)(_=>{}));
 var quotaType=cdp.Assembly.GetType("BeyondShell.AiBalance",true)!;
 object Quota(string method,params object[] args)=>quotaType.GetMethod(method,BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,args)!;

@@ -16,6 +16,10 @@ on:
         options: [smoke, nightly, weekly, load]
         default: nightly
         required: true
+      compare_bundle:
+        description: 'For refactors, compare packaged UI and injection files byte for byte with the latest release'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,7 +43,7 @@ jobs:
           node-version: 22
       # On main, comparing against the branch itself would hide a regression.
       - name: Resolve the previous release for non-PR builds
-        if: (inputs.gate || env.LEVEL == 'load') && github.event_name != 'pull_request'
+        if: (inputs.gate || inputs.compare_bundle || env.LEVEL == 'load') && github.event_name != 'pull_request'
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,11 +52,22 @@ jobs:
           [[ "$tag" =~ ^build-[0-9]+$ ]] || exit 1
           echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        if: inputs.gate || env.LEVEL == 'load'
+        if: inputs.gate || inputs.compare_bundle || env.LEVEL == 'load'
         with:
           ref: ${{ github.event.pull_request.base.sha || steps.release.outputs.ref }}
           path: comparison
           persist-credentials: false
+      - name: Compare shipped browser files with the same release notes
+        if: inputs.compare_bundle
+        run: |
+          echo "Comparing $(git -C comparison rev-parse HEAD) with $GITHUB_SHA"
+          # Isolate both builds, including the release notes embedded in the workspace.
+          cp -R comparison "$RUNNER_TEMP/base"
+          cp tools/assets/update-notes.txt "$RUNNER_TEMP/base/tools/assets/update-notes.txt"
+          node "$RUNNER_TEMP/base/tools/build-patch-bundle.cjs" "$RUNNER_TEMP/reference/patch"
+          node tools/build-patch-bundle.cjs "$RUNNER_TEMP/candidate/patch"
+          diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/candidate"
+          echo "Identical files: $(find "$RUNNER_TEMP/reference" -type f | wc -l)"
       - name: Prepare disposable browser and injection bundle
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1

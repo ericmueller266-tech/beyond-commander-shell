@@ -10,7 +10,7 @@ const {attach}=require('./inject-host.cjs');
   const app=require('node:path').resolve(process.argv[2],'..');
   const translated=fs.readFileSync(app+'/contentscript/wbx-translate.js','utf8');
   const runtime=fs.readFileSync(app+'/inject/bt-runtime.js','utf8');
-  const voice=['secondary','google-voice'].map(name=>fs.readFileSync('frontend/adapters/'+name+'.js','utf8')).join('\n');
+  const voice=['secondary','google-voice'].map(name=>require('../../tools/frontend-source.cjs').staticSource('adapters/'+name+'.js')).join('\n');
   await page.addScriptTag({content:voice+'\nconst clean=t=>t; window.readVoiceBody=googleVoice().messages().voiceBody;'});
   await page.setContent('<div id="msg"><span class="cdk-visually-hidden">Your message</span><img><span>Hi</span><time>11:30</time><div data-tr-owned>译文</div></div><div id="photo"><img><span class="attachment">Photo</span></div>');
   assert.equal(await page.locator('#msg').evaluate(el=>window.readVoiceBody(el)),'Hi');

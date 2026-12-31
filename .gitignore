@@ -8,6 +8,7 @@ publish/
 *.key
 授权私钥.key
 license.key
+license.key.bak
 授权记录.txt
 signer-publish/
 /stability-results-*/

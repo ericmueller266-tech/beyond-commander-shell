@@ -37,9 +37,9 @@
     <Compile Remove="src/NativeGuard/**" />
     <None Remove="src/NativeGuard/**" />
     <EmbeddedResource Remove="src/NativeGuard/**" />
-    <Compile Remove="tests\**;installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
-    <None Remove="installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
-    <EmbeddedResource Remove="installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
+    <Compile Remove="tests\**;installer\**;payload\**;stage\**;out\**;installer-out\**" />
+    <None Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
+    <EmbeddedResource Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
     <!-- The startup lock must still be available when the installed patch files cannot be read. -->
     <EmbeddedResource Include="payload/resources/app/patch/contentscript/wbx-input-lock.js" LogicalName="Beyond.ChatInputLock" Condition="Exists('payload/resources/app/patch/contentscript/wbx-input-lock.js')" />
   </ItemGroup>

@@ -53,7 +53,8 @@
         body.id = 'wa-crm-body';
     }
 
-    function updateToggleVisibility() {
+    let toggleStyle;
+    function updateToggleVisibility(name) {
         if (!toggle) return;
         if (CRM_SITE === 'wa') {
             const header = document.querySelector('#main header');
@@ -62,9 +63,12 @@
             return;
         }
         // Messenger / Instagram 没有稳定的标题栏可挂：用悬浮按钮，只在打开了具体会话时显示。
-        const open = !!getCurrentName();
+        const open = !!(name ?? getCurrentName());
         if (!open && !collapsed) collapsePanel();
         if (toggle.parentElement !== document.documentElement) document.documentElement.append(toggle);
-        const css = CRM_FLOAT_STYLE + (open ? '' : ';display:none');
-        if (toggle.style.cssText !== css) toggle.style.cssText = css;
+        // Chromium serializes lengths, colors and whitespace differently from
+        // the source. Compare its own serialization and repair site overrides.
+        if (toggleStyle?.open === open && toggle.style.cssText === toggleStyle.css) return;
+        toggle.style.cssText = CRM_FLOAT_STYLE + (open ? '' : ';display:none');
+        toggleStyle = {open,css:toggle.style.cssText};
     }

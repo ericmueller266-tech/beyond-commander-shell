@@ -78,6 +78,9 @@ internal static partial class Core
         if (mode==='form') return checked('');
         if (!el.getClientRects().length) invalid('unavailable');
         // Recheck the committed model in the dispatch task. An inspection without a submitter needs no event listeners.
+        // A single local snapshot may need both forms. Never reuse it across
+        // events or for host verification, model checks or submission.
+        if (mode==='draftPair' && (typeof tag==='string' || control!==undefined)) invalid('unavailable');
         const commitProof=mode==='committed';
         if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
@@ -116,6 +119,7 @@ internal static partial class Core
         if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
           const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
+          if (mode==='draftPair') return {raw:value,text:value};
           if (mode==='raw' || mode==='visible') return checked(value);
           if (value!==el.value) invalid('mismatch');
           const controlled=probe(()=>reactProps()?.value);
@@ -166,6 +170,7 @@ internal static partial class Core
         const display = dom(el);
         if (mode === 'raw') return display;
         const visible = normalize(display);
+        if (mode==='draftPair') return {raw:display,text:visible};
         if (mode === 'visible') return checked(visible);
         // A readable model is independent evidence. Never discard a
         // mismatch because a different binding is absent or throws.

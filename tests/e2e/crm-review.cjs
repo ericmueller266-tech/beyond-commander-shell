@@ -78,6 +78,30 @@ async function review(browser){
       }
       for(const merge of [true,false]){
         await open();
+        if(merge){
+          // A detached floating control should be reattached without repainting
+          // its unchanged style. A genuine external change must still be fixed.
+          const toggle=page.locator('#wa-crm-toggle');
+          await toggle.evaluate(el=>{
+            window.toggleWrites=0;
+            window.toggleObserver=new MutationObserver(rows=>{window.toggleWrites+=rows.length;});
+            window.toggleObserver.observe(el,{attributes:true,attributeFilter:['style']});
+            window.testToggle=el;
+            el.remove();
+            document.querySelector('main').title='refreshed';
+          });
+          await page.waitForFunction(()=>window.testToggle.isConnected);
+          const {writes,css}=await toggle.evaluate(el=>{
+            window.toggleObserver.disconnect();
+            const css=el.style.cssText;
+            el.style.right='500px';
+            document.querySelector('main').title='restyle';
+            return {writes:window.toggleWrites,css};
+          });
+          assert.ok(css);
+          assert.equal(writes,0,mode+' stable CRM toggle');
+          await page.waitForFunction(css=>window.testToggle.style.cssText===css,css);
+        }
         const show=()=>button(panel,merge?'找回记录':'查看所有客户').click();
         const dialog=page.locator(merge?'#crm-recover':'#crm-overlay');
         const row=dialog.locator('.crm-list-item',{hasText:'Other'});

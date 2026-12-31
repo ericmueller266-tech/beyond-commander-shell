@@ -1,4 +1,4 @@
-async function settings() {
+async function settings({section} = {}) {
   const translationFooter=[];
   const closeAction = el('select', { 'aria-label': '点击关闭按钮时' },
     ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
@@ -57,7 +57,7 @@ async function settings() {
     el('div', { class: 'set-sec' }, el('h4', { text: '帮助' }),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱使用引导' }), btn('开始引导', () => closeModal('tour'))),
       el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
-        el('small', { text: '指挥舱和其他翻译器的区别、为什么用 AdsPower 和比特做指纹隔离、Signal 怎么用。' }))),
+        el('small', { text: '查看发送模式、草稿保护、下载列表、资料备份和 Signal 使用方法。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
       CommanderAppearance.wallpaperRow(),
       CommanderAppearance.sharedWallRow(),
@@ -93,7 +93,7 @@ async function settings() {
     el('div', { class: 'set-sec' }, el('h4', { text: '更新与诊断' }),
       el('div', { class: 'setrow' }, el('b', { text: '导出诊断包' }), btn('导出…', () => closeModal('diag')),
         el('small', { text: '用于排查故障，包含日志摘要、版本号和浏览器状态。此文件不能用来恢复设置或聊天记录。' }))),
-  ]), translationFooter, true);
+  ], section), translationFooter, true);
   if (v === 'aiKeys') return aiKeysPanel();
   if (v === 'signalAccounts') return signalSettings();
   if (v === 'brandName') await editCommanderName();

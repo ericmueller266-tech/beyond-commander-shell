@@ -60,6 +60,50 @@ function layout(site,contextTest=false){
      console.log('PASS flat history warning, single Han and recycled messages with translation off');
    }finally{await p.close();delete store[key];}
  }
+ for(const site of ['www.pof.com/inbox','voice.google.com/u/0/messages?itemId=demo']){
+   if(process.env.ONLY&&!site.includes(process.env.ONLY))continue;
+   const p=await b.newPage(),url='https://'+site,key='gm:translate:chat-tr-all-v3:'+new URL(url).origin;
+   const assert=require('node:assert/strict');
+   store[key]={lang:'en',bubble:'off',draft:'off',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+   try{
+     const html=layout(site).replace(/<\/(ul|gv-message-list)>/,'<li>History</li>'.repeat(140)+'</$1>');
+     await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:html}):r.abort());
+     await attach(await p.context().newCDPSession(p),[]);
+     await p.goto(url);
+     await p.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+     const body=p.locator('li.outgoing .native :is(p,gv-annotation)').first();
+     const warning=p.locator('li.outgoing [data-bt-han-warning]');
+     await body.scrollIntoViewIfNeeded();
+     await body.evaluate(n=>n.firstChild.data='普通中文');
+     await warning.waitFor({timeout:8000});
+     await body.evaluate(n=>n.firstChild.data='English');
+     await warning.waitFor({state:'detached',timeout:8000});
+     await body.evaluate(n=>n.firstChild.data='𠀀测试');
+     await warning.waitFor({timeout:8000});
+     assert.equal(await warning.count(),1);
+     await body.evaluate(n=>n.firstChild.data='Emoji');
+     await warning.waitFor({state:'detached',timeout:8000});
+     await body.evaluate(n=>{
+       const img=document.createElement('img');
+       img.className='emoji';img.width=16;img.height=16;img.alt='中文';
+       n.append(img);
+     });
+     await warning.waitFor({timeout:8000});
+     await body.evaluate(n=>n.querySelector('img').remove());
+     await warning.waitFor({state:'detached',timeout:8000});
+     await body.evaluate(async n=>{
+       const canvas=document.createElement('canvas');
+       canvas.width=canvas.height=16;
+       const img=new Image(16,16);
+       img.className='emoji';img.alt='中文';img.src=canvas.toDataURL();
+       await img.decode();
+       n.append(img);
+     });
+     await warning.waitFor({timeout:8000});
+     assert.equal(await p.evaluate(()=>sends),0);
+     console.log('PASS long history warning after row reuse',site);
+   }finally{await p.close();delete store[key];}
+ }
  if(!process.env.ONLY||'web.whatsapp.com/'.includes(process.env.ONLY)){
    const p=await b.newPage(),url='https://web.whatsapp.com/',key='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
    const assert=require('node:assert/strict'),requests=[];

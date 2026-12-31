@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Win32.SafeHandles;
 
@@ -17,7 +18,8 @@ internal sealed class Cdp
     bool closed;
     readonly Dictionary<int, (TaskCompletionSource<JsonNode> tcs, JsTimer timer, string method)> waiting = new();
     readonly List<Action<JsonNode>> listeners = new();
-    readonly Action<string> write;
+    readonly Action<byte[]> write;
+    readonly bool pipeFrames;
     public Action onClose;
 
     // main.js 给连接对象临时挂的东西
@@ -49,7 +51,22 @@ internal sealed class Cdp
     public bool schemeFixLogged;                              // R50：深浅色被清掉、重设过一次（只记一次日志）
     public string themeRetryScheme;                           // R14：这个主题已经在后台补过一次
 
-    public Cdp(Action<string> write) { this.write = write; }
+    public Cdp(Action<string> write) : this(bytes => write(Encoding.UTF8.GetString(bytes)), false) { }
+    Cdp(Action<byte[]> write, bool pipeFrames) { this.write = write; this.pipeFrames = pipeFrames; }
+
+    // 在入队前固定本次参数，队列不持有调用方的可变对象。直接写 UTF-8，
+    // 避免注入脚本和媒体响应在界面线程生成等大的 JSON 树和 UTF-16 字符串。
+    static readonly object EmptyParams = new();
+    internal static byte[] EncodeCommand(int id, string method, object prms, string sessionId, bool pipe)
+    {
+        if (prms is null or JsonElement { ValueKind: JsonValueKind.Null }) prms = EmptyParams;
+        var bytes = string.IsNullOrEmpty(sessionId)
+            ? JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = prms }, J.Opts)
+            : JsonSerializer.SerializeToUtf8Bytes(new { id, method, @params = prms, sessionId }, J.Opts);
+        // Chrome 管道要求末尾的零字节与正文一起写出，WebSocket 使用独立文本帧。
+        if (pipe) Array.Resize(ref bytes, checked(bytes.Length + 1));
+        return bytes;
+    }
 
     public bool Closed => closed;
 
@@ -64,9 +81,7 @@ internal sealed class Cdp
         waiting[id] = (tcs, timer, method);
         try
         {
-            var msg = new JsonObject { ["id"] = id, ["method"] = method, ["params"] = J.Node(prms) ?? new JsonObject() };
-            if (!string.IsNullOrEmpty(sessionId)) msg["sessionId"] = sessionId;
-            write(msg.ToJsonString(J.Opts));
+            write(EncodeCommand(id, method, prms, sessionId, pipeFrames));
         }
         catch (Exception e) { Fail(e); }
         return tcs.Task;
@@ -153,11 +168,11 @@ internal sealed class Cdp
         }
         var outQ = new BlockingCollection<byte[]>();
         Cdp api = null;
-        api = new Cdp(raw =>
+        api = new Cdp(bytes =>
         {
-            try { outQ.Add(Encoding.UTF8.GetBytes(raw + "\0")); }
+            try { outQ.Add(bytes); }
             catch (InvalidOperationException) { Disconnected(); } // includes ObjectDisposedException
-        });
+        }, pipeFrames: true);
         void Exited(object sender, EventArgs e) => Disconnected();
         api.onClose = () =>
         {
@@ -223,11 +238,11 @@ internal sealed class Cdp
         }
         var queue = System.Threading.Channels.Channel.CreateUnbounded<byte[]>(
             new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
-        var api = new Cdp(raw =>
+        var api = new Cdp(bytes =>
         {
-            if (!queue.Writer.TryWrite(Encoding.UTF8.GetBytes(raw)))
+            if (!queue.Writer.TryWrite(bytes))
                 throw new IOException("调试连接已断开");
-        });
+        }, pipeFrames: false);
         var stop = new CancellationTokenSource();
         int workers = 2;
         void Stop()

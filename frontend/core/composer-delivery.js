@@ -23,8 +23,11 @@
         const current=()=>sync(undefined,s)===el && start===generation && s.url===location.href && s.config===configRev &&
             s.epoch===epoch && s.safe(plainOnly) &&
             !composing && gate.revision()===seq && ready(el) && (!committed || commitProof || el.matches(modelEditor));
-        const unchanged=()=>current() && visible(el) && readSendEditor(el,'visible')===s.text &&
-            readSendEditor(el,'raw')===s.raw;
+        const unchanged=()=>{
+            if(!current() || !visible(el))return false;
+            const pair=readSendEditor(el,'draftPair');
+            return !!pair && pair.text===s.text && pair.raw===s.raw;
+        };
         if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
         if(cfg.sendMode==='strict' && !window.confirm((editing?'确认保存以下修改？':'确认发送以下内容？')+'\n\n'+text))return;
         busy=true;
@@ -81,8 +84,9 @@
                     // across an IME wait, a recovered draft or a changed surface.
                     const empty=reuseEmpty && !read(el).occupied ? s : await clearWebDraft(el,s,current,handoff);
                     if(ime)await waitForInput();
-                    if(!current() || read(el).occupied || readSendEditor(el,'raw')!==empty.raw ||
-                        !handoff.active())throw Error();
+                    if(!current())throw Error();
+                    const afterClear=read(el);
+                    if(afterClear.occupied || afterClear.raw!==empty.raw || !handoff.active())throw Error();
                 }
                 failure='写入网页失败';
                 if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();

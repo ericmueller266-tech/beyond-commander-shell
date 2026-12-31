@@ -15,42 +15,8 @@ const __NS = 'crm';
 // 上次初始化失败（标记为 'failed'）的允许重新跑一遍
 if ((globalThis.__btLoaded ||= {}).crm && globalThis.__btLoaded.crm !== 'failed') return;
 globalThis.__btLoaded.crm = Date.now();
-const __btWrite = async request => {
-  const result = await chrome.runtime.sendMessage({channel:'__bt_store_v41',request});
-  if (!result?.ok) throw Error(result?.error || '后台未完成保存，请重启软件后重试');
-  return result;
-};
-
-// Only load this module's existing keys; do not copy the whole Wavebox profile into a page content script.
-const __storageKeys = ['gm:crm:wa-crm-data'];
-// #include core/storage-listen.js
-let refreshActiveContact;
-const __store = await chrome.storage.local.get(__storageKeys);
-listenStorage(chrome.storage.onChanged, __storageKeys, (ch, area) => {
-  const key = __storageKeys[0];
-  if (area !== 'local' || !ch[key]) return;
-  if ('newValue' in ch[key]) __store[key] = ch[key].newValue;
-  else delete __store[key];
-  refreshActiveContact?.();
-});
-const __k = k => 'gm:' + __NS + ':' + k;
-const GM_setClipboard = text => globalThis.btCopyText(text);
-const GM = { xmlHttpRequest: o => {
-  const port = chrome.runtime.connect({ name: '__wbx_gm_xhr' });
-  let done = false;
-  const end = () => { done = true; try { port.disconnect(); } catch {} };
-  port.onMessage.addListener(m => {
-    if (done) return;
-    end();
-    if (m.type === 'load') o.onload && o.onload({ status: m.status, statusText: m.statusText, responseText: m.text, finalUrl: m.url });
-    else if (m.type === 'timeout') o.ontimeout && o.ontimeout();
-    else if (m.type === 'abort') o.onabort && o.onabort();
-    else o.onerror && o.onerror({ error: m.error });
-  });
-  port.onDisconnect.addListener(() => { if (!done) { done = true; o.onerror && o.onerror({ error: 'disconnected' }); } });
-  port.postMessage({ method: o.method || 'GET', url: o.url, headers: o.headers || {}, data: o.data, timeout: o.timeout || 0 });
-  return { abort() { if (done) return; end(); o.onabort && o.onabort(); } };
-} };
+// #include crm/store-sync.js
+// #include crm/request.js
 (() => {
     'use strict';
 
@@ -86,53 +52,9 @@ const GM = { xmlHttpRequest: o => {
 
 // #include crm/contact-storage.js
 
-    function stopTimer() {
-        clearInterval(timeInterval);
-        timeInterval = null;
-    }
+// #include crm/panel-state.js
 
-    function collapsePanel() {
-        collapsed = true;
-        panel?.classList.add('collapsed');
-        stopTimer();
-        flushSession();
-        syncCrmState();
-    }
-    // Beyond 侧边栏：右侧“客户”按钮通过事件打开/收起本面板；面板状态写在 <html data-bt-crm> 上，用于停靠布局。
-    function syncCrmState() {
-        const root = document.documentElement, v = collapsed ? '' : 'open';
-        if ((root.getAttribute('data-bt-crm') || '') === v) return;
-        if (v) root.setAttribute('data-bt-crm', v); else root.removeAttribute('data-bt-crm');
-        try { document.dispatchEvent(new CustomEvent('bt-crm-state', { detail: v })); } catch {}
-    }
-    document.addEventListener('bt-crm-command', e => {
-        const cmd = e.detail;
-        try { ensureUI(); } catch { return; }
-        if (!panel) return;
-        const open = cmd === 'open' || (cmd === 'toggle' && collapsed);
-        if (open === !collapsed) return;
-        if (open) { collapsed = false; panel.classList.remove('collapsed'); refresh(); syncCrmState(); }
-        else collapsePanel();
-    });
-
-    // ===== 弹层 =====
-    function openOverlay(id, maxWidth) {
-        document.querySelectorAll('[data-crm-overlay]').forEach(n => n.remove());
-        const overlay = make('div', null, document.documentElement);
-        overlay.id = id;
-        overlay.setAttribute('data-crm-overlay', '1');
-        overlay.setAttribute(OWNED, '1');
-        overlay.className = 'crm-overlay';
-        const box = make('div', null, overlay);
-        box.className = 'crm-dialog';
-        box.style.maxWidth = maxWidth + 'px';
-        overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
-        return { overlay, box };
-    }
-
-    document.addEventListener('keydown', e => {
-        if (e.key === 'Escape') document.querySelectorAll('[data-crm-overlay]').forEach(n => n.remove());
-    }, true);
+// #include crm/overlay.js
 
 // #include crm/contact-directory.js
 // #include crm/contact-import.js
@@ -144,23 +66,7 @@ const GM = { xmlHttpRequest: o => {
     const {formatTime,customerClock,validTz}=createCustomerTime();
     const {fetchWeather,cityViews,cityCondition,crmCityInfo,crmRenderCity}=createCityInfo(options=>GM.xmlHttpRequest(options),make);
 
-    function getStyles() {
-        const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const bg = dark ? '#1b2028' : '#f6f8fb';
-        const text = dark ? '#e2e9f3' : '#243247';
-        const text2 = dark ? '#a1aec0' : '#68778c';
-        const border = dark ? '#364150' : '#e1e7ef';
-        const accent = '#1a73e8';
-
-        return `
-// #include crm/panel.css
-`;
-    }
-
-    function applyTheme() {
-        const styleEl = document.getElementById('wa-crm-style');
-        if (styleEl) styleEl.textContent = getStyles();
-    }
+// #include crm/theme.js
 
 // #include crm/panel-shell.js
 
@@ -192,124 +98,14 @@ const GM = { xmlHttpRequest: o => {
         catch { node.textContent = '时区无效，请重新选择'; }
     }
 
-    function downloadJson(value, name) {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
-        const a = document.createElement('a');
-        a.href = url; a.download = name; a.style.display = 'none';
-        document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-
-    function importContactFile(s, body) {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = '.json';
-        input.onchange = async () => {
-            try {
-                const file = input.files[0];
-                if (!file) return;
-                if (file.size > 8 * 1024 * 1024) throw Error('导入文件超过 8 MiB');
-                const data = globalThis.BTPack.parseRecords(globalThis.BTPack.decodeRecords(await file.arrayBuffer()));
-                if (!isObj(data)) throw Error('格式无效');
-                if (!data.fields && !Array.isArray(data.records)) {
-                    // 整体备份文件：让你自己选导入哪一位
-                    const entries = Object.entries(data).filter(([k, v]) => k !== '__proto__' && isObj(v));
-                    if (!entries.length) throw Error('文件中没有可导入的联系人资料');
-                    const row = make('div', null, body);
-                    const sel = make('select', null, row);
-                    for (const [k, v] of entries) make('option', v.name || k, sel).value = k;
-                    const ok = make('button', '确认导入选中资料', row);
-                    ok.type = 'button'; ok.className = 'crm-btn small';
-                    ok.addEventListener('click', () => { apply(data[sel.value]); row.remove(); });
-                    return;
-                }
-                apply(data);
-            } catch (e) { alert('导入失败：' + e.message); }
-        };
-        input.click();
-
-        async function apply(source) {
-            try {
-                if (session !== s || currentChat !== s.key) throw Error('已切换联系人，请重新导入');
-                if (!isObj(source)) throw Error('格式无效');
-                if (!confirm('将选中的资料合并到当前联系人？只补充空白字段，保留已有跟进记录，不按姓名自动匹配。')) return;
-                if (!await saveSession(s)) return;
-                if (session !== s || getCurrentName() !== s.key) throw Error('已切换联系人，请重新导入');
-                if (Object.hasOwn(source,'fields') && !isObj(source.fields)) throw Error('客户资料格式无效');
-                const incoming = {...(source.fields || source)};
-                if (Object.hasOwn(source,'records')) incoming.records=source.records;
-                if (source.note != null || source.notes != null) incoming.notes=source.note ?? source.notes;
-                if (![...FIELDS,'records'].some(k=>Object.hasOwn(incoming,k))) throw Error('没有可导入的客户资料');
-                if (await copyContact(s.key,incoming) && session===s) refresh();
-            } catch (e) { alert(e.message); }
-        }
-    }
+// #include crm/contact-transfer.js
 
 // #include crm/contact-editor.js
 
 // #include crm/contact-rows.js
-    let rafPending = false;
-    function onDomChange() {
-        if (rafPending) return;
-        if(!globalThis.document || document.hidden)return;
-        rafPending = true;
-        setTimeout(() => {
-            rafPending = false;
-            drawBriefs();
-            applyMessageTimes();
-            updateToggleVisibility();
-            const name = getCurrentName();
-            if (name !== currentChat) {
-                flushSession();
-                currentChat = name;
-                getCurrentLabel();
-                if (!collapsed) refresh();
-            }
-        },150);
-    }
+// #include crm/watch.js
 
-    function boot() {
-        if (!document.body) return;
-        // R48：别的浏览器（经指挥舱同步）或别的标签页改了正在看的这个客户：没在编辑就当场换成最新的，不用重新打开
-        let extTimer=0;
-        refreshActiveContact=()=>{
-            clearTimeout(extTimer);extTimer=setTimeout(()=>{
-                const s=session;if(!s||collapsed||document.hidden)return;
-                if(s.dirty||s.saving||s.newRecord||Object.keys(s.editing).length)return;
-                if(JSON.stringify(normalizeContact(loadAll()[s.key]))===JSON.stringify(s.base))return;
-                sessions.delete(s.key);session=null;refresh();
-            },300);
-        };
-        ensureUI();
-        updateToggleVisibility();
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-
-        new MutationObserver(changes=>{
-            if(waKeyMemo && changes.some(m=>m.attributeName==='data-id' && waRoot?.contains(m.target)))waKeyMemo=null;
-            onDomChange();
-        }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-id','href','title','datetime','data-timestamp','data-time']});
-        // Typing in the composer and chat-list reshuffles cannot switch the open chat: skip them.
-        new MutationObserver(changes=>{
-            const hasId=n=>n.nodeType===1 && (n.hasAttribute('data-id') || n.querySelector('[data-id]'));
-            if(waKeyMemo && changes.some(m=>waRoot?.contains(m.target) &&
-                ([...m.addedNodes].some(hasId)||[...m.removedNodes].some(hasId))))waKeyMemo=null;
-            if(document.hidden)return;
-            if(changes.some(m=>!m.target.closest?.('[data-tr-owned],#wa-crm-panel,[data-crm-overlay],[contenteditable]:not([contenteditable="false"]),footer,#pane-side,#side,[role="navigation"]')))onDomChange();
-        }).observe(document.body, { subtree: true, childList: true });
-        window.addEventListener('pagehide', () => { flushSession(); });
-        window.addEventListener('beforeunload', e => {
-            flushSession();
-            if (drafts.size || [...sessions.values()].some(s=>s.dirty || s.saving || s.newRecord || Object.keys(s.editing).length)) { e.preventDefault(); e.returnValue = ''; }
-        });
-
-        document.addEventListener('visibilitychange',()=>{if(document.hidden){stopTimer();flushSession();}else{onDomChange();if(!collapsed&&!timeInterval){clock();timeInterval=setInterval(clock,1000);}}});
-        setInterval(() => {
-            if(!globalThis.document || document.hidden)return;
-            ensureUI();
-                updateToggleVisibility();
-            onDomChange();
-        }, 2000);
-    }
+// #include crm/boot.js
 
 // R48：登录 / 注册页上什么都不装（不加按钮、样式、面板），登录进去以后再装。网站在登录页看不到任何翻译插件的痕迹
     function btSignInPage() { return document.readyState === 'loading' || /^\/(?:accounts\/(?:login|emailsignup|signup|password)|login|signup|register|checkpoint|recover|reg\/)/i.test(location.pathname) ||

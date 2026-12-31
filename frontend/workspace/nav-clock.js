@@ -7,7 +7,16 @@ function bindNavClock({ $, store, svg, ctxMenu, browserKey }) {
   const NAME = new Map(ZONES.flatMap(([, list]) => list));
   const LOCAL = '';                                  // 空 = 这台电脑的时间
   const zoneName = z => z === LOCAL ? '本机时间' : NAME.get(z) || z.split('/').pop().replace(/_/g, ' ');
-  const valid = z => { if (z === LOCAL) return true; try { new Intl.DateTimeFormat('en', { timeZone: z }); return true; } catch { return false; } };
+  const validZones = new Map();
+  function valid(z) {
+    if (z === LOCAL) return true;
+    if (validZones.has(z)) return validZones.get(z);
+    let ok = true;
+    try { new Intl.DateTimeFormat('en', { timeZone: z }); } catch { ok = false; }
+    if (validZones.size >= 64) validZones.delete(validZones.keys().next().value);
+    validZones.set(z, ok);
+    return ok;
+  }
   const KEY = 'cmd:navClock';
   const all = () => { const v = store.get(KEY, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
   // 这个浏览器的稳定编号（谷歌分身按名字、AdsPower / 比特按环境编号），重开指挥舱也对得上
@@ -36,17 +45,31 @@ function bindNavClock({ $, store, svg, ctxMenu, browserKey }) {
   const b = document.createElement('button');
   b.className = 'nav-btn nav-clock'; b.id = 'navClock'; b.type = 'button';
   $('navNative').before(b);
-  let sig = '', lastKey, lastMinute;
+  // 只在同一分钟、同一时区复用显示文本。账号配置和菜单状态每次单独读取。
+  const faces = new Map();
+  let sig = '', lastKey, lastMinute, localOffset;
   function paint(force = false) {
     const key = browserKey(), now = new Date(), minute = Math.floor(now.getTime() / 60000);
-    if (!force && key === lastKey && minute === lastMinute) return;
+    if (minute !== lastMinute || localOffset !== now.getTimezoneOffset()) {
+      faces.clear();
+      localOffset = now.getTimezoneOffset();
+    } else if (!force && key === lastKey) return;
     lastKey = key; lastMinute = minute;
     if (!key) { b.hidden = true; sig = ''; return; }
     const c = conf(key);
     b.hidden = false;
     let next, tip;
     if (c.hidden) { next = 'off'; tip = '顶栏时间已隐藏（点一下设置）'; }
-    else { const t = parts(c.shown, now); next = t.h + ':' + t.m; tip = zoneName(c.shown) + ' ' + next + ' · ' + dayText(c.shown, now) + ' · ' + offsetText(c.shown, now) + '（点一下看其他时区）'; }
+    else {
+      let face = faces.get(c.shown);
+      if (!face) {
+        const t = parts(c.shown, now), time = t.h + ':' + t.m;
+        face = { next: time, tip: zoneName(c.shown) + ' ' + time + ' · ' + dayText(c.shown, now) + ' · ' + offsetText(c.shown, now) + '（点一下看其他时区）' };
+        if (faces.size >= 64) faces.delete(faces.keys().next().value);
+        faces.set(c.shown, face);
+      }
+      ({ next, tip } = face);
+    }
     if (b.title !== tip) { b.title = tip; b.setAttribute('aria-label', tip); }
     if (sig === next) return; sig = next;
     b.classList.toggle('off', c.hidden);

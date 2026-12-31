@@ -47,9 +47,9 @@ function change(s,from,to) {
     return s.replace(from,()=>to);
 }
 function diagnostic(s) {
-    const {incompleteOutput}=require('../frontend/patch/contentscript/bt-translate-core.js');
+    const incompleteOutput=require('./frontend-source.cjs').moduleSource('translation/completion.js').trim();
     s=change(s,'request=diagnosticRequest(provider,profile);','request=diagnosticRequest(provider,profile);request.requestedModel=String(profile?.model||"").trim();');
-    return change(s,'try{let text;if(request.provider',modelWarning.toString()+'\n'+incompleteOutput.toString()+
+    return change(s,'try{let text;if(request.provider',modelWarning.toString()+'\n'+incompleteOutput+
         "\n const warning=modelWarning(request,data);if(warning)return{ok:false,code:'model-mismatch',message:warning,...common};\n try{if(incompleteOutput(data))throw Error();let text;if(request.provider");
 }
 const projection='const btPrivacy=('+diagnosticPrivacy.toString()+')();\n';

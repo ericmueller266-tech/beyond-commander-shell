@@ -4,7 +4,7 @@ const SETTINGS_ROW = { '主题': 'look', '壁纸主题': 'look', '全局壁纸':
   '流畅模式': 'smooth', '后台窗口省电': 'smooth', '兼容显示模式': 'smooth', '背景极光流动': 'smooth',
   '点击关闭按钮时': 'window', '启动时后台恢复上次的分身': 'window', '浏览器顶栏': 'update' };
 const SETTINGS_SECTION = { '翻译': 'translate', '版本': 'update', 'Signal': 'accounts', '帮助': 'help', '外观': 'look', '窗口': 'accounts', '锁屏': 'lock', '资料与备份': 'data', '更新与诊断': 'update', '流畅': 'smooth', 'AI': 'accounts' };
-function settingsLayout(sections) {
+function settingsLayout(sections, initialGroup) {
   const groups = new Map(SETTINGS_GROUPS.map(([id, title]) => [id, { id, title, rows: [] }]));
   for (const sec of sections.filter(Boolean)) {
     const fallback = SETTINGS_SECTION[sec.querySelector(':scope > h4')?.textContent.trim()] || 'help';
@@ -55,7 +55,7 @@ function settingsLayout(sections) {
   }
   search.addEventListener('input', () => { if (search.value.trim()) filter(); else show(store.get('cmd:settingsTab', list[0]?.id)); });
   const root = el('div', { class: 'settings2' }, el('nav', { class: 'set-nav', 'aria-label': '设置分类' }, search, ...tabs), el('div', { class: 'set-body' }, ...panels, empty));
-  show(store.get('cmd:settingsTab', 'look'));
+  show(initialGroup ?? store.get('cmd:settingsTab', 'look'));
   return [root];
 }
 // 流畅模式：自动 = 4 核以下或 4 GB 内存以下的电脑自动打开

@@ -55,6 +55,7 @@ function instagram() {
         pane: () => document.querySelector(IG_LIST),
         list: IG_LIST,
         fallback: true,
+        selectorAttributes: ['data-message-id','data-pagelet'],
         extraSelector:
           ',[role="row"] span[dir="auto"],[data-message-id] span[dir="auto"],' +
           IG_LIST +

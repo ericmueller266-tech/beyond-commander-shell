@@ -12,103 +12,7 @@ const patchDir = path.resolve(process.argv[2] || path.join(__dirname, '../payloa
 const frontend = path.resolve(__dirname, '../frontend');
 const source = path.join(frontend, 'patch');
 
-// 同一份源码服务旧扩展、网页隔离世界和桌面端。只按显式声明选择目标，
-// 不依赖函数名、缩进或文件顺序定位代码。未声明目标的行由三者共用。
-const registry = require('../frontend/adapters/registry.json');
-function patterns(scope) {
-  if (!['guard', 'translate', 'crm', 'legacy', 'legacy-translate'].includes(scope)) throw Error('Unknown scope: ' + scope);
-  return registry.filter(entry => !entry.desktop && (scope !== 'crm' || entry.crm) &&
-    (!scope.startsWith('legacy') || entry.legacy !== false)).flatMap(entry =>
-      scope.endsWith('translate') || scope === 'crm' ? entry.translationMatches || entry.matches : entry.matches);
-}
-function extensionManifest(file) {
-  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const group of manifest.content_scripts || manifest) {
-    const key = group.matches[0];
-    if (key.startsWith('@')) group.matches = patterns(key.slice(1));
-  }
-  return manifest;
-}
-// The translation port enforces route prefixes. Trusted editor writes historically
-// check the top-frame host only, except for sites with an explicit callerPath.
-function callerCheck(channel) {
-  if (!['worker', 'remote'].includes(channel)) throw Error('Unknown channel: ' + channel);
-  const rules = registry.filter(entry => !entry.desktop).flatMap(entry =>
-    (entry.translationMatches || entry.matches).map(pattern => {
-      const [,host,prefix] = pattern.match(/^https:\/\/([^/]+)(\/.*)\*$/);
-      return [host, channel === 'worker' ? prefix : '/', entry.callerPath || null];
-    }));
-  return JSON.stringify(rules) + '.some(([host, prefix, path]) => (' + moduleSource('adapters/caller.js') + ')(url, host, prefix, path))';
-}
-function translationScope(target) {
-  if (target === 'desktop') return 'if (globalThis.__sdGate) {';
-  return 'if (location.protocol === "https:" && ' + JSON.stringify(patterns('translate')) +
-    '.some(pattern => (' + moduleSource('adapters/match.js') + ')(pattern, location))) {';
-}
-function moduleSource(file) {
-  return fs.readFileSync(path.join(frontend, file), 'utf8').trimEnd();
-}
-// The trusted shell has one script entry point. Keep the workspace sources
-// outside the served UI directory and preserve synchronous initialization.
-function workspaceSource() {
-  const used = new Set();
-  return moduleSource('ui/app.js').replace(/^\/\/ #include (.+)$/gm, (_, file) => {
-    if (!/^workspace\/[a-z0-9-]+\.js$/.test(file) || used.has(file))
-      throw Error('Unexpected workspace source: ' + file);
-    used.add(file);
-    const source = moduleSource(file);
-    if (/^\/\/ #include /m.test(source)) throw Error('Only app.js may compose workspace modules');
-    return source;
-  });
-}
-function adapterFactories(target, translator) {
-  // MAIN 和启动锁只拿输入及发送规则，桌面端规则只进入受宿主验证的桌面脚本。
-  return registry.filter(entry => !!entry.desktop === (target === 'desktop' && translator)).map(entry => {
-    const factory = moduleSource('adapters/' + entry.id + '.js');
-    const lines = [];
-    let messages = false;
-    for (const line of factory.split('\n')) {
-      if (line.trim() === '// #messages') messages = true;
-      else if (line.trim() === '// #endmessages') messages = false;
-      else if (!messages || translator) lines.push(line);
-    }
-    if (messages) throw Error('Unterminated messages section in ' + entry.id);
-    return '[' + JSON.stringify(entry) + ', ' + lines.join('\n') + '],';
-  }).join('\n');
-}
-
-
-function compile(source, target, translator = false) {
-  const output = [];
-  let active = true, section = false;
-  for (const line of source.split('\n')) {
-    if (line.startsWith('// #target ')) {
-      const targets = line.slice(11).split(' ');
-      if (section || targets.some(name => !['web', 'desktop', 'compat'].includes(name)))
-        throw Error('Invalid target declaration: ' + line);
-      section = true;
-      active = targets.includes(target);
-    } else if (line === '// #endtarget') {
-      if (!section) throw Error('Unmatched endtarget');
-      section = false;
-      active = true;
-    } else if (active) {
-      if (line.startsWith('// #include ')) output.push(compile(moduleSource(line.slice(12)), target, translator));
-      else if (line === '// #composer-pictographs') output.push('return ' + JSON.stringify(fs.readFileSync(path.join(frontend, 'fonts/Pictographs.woff2'), 'base64')) + ';');
-      else if (line.startsWith('// #caller ')) output.push(callerCheck(line.slice(11)));
-      else if (line === '// #factories') output.push(adapterFactories(target, translator));
-      else if (line === '// #translate-scope') output.push(translationScope(target));
-      else output.push(line);
-    }
-  }
-  if (section) throw Error('Missing endtarget');
-  return output.join('\n');
-}
-function read(rel, target = 'web') {
-  const file = path.join(source, rel);
-  if (fs.existsSync(file + '.in')) return compile(fs.readFileSync(file + '.in', 'utf8'), target, rel === 'contentscript/wbx-translate.js');
-  return fs.readFileSync(file, 'utf8');
-}
+const { registry, extensionManifest, moduleSource, staticSource, workspaceSource, compile, read } = require('./frontend-source.cjs');
 
 fs.cpSync(source, patchDir, { recursive: true, filter: file => !file.endsWith('.in') });
 for (const file of fs.readdirSync(source, { recursive: true })) {
@@ -124,6 +28,7 @@ for (const rel of ['background/bt-wa-audio.js', 'background/bt-web-audio.js',
 if (path.basename(patchDir) === 'patch') {
   const app = path.dirname(patchDir);
   fs.cpSync(path.join(frontend, 'ui'), path.join(app, 'ui'), {recursive:true});
+  fs.writeFileSync(path.join(app, 'ui/personalize.js'), workspaceSource('personalize.js') + '\n');
   // 工作台和两个发布页共用同一份文案，避免源码快照带入旧版说明。
   const rows = fs.readFileSync(path.join(__dirname, 'assets/update-notes.txt'), 'utf8').trimEnd().split(/\r?\n/);
   const sites=registry.filter(site=>!site.desktop).map(site=>{
@@ -259,7 +164,7 @@ const outMain = [
   '})();'
 ].join('\n');
 
-const desktopGuard = fs.readFileSync(path.join(frontend, 'inject/signal-desktop-guard.js'), 'utf8');
+const desktopGuard = staticSource('inject/signal-desktop-guard.js') + '\n';
 const desktop = "(()=>{if(window!==top||location.protocol!=='file:'||!location.pathname.endsWith('/background.html'))return;\n" +
   desktopGuard + "\nif(globalThis.__btRuntime)return;\n" + isolatedBundle('desktop') + "\n})();";
 new Function(desktop);

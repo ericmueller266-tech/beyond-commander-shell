@@ -106,6 +106,34 @@ const UI = path.resolve(process.argv[2]);
   assert.ok(menu.some(i => i.id === 'add' && i.sub.some(g => g.sub && g.sub.some(z => z.label === '纽约'))), '菜单里能添加纽约');
   await shows('America/New_York', '换成纽约时间');
   assert.match(await clock.getAttribute('title'), /^纽约 /);
+  const repaints = await page.evaluate(() => {
+    const realDate = Date, format = Intl.DateTimeFormat;
+    let now = realDate.UTC(2026, 2, 8, 6, 59, 30), count = 0;
+    const refresh = () => {
+      window.dispatchEvent(new Event('focus'));
+      return document.getElementById('navClock').title;
+    };
+    try {
+      window.Date = class extends realDate {
+        constructor(...args) { super(...(args.length ? args : [now])); }
+        static now() { return now; }
+      };
+      Intl.DateTimeFormat = new Proxy(format, {
+        construct(target,args) { if (args[1]?.timeZone === 'America/New_York') count++; return Reflect.construct(target,args); }
+      });
+      const first = refresh();
+      count = 0;
+      for(let i=0;i<100;i++) refresh();
+      const repeated = count;
+      now += 60000;
+      return {first, repeated, after: refresh(), builds: count};
+    } finally { window.Date = realDate; Intl.DateTimeFormat = format; refresh(); }
+  });
+  assert.match(repaints.first, /^纽约 01:59 /);
+  assert.match(repaints.after, /^纽约 03:00 /);
+  assert.equal(repaints.repeated, 0);
+  assert.ok(repaints.builds > 0);
+  console.log('PASS clock reuses the same minute across 100 refreshes and updates across DST');
 
   // 菜单列出两个时区，当前显示的打勾，右边有时间
   await clock.click(); await page.waitForTimeout(100);
