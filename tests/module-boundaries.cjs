@@ -9,6 +9,24 @@ function moduleFactory(file,name,environment={}){
   return vm.runInNewContext(source+'\n;'+name,environment,{filename:file});
 }
 
+test('disabled reverse previews do not wake idle editors, rewrite hidden state or leave an old response visible',()=>{
+  const cfg={reverse:'off'}, timers=new Set();
+  let hidden=true,writes=0,layouts=0;
+  const reverseBox={get hidden(){return hidden;},set hidden(value){writes++;hidden=value;}};
+  const create=moduleFactory('core/translate/reverse','createReversePreview',{
+    cfg,reverseBox,composing:false,anchorStrip:()=>layouts++,
+    setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)
+  });
+  const preview=create();
+  for(let i=0;i<50;i++){preview.cancelReverse();preview.scheduleReverse();}
+  assert.deepEqual([timers.size,writes,layouts],[0,0,0]);
+  cfg.reverse='edge';preview.scheduleReverse();preview.scheduleReverse();
+  assert.equal(timers.size,1);
+  hidden=false;
+  cfg.reverse='off';preview.scheduleReverse();preview.scheduleReverse();
+  assert.deepEqual([timers.size,writes,layouts,hidden],[0,1,1,true]);
+});
+
 test('workspace styles are loaded once, in manifest order, with no runtime imports',()=>{
   const {workspaceStyles}=require('../tools/frontend-source.cjs');
   assert.throws(()=>workspaceStyles('../ui/app'),/Unexpected stylesheet/);

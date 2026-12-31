@@ -84,7 +84,7 @@ let __btContextInfo={scope:'unresolved',identified:false,label:null};try{const r
     const editorWrites = createEditorWrites();
     const draftTask = createTranslationSlot();
     const replyTask = createTranslationSlot();
-    const draftConfirmation = createDraftConfirmation(valid, () => { if (confirmation) confirmation.hidden = true; });
+    const draftConfirmation = createDraftConfirmation(valid, () => { if (confirmation && !confirmation.hidden) confirmation.hidden = true; });
     const cancelConfirm = draftConfirmation.cancel;
 // #include core/translation-cache.js
 // #include core/translation-pipeline.js

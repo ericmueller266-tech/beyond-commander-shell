@@ -4,9 +4,20 @@
         function cancelReverse(hide = true) {
             clearTimeout(reverseTimer); reverseToken++; reverseKey = '';
             reverseJob?.cancel(); reverseJob = null;
-            if (hide && reverseBox) reverseBox.hidden = true;
+            if (hide && reverseBox && !reverseBox.hidden) reverseBox.hidden = true;
         }
-        function scheduleReverse() { clearTimeout(reverseTimer); if (!composing) reverseTimer = setTimeout(() => runReverse(), 750); }
+        function scheduleReverse() {
+            clearTimeout(reverseTimer);
+            // Disabled previews need no delayed editor lookup or layout. If a
+            // preference changed while a request was live, retire it now.
+            if (cfg.reverse === 'off') {
+                const shown = reverseBox && !reverseBox.hidden;
+                if (shown || reverseJob || reverseKey) cancelReverse();
+                if (shown) anchorStrip();
+                return;
+            }
+            if (!composing) reverseTimer = setTimeout(() => runReverse(), 750);
+        }
         function runReverse(force = false) {
             const el = sync();
             const text = safeComposer?.reverseSource(el) ?? value(el);
