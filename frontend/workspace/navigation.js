@@ -95,9 +95,19 @@ async function navTabMenu(e, owner, tab) {
 window.addEventListener('offline',()=>status('网络已断开，请检查网络连接。','warn'));
 window.addEventListener('online',()=>status('网络连接已恢复。','ok'));
 let commanderIcon=CommanderAppearance.icon?.()||'';
+// Host snapshots are immutable. Keep only the visible strip, never a copy
+// of every URL and base64 icon in a DOM attribute or a hidden button pool.
+let renderedStrip=null;
+function sameTab(a,b) {
+  return a===b || (a.id===b.id && a.pinId===b.pinId && a.title===b.title && a.url===b.url &&
+    a.name===b.name && a.icon===b.icon && !!a.customIcon===!!b.customIcon &&
+    a.customIcon?.img===b.customIcon?.img && a.customIcon?.text===b.customIcon?.text &&
+    a.customIcon?.bg===b.customIcon?.bg);
+}
 window.addEventListener('commander-icon',e=>{
   commanderIcon=e.detail;
-  if(navState){$('navTabs').dataset.sig='';renderNav(navState);}
+  renderedStrip=null;
+  if(navState)renderNav(navState);
 });
 function renderNav(v) {
   navState = v;
@@ -113,22 +123,43 @@ function renderNav(v) {
     const plus=$('navNew').cloneNode(true);plus.id='signalPlus';
     plus.onclick=()=>$('navNew').click();$('navNative').before(plus);
   }
-  $('signalPlus').disabled=!v.supported;
-  $('navBack').disabled = !v.canBack; $('navFwd').disabled = !v.canFwd; $('navReload').disabled = !v.active;
-  $('navDownloads').disabled = !v.supported;
-  $('navDownloads').dataset.state = v.downloadStatus || '';
+  setNavDisabled('signalPlus',!v.supported);
+  setNavDisabled('navBack',!v.canBack);
+  setNavDisabled('navFwd',!v.canFwd);
+  setNavDisabled('navReload',!v.active);
+  setNavDisabled('navDownloads',!v.supported);
+  const downloads=$('navDownloads'),state=v.downloadStatus || '';
+  if(downloads.dataset.state!==state)downloads.dataset.state=state;
   if (navEditing && (navEditing.tabId !== v.tabId || (v.supported && navEditing.target !== v.active))) $('navAddr').blur();
-  $('navAddr').disabled = !navEditing && !(v.supported && v.active);
-  $('navNew').disabled = !v.supported;
-  const nat = $('navNative'); nat.setAttribute('aria-pressed', v.nativeBar ? 'true' : 'false');
-  const tip = v.nativeBar ? '藏起原生顶栏' : '显示原生顶栏'; nat.title = tip; nat.setAttribute('aria-label', tip);
+  setNavDisabled('navAddr',!navEditing && !(v.supported && v.active));
+  setNavDisabled('navNew',!v.supported);
+  const nat = $('navNative'),pressed = v.nativeBar ? 'true' : 'false';
+  if(nat.getAttribute('aria-pressed')!==pressed)nat.setAttribute('aria-pressed',pressed);
+  const tip = v.nativeBar ? '藏起原生顶栏' : '显示原生顶栏';
+  if(nat.title!==tip)nat.title=tip;
+  if(nat.getAttribute('aria-label')!==tip)nat.setAttribute('aria-label',tip);
   const addr = $('navAddr');
   if (!navEditing && document.activeElement !== addr) addr.value = v.url && !/^chrome:\/\/newtab|^chrome-search:|^about:blank$/i.test(v.url) ? v.url : '';
   if (pinDrag) return;
-  const box = $('navTabs'), sig = JSON.stringify([v.tabId,v.tabs,v.active]);
-  if (box.dataset.sig === sig) return;
-  box.dataset.sig = sig; box.classList.toggle('single', (v.tabs || []).length <= 1);
-  box.replaceChildren(...(v.tabs || []).map(t => {
+  const box = $('navTabs'), tabs=v.tabs || [];
+  const before=renderedStrip;
+  // Event handlers capture the owning window and target. Even identical
+  // looking tabs in two different windows must get different handlers.
+  if(before && before.tabId===v.tabId && before.tabs.length===tabs.length &&
+     box.childElementCount===tabs.length && tabs.every((t,i)=>sameTab(t,before.tabs[i]))){
+    if(before.active===v.active)return;
+    for(const [i,t] of tabs.entries()){
+      if(!t.id || t.id!==before.active && t.id!==v.active)continue;
+      const selected=t.id===v.active;
+      box.children[i].classList.toggle('active',selected);
+      box.children[i].setAttribute('aria-selected',String(selected));
+    }
+    before.active=v.active;
+    box.dataset.selected=JSON.stringify([v.tabId,v.active]);
+    return;
+  }
+  box.classList.toggle('single', tabs.length <= 1);
+  box.replaceChildren(...tabs.map(t => {
     const selected = !!t.id && t.id===v.active;
     const b = el('button', { class: 'nav-tab' + (t.pinId ? ' pinned' : '') + (selected ? ' active' : ''), role: 'tab', title: t.title + (t.url ? '\n' + t.url : '') });
     b.setAttribute('aria-selected', String(selected));
@@ -156,6 +187,7 @@ function renderNav(v) {
     b.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); api.nav('close', {tabId:v.tabId,value:t.id}); } });   // 鼠标中键关闭
     return b;
   }));
+  renderedStrip={tabId:v.tabId,tabs,active:v.active};
   box.dataset.selected = JSON.stringify([v.tabId,v.active]);
 }
 api.on('navbar', v => {
@@ -165,6 +197,10 @@ api.on('navbar', v => {
     if (v.tabId === S?.activeId) renderNav(v);
   } else if (!S?.navMode) renderNav(null);
 });
+function setNavDisabled(id,disabled){
+  const node=$(id);
+  if(node.disabled!==disabled)node.disabled=disabled;
+}
 function navButton(kind, value) {
   if (navState && S.activeId === navState.tabId)
     return api.nav(kind,{tabId:navState.tabId,target:navState.active,value});
@@ -222,12 +258,16 @@ $('navTabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(
 function navPlaceholder(on) {
   document.body.classList.remove('browser-native');
   document.body.classList.remove('single-signal');
-  $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;
+  $('nav').hidden = !on; $('navRow').hidden = !on;
+  const box = $('navTabs');
+  renderedStrip=null;
+  if(box.dataset.selected!==undefined)delete box.dataset.selected;
+  if(box.childElementCount)box.replaceChildren();
+  if (!on) return;
   for (const id of ['navBack', 'navFwd', 'navReload', 'navNew', 'navDownloads']) $(id).disabled = true;
   $('navDownloads').dataset.state = '';
   $('navAddr').disabled = true;
   if (!navEditing) $('navAddr').value = '';
-  const box = $('navTabs'); if (box.dataset.sig !== 'none') { box.dataset.sig = 'none'; delete box.dataset.selected; box.replaceChildren(); }
 }
 // R47：整页永远不卷动（聚焦、滚到可见之类偶尔会把整页卷上去，浏览器嵌入的位置就跟着错了）
 window.addEventListener('scroll', () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); }, { passive: true });

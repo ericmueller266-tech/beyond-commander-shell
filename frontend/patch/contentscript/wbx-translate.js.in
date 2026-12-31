@@ -629,9 +629,9 @@ function smallRail(){
     function anchorStrip() {
         if (!strip) return;
         safeComposer?.layout();
-        const el = editor && visible(editor) ? editor : null;
-        const picking=messageRules.picking?.(el);
-        const show = !picking && !!el && !document.hidden && composerAdapter.active() && ((previewLine && !previewLine.hidden) || (reverseBox && !reverseBox.hidden));
+        const pendingPreview = (previewLine && !previewLine.hidden) || (reverseBox && !reverseBox.hidden);
+        const el = pendingPreview && !document.hidden && editor && visible(editor) ? editor : null;
+        const show = !!el && composerAdapter.active() && !messageRules.picking?.(el);
         if (strip.hidden === show) strip.hidden = !show;
         if (!show) { placeToast(); return; }
         const r = composerBox(el);

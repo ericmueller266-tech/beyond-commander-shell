@@ -27,8 +27,16 @@ async function stableAttributes(session){
           observer.observe(this,{subtree:true,attributes:true,
             attributeFilter:['title','aria-label','placeholder','data-error','hidden','readonly','disabled']});
           await paint();
-          return changes;
         }finally{observer.disconnect();}
+        const field=this.querySelector('[data-safe=field]');
+        const hint=this.querySelector('[data-safe=status]');
+        const text=hint.firstChild;
+        field.value='@test';
+        await paint();
+        const shown=!hint.hidden && hint.textContent.includes('@');
+        field.value='';
+        await paint();
+        return {changes,shown,cleared:hint.hidden && hint.textContent==='',stable:!!text && hint.firstChild===text};
       }`
     });
     assert(!exceptionDetails);
@@ -132,7 +140,8 @@ async function fontFallback(browser,mode,errors){
         assert.ok(state.old);
         assert.equal(state.restored,state.old);
         assert.equal(state.changes,0,'a stable repaint must leave the overlay style and visibility alone');
-        const writes=await stableAttributes(cdp);
+        const {changes:writes,...hint}=await stableAttributes(cdp);
+        assert.deepEqual(hint,{shown:true,cleared:true,stable:true},'reuse the status node without retaining earlier text');
         console.log('::notice::repeated composer attributes='+writes);
         assert.equal(writes,0,'stable layout must not rewrite composer labels, visibility or input state');
       }

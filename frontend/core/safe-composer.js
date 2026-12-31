@@ -10,6 +10,8 @@ function attachmentPaste(files){
 function createSafeComposer(parent) {
     const ui=buildSafeComposer(parent);
     const {host,field,status,send,tray}=ui;
+    const statusText=document.createTextNode('');
+    status.append(statusText);
     const events=new AbortController();
     let watching,area,frame;
     const placement=createComposerPlacement(ui);
@@ -338,7 +340,7 @@ function createSafeComposer(parent) {
         reflect(ui.back,'hidden',!reviewMode || busy || !notice);
         const mention=/(?:^|\s)@/u.test(field.value);
         const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
-        if(status.textContent!==message)status.textContent=message;
+        if(statusText.data!==message)statusText.data=message;
         reflect(status,'hidden',!message);reflect(status.dataset,'error',String(error));
         reflect(tray,'hidden',!message && ui.back.hidden && ui.swap.hidden);
         const control=()=>parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);

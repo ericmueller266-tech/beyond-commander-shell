@@ -78,6 +78,17 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   await page.keyboard.press('Escape');
   await preview.waitFor({state:'detached'});
   await more.click();
+  check(await page.evaluate(()=>{
+    const panel=document.querySelector('#bt-more-tools'),menu=document.querySelector('#bt-rail-menu');
+    window.dispatchEvent(new Event('blur'));
+    const changes=new MutationObserver(()=>{});
+    for(const node of [panel,menu])changes.observe(node,{attributes:true});
+    for(let i=0;i<30;i++)window.dispatchEvent(new Event('blur'));
+    const count=changes.takeRecords().length;
+    changes.disconnect();
+    return panel.hidden && menu.hidden && count===0;
+  }),'切窗关闭已打开的菜单，已收起时不再重复写入状态');
+  await more.click();
   check(await page.locator('#bt-more-tools').getByText('API',{exact:true}).count()===0,'不显示重复 API 入口');
   await page.locator('#bt-more-tools').getByText('偏好',{exact:true}).click();
   const prefs=page.locator('#ct-settings');

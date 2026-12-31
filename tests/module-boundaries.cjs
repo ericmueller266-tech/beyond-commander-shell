@@ -101,19 +101,25 @@ test('independent translation queues skip cancelled work and release only once',
 });
 
 test('a delayed resize reports the current window, never the previously scheduled page',()=>{
-  let state={activeId:11,layoutEpoch:1},scheduled;
+  let state={activeId:11,layoutEpoch:1},scheduled,requests=0,cancelled=0;
   const reports=[];
   const bind=moduleFactory('workspace/host-layout','bindHostLayout',{
     window:{addEventListener(){}},ResizeObserver:class{observe(){}},getComputedStyle:()=>({}),
-    requestAnimationFrame:cb=>{scheduled=cb;return 1;},cancelAnimationFrame(){}
+    requestAnimationFrame:cb=>{scheduled=cb;return ++requests;},cancelAnimationFrame:id=>{cancelled=id;}
   });
   const layout=bind({getBoundingClientRect:()=>({left:5,top:7,width:800,height:600})},
     {hostRect:r=>reports.push([r.activeId,r.epoch])},()=>state);
   layout.update(state);
   layout.update(state);
+  for(let i=0;i<30;i++)layout.sendRect();
+  assert.equal(requests,1);
   state={activeId:22,layoutEpoch:2};
   layout.update(state);
+  assert.equal(cancelled,1,'switch replaces the queued old measurement');
   assert.deepEqual(reports,[[11,1],[22,2]]);
+  // A callback already taken by the browser must still use the current owner.
   scheduled();
   assert.deepEqual(reports.at(-1),[22,2]);
+  layout.sendRect();
+  assert.equal(requests,2);
 });

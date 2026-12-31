@@ -347,6 +347,34 @@ async function checkConcurrentWindows(browser, theme, scale) {
     return tab===box.lastElementChild && !!tab && box.scrollLeft>0 &&
       tab.getBoundingClientRect().right<=box.getBoundingClientRect().right+1;
   }),'the final selected tab must be visible after a rapid switch');
+  const switching=await page.evaluate(async()=>{
+    const box=document.getElementById('navTabs'),original=[...box.children];
+    const tabs=Array.from({length:20},(_,i)=>({id:'page'+i,title:'Tab '+i,url:'https://example.test/'+i}));
+    const emit=active=>__ls.navbar({tabId:2,supported:true,active,tabs:structuredClone(tabs)});
+    const changes=new MutationObserver(()=>{});
+    changes.observe(box,{childList:true});
+    for(const id of ['navBack','navFwd','navReload','navDownloads','navNative'])
+      changes.observe(document.getElementById(id),{attributes:true,attributeFilter:['disabled','data-state','aria-pressed','title','aria-label']});
+    for(let i=0;i<100;i++)emit('page'+i%20);
+    emit('page0');
+    const rebuilt=changes.takeRecords().length;
+    changes.disconnect();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const selected=box.querySelector('.nav-tab.active');
+    const stable=selected===original[0] && selected.ariaSelected==='true' &&
+      original[19].ariaSelected==='false' && box.scrollLeft===0;
+    tabs[0].title='Updated';
+    emit('page0');
+    const fresh=box.firstElementChild.title.startsWith('Updated');
+    const second=box.firstElementChild;
+    __ls.navbar({tabId:1,supported:true,active:'page0',tabs});
+    __ls.selection({activeId:1,shownId:null,layoutEpoch:5,navMode:true});
+    const differentOwner=box.firstElementChild!==second;
+    __ls.selection({activeId:2,shownId:2,layoutEpoch:6,navMode:true});
+    return {rebuilt,stable,fresh,differentOwner};
+  });
+  assert.deepEqual(switching,{rebuilt:0,stable:true,fresh:true,differentOwner:true},
+    'tab-only switches keep buttons and reveal selection, metadata and window changes replace them');
 
   assert.equal(await page.locator('#btnHealth').count(), 0);
   await page.evaluate(async () => {

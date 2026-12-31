@@ -105,7 +105,10 @@ function installRailMenu({rail,ui,make,button,railButton,storage,notify,syncAll}
         if(!flyout.hidden&&!ev.composedPath().includes(flyout))closeMenu();
         if(!panel.hidden&&!ev.composedPath().includes(panel)&&!ev.composedPath().includes(more))show(false);
     },true);
-    window.addEventListener('blur',()=>{show(false);closeMenu();});
+    window.addEventListener('blur',()=>{
+        if(!panel.hidden)show(false);
+        if(!flyout.hidden)closeMenu();
+    });
 
     // BT_RAIL_LAYOUT_V1
     (()=>{
