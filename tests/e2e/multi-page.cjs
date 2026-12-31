@@ -263,6 +263,18 @@ async function run(browser,seed,count,rounds){
      await Promise.all(tabs.map(t=>t.session.send('DOM.disable')));
      await retainedHeap(tabs);
      console.log("MEM_NO_DOM",JSON.stringify(await Promise.all(tabs.map(({session})=>session.send("Memory.getDOMCounters")))));
+     for(const op of ['safe','native']){
+       for(const {page} of tabs)await page.evaluate(op=>{
+         const n=document.querySelector(op==='safe'?'#bt-safe-composer':'#entry');
+         if(n){
+          const p=n.parentNode,next=n.nextSibling;
+          n.remove();
+          p.insertBefore(n,next);
+         }
+       },op);
+       await retainedHeap(tabs);
+       console.log('MEM_DISCONNECT',op,JSON.stringify(await Promise.all(tabs.map(async({session})=>(await session.send('Memory.getDOMCounters')).nodes))));
+     }
    }
    console.log('SOAK_RETAINED',JSON.stringify(retained));
    await releasePages(browser,tabs);

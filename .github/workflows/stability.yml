@@ -62,13 +62,27 @@ jobs:
         run: |
           node --test tests/stability-registry.cjs tests/write-checks.cjs tests/performance-budget.cjs
           if [[ "$LEVEL" != load ]]; then node tests/e2e/stability-run.cjs "$LEVEL"; fi
-      - name: Synthetic page profile
+      - name: Check retained synthetic nodes
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/profile-831'
         run: |
           export INJECT=payload/resources/app/patch/inject
-          for rounds in 72; do
-            echo "Probe $rounds"
-            MEASURE_MEMORY=1 node tests/e2e/multi-page.cjs "$INJECT" --soak=$rounds
+          MEASURE_MEMORY=1 node tests/e2e/multi-page.cjs "$INJECT" --soak=65
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/profile-831'
+        with:
+          ref: 7c318760feba965581706eeda051d7722cec45a0
+          path: candidate
+          persist-credentials: false
+      - name: Compare sustained use on this runner
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/profile-831'
+        run: |
+          export INJECT=payload/resources/app/patch/inject
+          (cd candidate && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          git -C candidate rev-parse HEAD
+          mkdir -p stability-results-profile
+          for variant in . candidate; do
+            echo "Probe $variant"
+            node tests/e2e/multi-page.cjs "$variant/$INJECT" --soak=834 | tee -a stability-results-profile/run.log
           done
       - name: Enforce paired load and memory budgets on one runner
         if: inputs.gate || env.LEVEL == 'load'
