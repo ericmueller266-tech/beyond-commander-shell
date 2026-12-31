@@ -16,6 +16,51 @@ const WA = `<div id="app"><div id="side"><div id="pane-side"><div role="row" dat
   <footer><div contenteditable="true" role="textbox"></div></footer></div></div>`;
 const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   <div role="main"><h2 style="margin-left:40%">Bob Smith</h2><div role="textbox" contenteditable="true"></div></div>`;
+async function briefRefresh(browser) {
+  const code=require('node:fs').readFileSync(require('node:path').join(process.argv[2],'../contentscript/wbx-crm.js'),'utf8');
+  const begin=code.indexOf('const briefRows='),end=code.indexOf('let rafPending',begin);
+  if(begin<0 || end<=begin)throw Error('Missing packaged contact rows');
+  const page=await browser.newPage({offline:true});
+  try {
+    const result=await page.evaluate(source=>{
+      let now=Date.parse('2026-03-08T06:59:59Z'),formats=0,reads=0;
+      const rows={},anchors=[];
+      for(let i=0;i<40;i++){
+        const row=document.createElement('div');
+        row.className='module-conversation-list__item--contact-or-conversation';
+        row.dataset.id=i;
+        row.innerHTML='<span class="module-conversation-list__item--contact-or-conversation__content__header">Example</span>';
+        anchors.push(row.firstChild);
+        document.body.append(row);
+        rows['signal:'+i]={timezone:'America/New_York'};
+      }
+      const mockDate=class extends Date {constructor(){super(now);}};
+      const factory=new Function('Date','Intl','CRM_SITE','loadAll','getCurrentName','GM_setClipboard',
+        source+'\nreturn {drawBriefs,briefRows};');
+      const {drawBriefs,briefRows}=factory(mockDate,{DateTimeFormat:class extends Intl.DateTimeFormat{
+        constructor(...args){super(...args);formats++;}
+      }},'signalDesktop',()=>rows,()=>'',()=>{throw Error('unexpected clipboard request');});
+      const time=i=>briefRows.get(anchors[i]).clock.textContent;
+      for(let i=0;i<10;i++)drawBriefs();
+      const cold=formats,before=time(0);
+      now+=1000;
+      drawBriefs();
+      const after=time(0);
+      rows['signal:0'].timezone='UTC';
+      drawBriefs();
+      const changed=time(0),other=time(1);
+      const row=anchors[0].parentElement,rects=row.getClientRects.bind(row);
+      row.getClientRects=()=>{reads++;return rects();};
+      for(const key of Object.keys(rows))delete rows[key];
+      drawBriefs();
+      return {cold,formats,reads,before,after,changed,other,left:document.querySelectorAll('[data-contact-brief]').length};
+    },code.slice(begin,end));
+    check(result.cold===2 && result.formats===6,'同一时区的 40 行客户摘要，每分钟仅创建一对时间格式器');
+    check(result.before.endsWith('01:59') && result.after.endsWith('03:00') &&
+      result.changed.endsWith('07:00') && result.other===result.after,'夏令时切换和单独修改时区后每行仍显示正确时间');
+    check(!result.reads && !result.left,'清空资料后移除旧摘要，不测量空列表的客户行');
+  }finally{await page.close();}
+}
 (async () => {
   Object.assign(store, {
     [CRM]: {
@@ -28,6 +73,7 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
     'bt:wa-lid-alias': { '88001122@lid': '15551234567@c.us' },
   });
   const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+  await briefRefresh(browser);
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   let html = '';
   for (const host of ['web.whatsapp.com', 'www.messenger.com'])

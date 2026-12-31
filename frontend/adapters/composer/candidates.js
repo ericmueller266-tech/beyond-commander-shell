@@ -3,7 +3,7 @@
   // Cache only selector membership in the isolated world. The browser can
   // replace a composer inside an input handler, before an observer callback.
   // Drain the queue synchronously and always recheck focus, layout and values.
-  function candidates(selector, attributeFilter) {
+  function candidates(selector, attributeFilter, root) {
     let list, observer;
     // These selectors depend on elements and attributes, never the text
     // inside a message. Replacing a text node cannot change membership.
@@ -19,14 +19,15 @@
       }
     };
     return () => {
-      if (!messages || typeof MutationObserver !== 'function') return [...document.querySelectorAll(selector)];
+      const scope = root || document;
+      if (!messages || typeof MutationObserver !== 'function') return [...scope.querySelectorAll(selector)];
       if (!observer) {
         observer = new MutationObserver(invalidate);
-        observer.observe(document, {subtree:true,childList:true,attributes:true,attributeFilter});
+        observer.observe(scope, {subtree:true,childList:true,attributes:true,attributeFilter});
       }
       const pending = observer.takeRecords();
       if (pending.length) invalidate(pending);
-      return list ??= [...document.querySelectorAll(selector)];
+      return list ??= [...scope.querySelectorAll(selector)];
     };
   }
   const fields = candidates(editSelector, ['contenteditable','type']);

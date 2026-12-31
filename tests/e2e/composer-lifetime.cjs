@@ -120,18 +120,50 @@ async function membership(page){
         const button=document.createElement('button');
         button.append(document.createElement('img'),file);
         parent.append(button);
-        ok.push(!adapter.hasPreview(parent));
+        const list=parent.querySelectorAll.bind(parent);
+        let previews=0;
+        parent.querySelectorAll=s=>{previews++;return list(s);};
+        for(let i=0;i<50;i++)ok.push(!adapter.hasPreview(parent));
+        ok.push(previews===1);
         const transfer=new DataTransfer();
         transfer.items.add(new File(['test'],'file.png',{type:'image/png'}));
         file.files=transfer.files;
         ok.push(adapter.hasPreview(parent));
         file.value='';
-        ok.push(!adapter.hasPreview(parent));
+        ok.push(!adapter.hasPreview(parent),previews===1);
         const picture=document.createElement('img');
         parent.append(picture);
         ok.push(adapter.hasPreview(parent));
         picture.dataset.emoji='true';
         ok.push(!adapter.hasPreview(parent));
+        picture.remove();
+        const container=document.createElement('div'),item=document.createElement('input');
+        container.append(item);parent.append(container);
+        for(const [name,value] of [['class','Attachment'],['role','img'],['data-testid','attachment-preview'],['data-icon','ptt-stop']]){
+          item.setAttribute(name,value);
+          ok.push(adapter.hasPreview(parent));
+          container.dataset.trOwned='1';
+          ok.push(!adapter.hasPreview(parent));
+          delete container.dataset.trOwned;
+          ok.push(adapter.hasPreview(parent));
+          item.removeAttribute(name);
+          ok.push(!adapter.hasPreview(parent));
+        }
+        // Reading the same DataTransfer.files again can repopulate the first
+        // input's live FileList, even after its value was cleared.
+        const second=new DataTransfer();
+        second.items.add(new File(['second'],'second.png',{type:'image/png'}));
+        item.type='file';item.files=second.files;
+        ok.push(file.files.length===0,item.files.length===1,adapter.hasPreview(parent));
+        item.remove();
+        ok.push(file.files.length===0,!adapter.hasPreview(parent));
+        container.append(item);
+        file.files=second.files;
+        item.remove();
+        ok.push(file.files.length===1,adapter.hasPreview(parent));
+        file.value='';
+        ok.push(!adapter.hasPreview(parent));
+        delete parent.querySelectorAll;
       }finally{document.querySelectorAll=query;}
     }
     return ok;

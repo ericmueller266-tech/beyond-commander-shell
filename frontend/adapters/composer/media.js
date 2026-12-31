@@ -22,12 +22,24 @@
   }
   const previewNodes='input[type=file],'+media;
   const previewExclusions=buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]';
+  const previewLists=new WeakMap();
+  function previewCandidates(area){
+    // Only selector membership is stable. Check ancestor exclusions and the
+    // current FileList on every read, even before the next mutation callback.
+    if(!messages || !area.isConnected)return area.querySelectorAll(previewNodes);
+    let read=previewLists.get(area);
+    if(!read){
+      read=candidates(previewNodes,['type','class','role','data-testid','data-icon','data-emoji'],area);
+      previewLists.set(area,read);
+    }
+    return read();
+  }
   function hasPreview(area) {
     if(!area)return false;
     if(area.matches(media))return true;
     // FileList can change with no DOM mutation. A selected file inside a
     // toolbar button counts even though its decorative image does not.
-    for(const n of area.querySelectorAll(previewNodes)){
+    for(const n of previewCandidates(area)){
       if(n.matches('input[type=file]')){
         if(n.files?.length)return true;
         if(!n.matches(media))continue;
