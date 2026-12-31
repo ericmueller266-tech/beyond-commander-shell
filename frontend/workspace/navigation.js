@@ -58,7 +58,9 @@ function bindPinnedButton(button, owner, id) {
   });
 }
 
-const navSvgX = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9"/></svg>';
+// Only clone static markup. Live titles, icons and handlers belong to one window.
+const navTabParts = document.createElement('template');
+navTabParts.innerHTML = '<span class="t"></span><span class="x" title="关闭标签页" aria-label="关闭标签页"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9"/></svg></span>';
 async function navTabMenu(e, owner, tab) {
   e.preventDefault(); e.stopPropagation();
   const request = (kind,value) => api.nav(kind,{tabId:owner,target:tab.id,pinId:tab.pinId,value});
@@ -179,10 +181,11 @@ function renderNav(v) {
       b.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
       return b;
     }
-    b.append(el('span', { class: 't', text: t.title || t.url || '新标签页' }));
-    const x = el('span', { class: 'x', title: '关闭标签页', 'aria-label': '关闭标签页' }); x.innerHTML = navSvgX;
+    const parts = document.importNode(navTabParts.content,true);
+    parts.firstElementChild.textContent = t.title || t.url || '新标签页';
+    const x = parts.lastElementChild;
     x.addEventListener('click', e => { e.stopPropagation(); api.nav('close', {tabId:v.tabId,value:t.id}); });
-    b.append(x);
+    b.append(parts);
     b.addEventListener('click', () => api.nav('tab', {tabId:v.tabId,value:t.id}));
     b.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); api.nav('close', {tabId:v.tabId,value:t.id}); } });   // 鼠标中键关闭
     return b;

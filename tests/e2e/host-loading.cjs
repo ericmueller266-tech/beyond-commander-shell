@@ -101,6 +101,7 @@ async function checkConcurrentWindows(browser, theme, scale) {
     };
     window.__ls = {}; window.__S = S;
     window.__calls = [];
+    window.__tabActions = [];
     window.__selections = [];
     const fn = (name) => (...args) => {
       if (name === 'setLockPin' || name === 'aiKeySave') return new Promise((resolve, reject) => {
@@ -109,6 +110,7 @@ async function checkConcurrentWindows(browser, theme, scale) {
       if (name === 'popupMenu' && window.__holdMenu) return new Promise(resolve => { window.__replyMenu = resolve; });
       if (name === 'popupMenu' && window.__forceInline) return Promise.resolve({ fallback:true });
       if (name === 'selectStarting') window.__selections.push(args);
+      if (name === 'nav') window.__tabActions.push(args);
       if (name === 'select' || name === 'openWs') window.__calls.push([name, ...args]);
       return Promise.resolve(name === 'state' ? S : null);
     };
@@ -370,11 +372,23 @@ async function checkConcurrentWindows(browser, theme, scale) {
     __ls.navbar({tabId:1,supported:true,active:'page0',tabs});
     __ls.selection({activeId:1,shownId:null,layoutEpoch:5,navMode:true});
     const differentOwner=box.firstElementChild!==second;
+    window.__tabActions.length=0;
+    box.querySelector('.active .x').click();
     __ls.selection({activeId:2,shownId:2,layoutEpoch:6,navMode:true});
     return {rebuilt,stable,fresh,differentOwner};
   });
   assert.deepEqual(switching,{rebuilt:0,stable:true,fresh:true,differentOwner:true},
     'tab-only switches keep buttons and reveal selection, metadata and window changes replace them');
+  const activeClose=page.locator('#navTabs .active .x');
+  await activeClose.locator('svg').waitFor({state:'visible'});
+  await activeClose.click();
+  const nextTab=page.locator('#navTabs .nav-tab').nth(1);
+  await nextTab.hover();
+  await nextTab.locator('.x svg').waitFor({state:'visible'});
+  await nextTab.locator('.t').click();
+  assert.deepEqual(await page.evaluate(()=>window.__tabActions),[
+    ['close',{tabId:1,value:'page0'}],['close',{tabId:2,value:'page0'}],['tab',{tabId:2,value:'page1'}]
+  ],'same page id in different windows must never close or select a tab in the previous window');
 
   assert.equal(await page.locator('#btnHealth').count(), 0);
   await page.evaluate(async () => {
