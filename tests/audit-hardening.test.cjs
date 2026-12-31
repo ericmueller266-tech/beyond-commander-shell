@@ -6,7 +6,7 @@ const os = require('node:os');
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replaceAll('\r\n', '\n');
 
 test('runtime and both Q8 downloads verify a staging file before promotion', () => {
-  const s = read('src/Core/Core.C_Engines.cs');
+  const s = read('src/Core/Core.LocalModel.cs');
   assert.match(s, /RuntimeHash = "3fc7f5b04d625a9cb4bdb3afbf6eb863ba3e44e00d3191cee26047636530334b"/);
   assert.ok(s.includes("/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/{file}"));
   assert.match(s, /ModelHash = "5c3fe0b1408a5ceb0143184ef247b11b579c525f4b02b060e6c851bb76fef1a4"/);

@@ -1,0 +1,101 @@
+/* Beyond 出海指挥舱 · R49「极光玻璃」
+   整个界面浮在一片缓慢流动的极光上：侧栏、顶栏、卡片都是磨砂玻璃，透出后面的光。
+   - 颜色只有一套极光：紫 / 蓝 / 青绿，未读用玫红到橙的暖光（全界面唯一的暖色，一眼就是“要处理”）。
+   - 动效只在“有事发生”时出现：启动、打开窗口、切换；常驻的只有极光慢慢漂，浏览器显示着时停下（省电）。
+   - 浏览器本身是原生窗口，盖在显示区上，形状和位置不能动；玻璃只做在它周围。
+   在基础样式之后加载，保留现有元素的 id 和功能。 */
+
+/* ---------- 色板 ---------- */
+:root {
+  /* 浅色「实验室白」：冷银白底，电光蓝 / 青做光 */
+  --g-base: #e8eef7;
+  --g-a1: #7f9dff; --g-a2: #4cc2ff; --g-a3: #63f0ff; --g-a4: #b39bff;
+  --g-glass: rgba(255, 255, 255, .55);
+  --g-glass-2: rgba(255, 255, 255, .72);
+  --g-glass-hi: rgba(255, 255, 255, .9);
+  --g-edge: rgba(255, 255, 255, .82);
+  --g-edge-2: rgba(20, 70, 160, .12);
+  --g-ink: #0a1630; --g-ink-2: #3d5378; --g-ink-3: #7d8daa; --g-ink-4: #b4c0d6;
+  --g-accent: #0a64ff; --g-accent-2: #00b4e6; --g-accent-soft: rgba(10, 100, 255, .13);
+  --g-hot: #f0145a; --g-hot-2: #c41eff;
+  --g-live: #00b88a;
+  --g-grid: rgba(20, 80, 180, .07);
+  --g-shadow: 0 1px 0 rgba(255, 255, 255, .95) inset, 0 18px 50px -22px rgba(16, 60, 140, .32), 0 2px 6px rgba(16, 60, 140, .06);
+  --g-shadow-sm: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 6px 18px -10px rgba(16, 60, 140, .26);
+  --g-blur: blur(22px) saturate(160%);
+  --g-r: 20px;
+  --g-text-grad: linear-gradient(110deg, #0a1630 0%, #0050ff 42%, #00b4e6 72%, #6a3dff 100%);
+  --g-hot-grad: linear-gradient(135deg, var(--g-hot), var(--g-hot-2));
+  --g-line-grad: linear-gradient(90deg, transparent, #0a64ff 18%, #00d4ff 52%, #7c5cff 82%, transparent);
+  --g-rim: linear-gradient(135deg, rgba(0, 180, 230, .55), rgba(255, 255, 255, .2) 35%, rgba(255, 255, 255, .1) 65%, rgba(106, 61, 255, .45));
+}
+:root[data-theme="dark"] {
+  /* 深色「深空」：近黑的蓝，电光青 + 电光紫，未读是霓虹品红 */
+  --g-base: #02050d;
+  --g-a1: #4a2bff; --g-a2: #0068ff; --g-a3: #00d9ff; --g-a4: #8a1fff;
+  --g-glass: rgba(8, 16, 38, .5);
+  --g-glass-2: rgba(14, 26, 58, .56);
+  --g-glass-hi: rgba(120, 210, 255, .1);
+  --g-edge: rgba(120, 210, 255, .15);
+  --g-edge-2: rgba(120, 210, 255, .07);
+  --g-ink: #eaf6ff; --g-ink-2: #9db4d6; --g-ink-3: #5f7598; --g-ink-4: #34456a;
+  --g-accent: #00d9ff; --g-accent-2: #7c5cff; --g-accent-soft: rgba(0, 217, 255, .16);
+  --g-hot: #ff2e78; --g-hot-2: #d92bff;
+  --g-live: #00ffb2;
+  --g-grid: rgba(0, 200, 255, .055);
+  --g-shadow: 0 1px 0 rgba(160, 230, 255, .1) inset, 0 0 0 1px rgba(0, 200, 255, .03), 0 24px 60px -24px rgba(0, 0, 0, .8);
+  --g-shadow-sm: 0 1px 0 rgba(160, 230, 255, .09) inset, 0 10px 26px -14px rgba(0, 0, 0, .8);
+  --g-text-grad: linear-gradient(110deg, #ffffff 0%, #a8f2ff 32%, #00d9ff 62%, #8f6bff 100%);
+  --g-line-grad: linear-gradient(90deg, transparent, #00d9ff 20%, #4a7bff 55%, #8a3dff 80%, transparent);
+  --g-rim: linear-gradient(135deg, rgba(0, 217, 255, .6), rgba(0, 217, 255, .08) 30%, rgba(124, 92, 255, .08) 70%, rgba(124, 92, 255, .55));
+}
+
+/* 旧的色值换成极光色板，没单独改过的地方也跟着变 */
+:root[data-theme] {
+  --canvas: transparent; --band: transparent; --side: transparent; --side-2: transparent;
+  --ink: var(--g-ink); --ink-2: var(--g-ink-2); --ink-3: var(--g-ink-3); --ink-4: var(--g-ink-4);
+  --unread: var(--g-hot); --live: var(--g-live); --sonar: var(--g-accent-2); --sonar-2: var(--g-a3); --ok: var(--g-live);
+  --brass: var(--g-accent); --brass-2: var(--g-a1); --brass-soft: var(--g-accent-soft);
+  --primary: var(--g-accent); --primary-hover: color-mix(in srgb, var(--g-accent) 85%, white); --on-primary: #fff; --switch-on: var(--g-accent);
+  --line: var(--g-edge-2); --line-2: var(--g-edge); --edge: transparent;
+  --hover: color-mix(in srgb, var(--g-ink) 6%, transparent); --press: color-mix(in srgb, var(--g-ink) 10%, transparent);
+  --glow-unread: color-mix(in srgb, var(--g-hot) 45%, transparent); --glow-live: color-mix(in srgb, var(--g-live) 40%, transparent);
+  --contour: transparent;
+}
+:root[data-theme] body { background: var(--g-base); color: var(--g-ink); }
+:root[data-theme="dark"] { --surface: #151a3a; --fill: rgba(255, 255, 255, .07); }
+:root[data-theme="light"] { --surface: #ffffff; --fill: rgba(30, 36, 90, .06); }
+
+/* ---------- 极光背景 ---------- */
+.aurora { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--g-base); contain: strict; }
+.aurora i { position: absolute; width: 62vmax; height: 62vmax; border-radius: 50%; filter: blur(80px); opacity: .55; will-change: transform; }
+:root[data-theme="dark"] .aurora i { opacity: .5; }
+.aurora i:nth-child(1) { left: -18vmax; top: -24vmax; background: radial-gradient(circle at 50% 50%, var(--g-a1), transparent 64%); animation: g-drift1 17s ease-in-out infinite alternate; }
+.aurora i:nth-child(2) { right: -22vmax; top: -16vmax; background: radial-gradient(circle at 50% 50%, var(--g-a2), transparent 62%); animation: g-drift2 21s ease-in-out infinite alternate; }
+.aurora i:nth-child(3) { left: 18vmax; bottom: -34vmax; background: radial-gradient(circle at 50% 50%, var(--g-a3), transparent 60%); animation: g-drift3 19s ease-in-out infinite alternate; opacity: .4; }
+.aurora i:nth-child(4) { right: -10vmax; bottom: -30vmax; width: 44vmax; height: 44vmax; background: radial-gradient(circle at 50% 50%, var(--g-a4), transparent 62%); animation: g-drift4 24s ease-in-out infinite alternate; opacity: .35; }
+/* 细颗粒：玻璃要有一点质感，不是纯色塑料 */
+.aurora::before { content: ""; position: absolute; inset: -2px; z-index: 1;
+  background-image: linear-gradient(var(--g-grid) 1px, transparent 1px), linear-gradient(90deg, var(--g-grid) 1px, transparent 1px); background-size: 44px 44px;
+  -webkit-mask: radial-gradient(ellipse 80% 70% at 60% 40%, #000 20%, transparent 80%); mask: radial-gradient(ellipse 80% 70% at 60% 40%, #000 20%, transparent 80%); }
+.aurora::after { content: ""; position: absolute; inset: 0; opacity: .05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+/* R54d：以前一圈 46～64 秒、只挪 10 多个屏幕百分点，几乎看不出在动。现在 17～24 秒一个来回，挪得更远，中途拐个弯 */
+@keyframes g-drift1 { 50% { transform: translate(22vmax, 4vmax) scale(1.18); } to { transform: translate(10vmax, 20vmax) scale(.95); } }
+@keyframes g-drift2 { 50% { transform: translate(-12vmax, 18vmax) scale(.86); } to { transform: translate(-26vmax, 6vmax) scale(1.1); } }
+@keyframes g-drift3 { 50% { transform: translate(-20vmax, -6vmax) scale(1.22); } to { transform: translate(-6vmax, -18vmax) scale(1); } }
+@keyframes g-drift4 { 50% { transform: translate(-14vmax, -16vmax) scale(1.25); } to { transform: translate(-26vmax, 2vmax) scale(.92); } }
+/* 平衡模式：浏览器显示着（极光被盖住大半）、锁屏、设置里关了动效：极光停下 */
+body.g-browsing .aurora i, body.g-away .aurora i, body.locked .aurora i, body.g-still .aurora i { animation-play-state: paused; }
+/* app.css 在“减少动画”时用 !important 把所有动画都关了（Windows 里关掉“显示动画”或选了“调整为最佳性能”就是这样），
+   以前设置里开着“背景极光流动”也不会动。现在只听设置：开着就流动，关掉才停。 */
+@media (prefers-reduced-motion: reduce) {
+  body:not(.g-still) .aurora i:nth-child(1) { animation: g-drift1 17s ease-in-out infinite alternate !important; }
+  body:not(.g-still) .aurora i:nth-child(2) { animation: g-drift2 21s ease-in-out infinite alternate !important; }
+  body:not(.g-still) .aurora i:nth-child(3) { animation: g-drift3 19s ease-in-out infinite alternate !important; }
+  body:not(.g-still) .aurora i:nth-child(4) { animation: g-drift4 24s ease-in-out infinite alternate !important; }
+  body.g-browsing:not(.g-still) .aurora i:nth-child(n), body.g-away:not(.g-still) .aurora i:nth-child(n), body.locked:not(.g-still) .aurora i:nth-child(n) { animation-play-state: paused !important; }
+}
+
+.app { position: relative; z-index: 1; }
+.modal-root, .lock { z-index: 50; }

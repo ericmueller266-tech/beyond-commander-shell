@@ -4,14 +4,14 @@ async function newAds() {
   const r = await openModal('新建 ADS 环境', [el('p', { text: '接下来会打开 AdsPower 的新建页面，在那里填代理、指纹并保存；保存后环境会自动加进左侧列表。' }), pick.node],
     [btn('取消', () => closeModal(null)), btn('去 AdsPower 新建', () => closeModal({ icon: pick.get() }), 'primary')]);
   if (!r) return;
-  pendingAdsIcon = r.icon ? { icon: r.icon, at: Date.now(), before: new Set((S?.workspaces || []).filter(w => w.type === 'ads').map(w => w.key)) } : null;
+  pendingAdsIcon = r.icon ? { icon: r.icon, at: Date.now(), before: new Set((currentWorkspace()?.workspaces || []).filter(w => w.type === 'ads').map(w => w.key)) } : null;
   status('正在打开 AdsPower…');
   await api.adsEditor(true);
 }
 // R67 C#：“添加已有环境”一个都没得选时照实说：没连上 / 读列表出错 / 客户端里一个环境都没有 / 真的都加进来了
 function emptyEnvText(kind) {
-  const e = S?.engines || {}, ads = kind === 'ads', app = ads ? 'AdsPower' : '比特浏览器';
-  const all = (ads ? S?.adsAll : S?.bitAll) || [], err = ads ? e.adsListError : e.bitListError;
+  const e = currentWorkspace()?.engines || {}, ads = kind === 'ads', app = ads ? 'AdsPower' : '比特浏览器';
+  const all = (ads ? currentWorkspace()?.adsAll : currentWorkspace()?.bitAll) || [], err = ads ? e.adsListError : e.bitListError;
   if (!(ads ? e.ads : e.bit)) return `还没连上${app}，读不到里面的环境。请先打开${app}并登录（本地 API 要开着），再点一次。`;
   if (err) return `读取${app}的环境列表失败：${err}`;
   if (!all.length) return `${app}里还没有环境（读到 0 个）。要新建环境，先在${app}里建好，再回来添加。`;
@@ -20,7 +20,7 @@ function emptyEnvText(kind) {
 async function addAds() {
   await api.reloadAds();
   const fresh = await api.state(); if (fresh) render(fresh);
-  const avail = S.adsAll.filter(a => !a.added);
+  const avail = currentWorkspace().adsAll.filter(a => !a.added);
   const search = el('input', { type: 'search', placeholder: '搜索名称或编号', 'aria-label': '搜索环境', spellcheck: 'false' });
   const box = el('div', { class: 'pick', 'aria-label': '已有环境' });
   const picked = new Set();
@@ -79,8 +79,8 @@ async function addBit() {
   status('正在读取比特浏览器里的环境…');
   await api.reloadBit();
   const fresh = await api.state(); if (fresh) render(fresh);
-  if (!S?.engines?.bit) return status('比特浏览器还没连上：请打开并登录比特浏览器，确认“本地 API”已开启（设置里可以改接口地址和 Key）。', 'warn');
-  const avail = (S.bitAll || []).filter(b => !b.added);
+  if (!currentWorkspace()?.engines?.bit) return status('比特浏览器还没连上：请打开并登录比特浏览器，确认“本地 API”已开启（设置里可以改接口地址和 Key）。', 'warn');
+  const avail = (currentWorkspace().bitAll || []).filter(b => !b.added);
   const search = el('input', { type: 'search', placeholder: '搜索名称、编号或备注', 'aria-label': '搜索环境', spellcheck: 'false' });
   const box = el('div', { class: 'pick', 'aria-label': '已有环境' });
   const picked = new Set();
@@ -122,11 +122,11 @@ function clientEntry(text,launch){
   return row;
 }
 async function bitSettings() {
-  const url = field('本地接口地址', S?.bitUrl || '', '默认 127.0.0.1:54345');
-  const key = el('input', { type: 'password', 'aria-label': 'API Key', spellcheck: 'false', autocomplete: 'off', placeholder: S?.hasBitKey ? '已填写；不改就留空' : '没开 API Key 就留空' });
+  const url = field('本地接口地址', currentWorkspace()?.bitUrl || '', '默认 127.0.0.1:54345');
+  const key = el('input', { type: 'password', 'aria-label': 'API Key', spellcheck: 'false', autocomplete: 'off', placeholder: currentWorkspace()?.hasBitKey ? '已填写；不改就留空' : '没开 API Key 就留空' });
   const v = await openModal(clientEntry('打开比特浏览器',()=>api.bitEditor()), [url.node, el('label', { class: 'field' }, el('span', { text: 'API Key（可选）' }), key),
     el('p', { class: 'hint', text: '以比特浏览器“设置 → 本地 API”里显示的地址为准；没开 API Key 就不用填。Key 只保存在本机，请勿发到聊天中。' })],
-    [btn('取消', () => closeModal(null)), S?.hasBitKey ? btn('清除 Key', () => closeModal({ url: url.input.value.trim(), key: '' })) : null, btn('保存并连接', () => closeModal({ url: url.input.value.trim(), ...(key.value.trim() ? { key: key.value.trim() } : {}) }), 'primary')].filter(Boolean));
+    [btn('取消', () => closeModal(null)), currentWorkspace()?.hasBitKey ? btn('清除 Key', () => closeModal({ url: url.input.value.trim(), key: '' })) : null, btn('保存并连接', () => closeModal({ url: url.input.value.trim(), ...(key.value.trim() ? { key: key.value.trim() } : {}) }), 'primary')].filter(Boolean));
   if (!v) return;
   status('正在连接比特浏览器…');
   await api.setBitConfig(v);

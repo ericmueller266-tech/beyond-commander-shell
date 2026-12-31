@@ -40,7 +40,7 @@ async function createChromeShortcut(w) {
   ].filter(Boolean), [btn('知道了', () => closeModal(true), 'primary')]);
 }
 async function confirmDeleteChrome(w) {
-  const root = S.profilesRoot;
+  const root = currentWorkspace().profilesRoot;
   const ok = await confirmBox('确认删除这个分身吗？', [el('p', { text: `删除谷歌 Chrome 分身「${nm(w)}」。` }),
     el('p', { class: 'warnbox', text: `将永久删除，无法恢复：文件夹 ${root}\\${w.name}，以及它的登录状态、翻译设置、API Key 和客户资料。` }),
     w.state === 'open' ? el('p', { text: '它现在开着，会先关闭再删除。' }) : null], '删除', true);
@@ -58,7 +58,7 @@ async function confirmRelease(x) {
 }
 async function askQuit() {
   // 锁着时（任务栏上关窗口、Alt+F4）：和锁屏右上角的 × 一样，连着两次才退出；不弹看不见的确认框
-  if (S?.locked) { $('lockClose').onclick(); return; }
+  if (currentWorkspace()?.locked) { $('lockClose').onclick(); return; }
   const saved = store.get('cmd:closeAction', 'ask');
   if (saved === 'quit') { await api.quit(); return; }
   if (saved === 'tray' && await api.win('tray')) return;
@@ -77,7 +77,7 @@ async function askQuit() {
 
 // ---------- 工具
 async function capture() {
-  if (!S?.embedding) return status('当前环境不支持窗口嵌入。', 'warn');
+  if (!currentWorkspace()?.embedding) return status('当前环境不支持窗口嵌入。', 'warn');
   const list = await api.captureList() || [];
   if (!list.length) return status('桌面上没有正在独立运行的 Chrome / AdsPower 浏览器窗口。', 'warn');
   const box = el('div', { class: 'pick' }, list.map(w => el('label', {}, el('input', { type: 'checkbox', value: String(w.hwnd) }), el('span', { text: w.title }),

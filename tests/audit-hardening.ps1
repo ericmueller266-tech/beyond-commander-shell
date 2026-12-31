@@ -42,7 +42,7 @@ foreach ($port in 0,8002,8001) {
 'PASS verified bridge port, zero and reassigned port rejected'
 
 # Run the production hash/promotion block on small fixtures.
-$core = Get-Content "$PSScriptRoot/../src/Core/Core.C_Engines.cs" -Raw -Encoding UTF8
+$core = Get-Content "$PSScriptRoot/../src/Core/Core.LocalModel.cs" -Raw -Encoding UTF8
 $start = $core.IndexOf('string pending = dest + ".pending"')
 $end = $core.IndexOf('return;', $start)
 $code = $core.Substring($start,$end-$start).Replace('hy.abort.Token','System.Threading.CancellationToken.None')

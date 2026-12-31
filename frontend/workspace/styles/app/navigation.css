@@ -1,0 +1,58 @@
+/* ================= R42：自己的浏览器顶栏（原生顶栏藏起来时用） =================
+   上排放导航、地址、下载、时钟和窗口控制，下排是横向滚动的标签和新建入口。 */
+body.navmode .main { grid-template-rows: var(--band-h) auto minmax(0, 1fr); }   /* R44：两排：上面地址栏，下面标签页（照 Wavebox） */
+/* 给六个导航按钮、地址和窗口控制留够宽度，先截断环境名，不改写侧栏偏好。 */
+body.navmode .titlebar { grid-template-columns: auto minmax(0, auto) minmax(270px, 1fr) auto; }
+@media (min-width:761px) {
+  body.navmode:not(.rail) .app { grid-template-columns:min(var(--side-w),calc(100% - 460px)) minmax(0,1fr); }
+}
+body.navmode .msg { display: none; }
+body.navmode .now .nm { max-width: 140px; }
+body.navmode .now { min-width: 0; overflow: hidden; }   /* R47：窗口很窄时环境名先让出地方，地址栏和按钮不被挤出顶栏 */
+body.navmode .titlebar .pill { display: none; }   /* 省地方：环境类型的小标签不显示 */
+.nav { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; padding: 0 2px; }
+.nav[hidden] { display: none; }
+.nav-btn { display: grid; place-items: center; flex: none; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-2); cursor: default; -webkit-app-region: no-drag; }
+.nav-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.nav-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.nav-btn:active:not(:disabled) { background: var(--press); }
+.nav-btn:disabled { color: var(--ink-4); }
+#navDownloads { position:relative; }
+#navDownloads:is([data-state="busy"],[aria-expanded="true"]) { color:var(--primary); background:var(--brass-soft); }
+#navDownloads[data-state="new"]::after { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px; border-radius:50%; background:var(--primary); }
+
+/* 顶栏时间：两行「时 / 分」，和世界时钟插件一样 */
+.nav-btn.nav-clock { width: 30px; display: grid; place-items: center; padding: 0; font: 650 10.5px/1 var(--font-ui, inherit); font-variant-numeric: tabular-nums; letter-spacing: -.1px; color: var(--ink); }
+.nav-clock .nc-t { display: grid; justify-items: center; row-gap: 0; line-height: .98; }
+.nav-clock .nc-t span { display: block; }
+.nav-clock.off { color: var(--ink-2); }
+/* 菜单里每一行右边的灰字（时区的当前时间） */
+.cm-hint { color: var(--ink-3); font-variant-numeric: tabular-nums; padding-left: 12px; white-space: nowrap; }
+.nav-btn:focus-visible, .nav-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.nav-native[aria-pressed="true"] { background: var(--hover); color: var(--ink); }
+.nav-addr { flex: 1 1 auto; max-width: 980px; min-width: 64px; margin: 0 6px 0 4px; -webkit-app-region: no-drag; }
+.nav-addr input { width: 100%; height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: 14px; background: var(--fill); color: var(--ink); font: 12.5px var(--font, "Segoe UI", "Microsoft YaHei UI", sans-serif); outline: none; }
+.nav-addr input:hover { border-color: var(--line); }
+.nav-addr input:focus { border-color: var(--primary); background: var(--surface); }
+.nav-tabs { display: flex; flex: 0 1 auto; gap: 2px; min-width: 0; height: 100%; align-items: center; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.nav-tabs::-webkit-scrollbar { display: none; }
+.nav-tab { display: flex; flex: 0 1 220px; align-items: center; gap: 8px; min-width: 120px; height: 28px; padding: 0 2px 0 9px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font-size: 12px; cursor: default; -webkit-app-region: no-drag; }
+.nav-tab:hover { background: var(--hover); color: var(--ink); }
+.nav-tab.active { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.nav-tab .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.nav-tab .x { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-left: 2px; border-radius: 5px; color: var(--ink-3); visibility: hidden; }
+.nav-tab .x svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.nav-tab:not(.active):not(:hover) .x svg { display: none; }
+.nav-tab:hover .x, .nav-tab.active .x { visibility: visible; }
+.nav-tab .x:hover { background: var(--press); color: var(--ink); }
+.nav-tabs.single .nav-tab .x { display: none; }
+/* R44：第二排（标签页）。空白处可以拖动整个指挥舱 */
+.navrow { display: flex; min-width: 0; overflow: hidden; box-sizing: border-box; align-items: center; gap: 4px; height: 36px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--canvas); -webkit-app-region: drag; }
+/* R47：显示区固定在第 3 行。以前标签行还没收到数据（切到浏览器后的头一秒）时是藏着的，显示区掉进了第 2 行（高度自动 = 0），
+   报给主进程的显示区高度是 0，浏览器先缩成一条再弹开；标签很多时标签行又会把整列撑宽，页面横向溢出 */
+body.navmode .titlebar { grid-row: 1; } body.navmode .navrow { grid-row: 2; } body.navmode .host { grid-row: 3; }
+body.navmode .titlebar, body.navmode .navrow, body.navmode .host { min-width: 0; }
+.navrow[hidden] { display: none; }
+.navrow .nav-btn { -webkit-app-region: no-drag; }
+.nav-tab .ico { flex: none; width: 16px; height: 16px; border-radius: 3px; object-fit: contain; }
+.nav-tab .ico.letter { display: grid; place-items: center; background: var(--fill); color: var(--ink-2); font-size: 10px; font-weight: 700; line-height: 1; }

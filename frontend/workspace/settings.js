@@ -4,36 +4,36 @@ async function settings({section} = {}) {
     ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
   closeAction.value = store.get('cmd:closeAction', 'ask');
   closeAction.onchange = () => store.set('cmd:closeAction', closeAction.value);
-  const restore = el('input', { type: 'checkbox', checked: S?.restoreOnStart !== false, 'aria-label': '启动时后台恢复上次的分身' });
+  const restore = el('input', { type: 'checkbox', checked: currentWorkspace()?.restoreOnStart !== false, 'aria-label': '启动时后台恢复上次的分身' });
   restore.addEventListener('change', () => api.setRestore(restore.checked));
-  const green = el('input', { type: 'checkbox', checked: S?.greenMode === true, 'aria-label': '绿色模式（只多开）' });
+  const green = el('input', { type: 'checkbox', checked: currentWorkspace()?.greenMode === true, 'aria-label': '绿色模式（只多开）' });
   green.addEventListener('change', async () => {
     const global = green.checked;
     green.checked = !global;
     if (await confirmGreenSwitch()) await api.setGreenMode({ global });
     settings();
   });
-  const service = el('input', { type: 'checkbox', checked: S?.adsServiceMode === true, 'aria-label': 'ADS 无界面服务启动' });
+  const service = el('input', { type: 'checkbox', checked: currentWorkspace()?.adsServiceMode === true, 'aria-label': 'ADS 无界面服务启动' });
   service.addEventListener('change', async () => {
     await api.setAdsServiceMode(service.checked);
     const fresh = await api.state();
     if (fresh) { service.checked = fresh.adsServiceMode === true; render(fresh); }
   });
-  const cur = S?.theme === 'dark' ? 'dark' : 'light';
+  const cur = currentWorkspace()?.theme === 'dark' ? 'dark' : 'light';
   const seg = el('div', { class: 'seg', role: 'group', 'aria-label': '主题' }, ...[['light', '浅色'], ['dark', '深色']].map(([v, t]) =>
     el('button', { 'aria-pressed': String(v === cur), text: t, onclick: ev => { for (const b of seg.children) b.setAttribute('aria-pressed', String(b === ev.currentTarget)); requestTheme(v); } })));
   // R49：极光背景一直慢慢漂；电脑吃力时可以关掉（启动、打开窗口时的动效照常）
-  const round = el('input', { type: 'checkbox', checked: S?.roundWindow !== false, 'aria-label': '窗口玻璃边' });   // R52b
+  const round = el('input', { type: 'checkbox', checked: currentWorkspace()?.roundWindow !== false, 'aria-label': '窗口玻璃边' });   // R52b
   round.addEventListener('change', () => { document.body.classList.toggle('no-round', !round.checked); api.setRoundWindow(round.checked); });
-  const bgs = el('input', { type: 'checkbox', checked: S?.bgSaver !== false, 'aria-label': '后台窗口省电' });   // R55
+  const bgs = el('input', { type: 'checkbox', checked: currentWorkspace()?.bgSaver !== false, 'aria-label': '后台窗口省电' });   // R55
   bgs.addEventListener('change', () => api.setBgSaver(bgs.checked));
   const still = el('input', { type: 'checkbox', checked: store.get('g:still', false) !== true, 'aria-label': '背景极光流动' });
   still.addEventListener('change', () => { store.set('g:still', !still.checked); document.body.classList.toggle('g-still', !still.checked); });
   // R63 兼容显示模式：指挥舱界面不用显卡画（屏幕偶尔黑一下的电脑用）；要重启指挥舱才生效
-  const compat = el('input', { type: 'checkbox', checked: S?.compatDisplay === true, 'aria-label': '兼容显示模式' });
+  const compat = el('input', { type: 'checkbox', checked: currentWorkspace()?.compatDisplay === true, 'aria-label': '兼容显示模式' });
   const compatNote = el('span', { text: '' });
   const compatText = () => {
-    const want = compat.checked, now = S?.compatDisplayOn === true;
+    const want = compat.checked, now = currentWorkspace()?.compatDisplayOn === true;
     compatNote.textContent = want === now
       ? '屏幕在用指挥舱时偶尔黑一下（最小化就不黑）可以打开。打开后指挥舱自己的界面不用显卡，背景极光和毛玻璃效果会关掉；里面的浏览器不受影响。'
       : '重启指挥舱后生效。';
@@ -46,7 +46,7 @@ async function settings({section} = {}) {
     compatRestart.disabled = true; compatRestart.textContent = '正在重启…';
     await api.restartCommander();
   });
-  compat.addEventListener('change', async () => { await api.setCompatDisplay(compat.checked); if (S) S.compatDisplay = compat.checked; compatText(); });
+  compat.addEventListener('change', async () => { await api.setCompatDisplay(compat.checked); workspaceState.setCompatibility(compat.checked); compatText(); });
   compatText();
   const v = await openModal('设置', settingsLayout([
     smoothSection(),
@@ -74,12 +74,12 @@ async function settings({section} = {}) {
       el('label', { class: 'setrow' }, el('b', { text: '点击关闭按钮时' }), closeAction),
       el('label', { class: 'setrow' }, el('b', { text: '启动时后台恢复上次的分身' }), restore, el('small', { text: '自动启动上次的分身保持在线，不自动切换当前页面。' })),
       el('label', { class: 'setrow' }, el('b', { text: '绿色模式（只多开）' }), green, el('small', { text: '打开后，浏览器网页里不放指挥舱的任何脚本：没有翻译、发送前中文检查、客户跟进、语音转写和指挥舱通知，只保留多开和窗口管理。这个开关管所有窗口（会清掉以前单独设置过的）；之后个别窗口想例外，右键窗口 → 绿色模式 单独设置。确认切换后会刷新受影响的网页，请先保存草稿。' })),
-      el('div', { class: 'setrow' }, el('b', { text: '谷歌 Chrome 分身保存目录' }), btn('更改', () => closeModal('path')), el('small', { text: S?.profilesRoot || '' })),
-      !relevance(S).ads ? null : el('div', { class: 'setrow' }, el('b', { text: 'AdsPower' }), btn('接口与 Key', () => closeModal('key')),
-        el('small', { text: '本地接口：' + (S?.adsUrl || S?.adsBase || '自动（127.0.0.1:50325）') + '；API Key ' + (S?.hasKey ? '已填写' : '未填写') + '（启用无界面服务时必须填写，只在本机保存）。' })),
-      !relevance(S).ads ? null : el('label', { class: 'setrow' }, el('b', { text: 'ADS 无界面服务启动' }), service, el('small', { text: '需要 API Key。开启后先退出 ADS，再重启指挥舱。编辑 ADS 设置时需先退出服务；浏览器分身仍正常显示。' })),
-      !relevance(S).bit ? null : el('div', { class: 'setrow' }, el('b', { text: '比特浏览器' }), btn('接口与 Key', () => closeModal('bit')),
-        el('small', { text: (S?.engines?.bit ? '已连接（' + (S.engines.bitBase || '') + '）。' : '未连接。') + '默认 127.0.0.1:54345，以比特浏览器“设置 → 本地 API”里显示的为准；随指挥舱自动启动和退出。' })),
+      el('div', { class: 'setrow' }, el('b', { text: '谷歌 Chrome 分身保存目录' }), btn('更改', () => closeModal('path')), el('small', { text: currentWorkspace()?.profilesRoot || '' })),
+      !relevance(currentWorkspace()).ads ? null : el('div', { class: 'setrow' }, el('b', { text: 'AdsPower' }), btn('接口与 Key', () => closeModal('key')),
+        el('small', { text: '本地接口：' + (currentWorkspace()?.adsUrl || currentWorkspace()?.adsBase || '自动（127.0.0.1:50325）') + '；API Key ' + (currentWorkspace()?.hasKey ? '已填写' : '未填写') + '（启用无界面服务时必须填写，只在本机保存）。' })),
+      !relevance(currentWorkspace()).ads ? null : el('label', { class: 'setrow' }, el('b', { text: 'ADS 无界面服务启动' }), service, el('small', { text: '需要 API Key。开启后先退出 ADS，再重启指挥舱。编辑 ADS 设置时需先退出服务；浏览器分身仍正常显示。' })),
+      !relevance(currentWorkspace()).bit ? null : el('div', { class: 'setrow' }, el('b', { text: '比特浏览器' }), btn('接口与 Key', () => closeModal('bit')),
+        el('small', { text: (currentWorkspace()?.engines?.bit ? '已连接（' + (currentWorkspace().engines.bitBase || '') + '）。' : '未连接。') + '默认 127.0.0.1:54345，以比特浏览器“设置 → 本地 API”里显示的为准；随指挥舱自动启动和退出。' })),
       el('div', { class: 'setrow' }, el('b', { text: '重新检测 Chrome、AdsPower、比特浏览器、Signal' }), btn('重新检测', () => closeModal('refresh')), el('small', { text: '刚装好或刚打开它们之后点一下。' }))),
     lockSection(),
     el('div', { class: 'set-sec' }, el('h4', { text: '资料与备份' }),
@@ -146,11 +146,11 @@ async function restoreBackup() {
   if (r?.ok) status('正在恢复并重启…', 'ok'); else status('恢复没成功：' + (r?.error || ''), 'warn');
 }
 async function setKey() {
-  const url = field('本地接口地址', S?.adsUrl || S?.adsBase || '', '默认 127.0.0.1:50325，也可以只填端口');
-  const f = el('input', { type: 'password', 'aria-label': 'API Key', spellcheck: 'false', autocomplete: 'off', placeholder: S?.hasKey ? '已填写；不改就留空' : '没开 API Key 就留空' });
+  const url = field('本地接口地址', currentWorkspace()?.adsUrl || currentWorkspace()?.adsBase || '', '默认 127.0.0.1:50325，也可以只填端口');
+  const f = el('input', { type: 'password', 'aria-label': 'API Key', spellcheck: 'false', autocomplete: 'off', placeholder: currentWorkspace()?.hasKey ? '已填写；不改就留空' : '没开 API Key 就留空' });
   const v = await openModal(clientEntry('打开 AdsPower',()=>api.openAdsClient()), [url.node, el('label', { class: 'field' }, el('span', { text: 'API Key' }), f),
     el('p', { class: 'hint', text: '地址以 AdsPower「API」页面里显示的为准，可以只填端口（例如 50325）。ADS 无界面服务必须填写有效 API Key；清除 Key 会同时关闭无界面服务选项。Key 只保存在本机，请勿发到聊天中。' })],
-    [btn('取消', () => closeModal(null)), S?.hasKey ? btn('清除 Key', () => closeModal({ url: url.input.value.trim(), key: '' })) : null,
+    [btn('取消', () => closeModal(null)), currentWorkspace()?.hasKey ? btn('清除 Key', () => closeModal({ url: url.input.value.trim(), key: '' })) : null,
      btn('保存并连接', () => closeModal({ url: url.input.value.trim(), ...(f.value.trim() ? { key: f.value.trim() } : {}) }), 'primary')].filter(Boolean));
   if (!v) return;
   status('正在连接 AdsPower…');
@@ -167,7 +167,7 @@ $('btnRail').onclick = () => setRail(!document.body.classList.contains('rail'));
     const row = ev.target.closest?.('[data-tab]'); const id = row ? Number(row.dataset.tab) : null;
     if (id === hoverId) return;
     hoverId = id; clearTimeout(hoverTimer);
-    if (id == null || !Number.isFinite(id) || id === S?.activeId) return;
+    if (id == null || !Number.isFinite(id) || id === currentWorkspace()?.activeId) return;
     hoverTimer = setTimeout(() => { if (hoverId === id) api.prewarm?.(id); }, 120);
   });
 }

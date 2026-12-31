@@ -57,14 +57,14 @@ async function editWorkspaceBadge(w) {
 }
 async function wsMenu(w) {
   const bucket = SidebarOrder.sectionOf(w);
-  const peers = SidebarOrder.ordered(S.workspaces.filter(other => SidebarOrder.sectionOf(other) === bucket), S.sidebarOrder?.[bucket], other => other.key);
+  const peers = SidebarOrder.ordered(currentWorkspace().workspaces.filter(other => SidebarOrder.sectionOf(other) === bucket), currentWorkspace().sidebarOrder?.[bucket], other => other.key);
   const index = peers.findIndex(other => other.key === w.key);
   const open = w.state === 'open';
   const items = [
     { id: 'open', icon: I.go, label: open ? '切换到这个窗口' : w.state === 'starting' ? '打开后切换到这个窗口' : '打开' },
     open && !w.ordinary && ['chrome','ads','bit'].includes(w.type) ? { id:'reloadPatch',icon:I.gear,label:'重新载入补丁' } : null,
     open && ['chrome','ads','bit'].includes(w.type) ? { id:'repairWa',icon:I.gear,label:'修复 WhatsApp 加载（不用重新扫码）…' } : null,   // BT_WA_REPAIR_V1
-    open && w.tabId === S.activeId ? { id: 'repairInput', icon: I.edit, label: '恢复聊天输入法' } : null,
+    open && w.tabId === currentWorkspace().activeId ? { id: 'repairInput', icon: I.edit, label: '恢复聊天输入法' } : null,
     open ? { id: 'close', icon: I.close, label: '关闭窗口…' } : null,
     open && ['chrome', 'ads', 'bit'].includes(w.type) && !w.ordinary ? { id: 'release', icon: I.go, label: '释放成独立窗口…' } : null,
     w.state === 'released' ? { id: 'reclaim', icon: I.go, label: '收回指挥舱' } : null,
@@ -75,18 +75,18 @@ async function wsMenu(w) {
     { id: 'badgeColor', icon: I.image, label: '通知角标颜色…' },
     { id: 'notifications', icon: I.gear, label: w.muted ? '开启此浏览器通知' : '关闭此浏览器通知' },
     // R56：随指挥舱启动（打勾 = 每次打开指挥舱自动把这个窗口也打开）
-    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!S.autoLaunch?.[w.key] } : null,
+    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!currentWorkspace().autoLaunch?.[w.key] } : null,
     // 绿色模式（只多开）：这个窗口单独设置，或跟随设置里的全局开关
-    ['chrome', 'ads', 'bit', 'signal', 'signalDesktop'].includes(w.type) ? (() => { const own = !!S.greenOverrides && Object.prototype.hasOwnProperty.call(S.greenOverrides, w.key); return { icon: I.gear, label: '绿色模式：' + (greenOf(w) ? '开' : '关') + (own ? '' : '（跟随全局）'), sub: [
-      { id: 'green:follow', label: '跟随全局设置（现在' + (S.greenMode ? '开' : '关') + '）', checked: !own },
-      { id: 'green:on', label: '开：只多开，网页里不放任何指挥舱功能', checked: own && S.greenOverrides[w.key] === true },
-      { id: 'green:off', label: '关：照常带翻译、发送前检查、客户跟进', checked: own && S.greenOverrides[w.key] === false },
+    ['chrome', 'ads', 'bit', 'signal', 'signalDesktop'].includes(w.type) ? (() => { const own = !!currentWorkspace().greenOverrides && Object.prototype.hasOwnProperty.call(currentWorkspace().greenOverrides, w.key); return { icon: I.gear, label: '绿色模式：' + (greenOf(w) ? '开' : '关') + (own ? '' : '（跟随全局）'), sub: [
+      { id: 'green:follow', label: '跟随全局设置（现在' + (currentWorkspace().greenMode ? '开' : '关') + '）', checked: !own },
+      { id: 'green:on', label: '开：只多开，网页里不放任何指挥舱功能', checked: own && currentWorkspace().greenOverrides[w.key] === true },
+      { id: 'green:off', label: '关：照常带翻译、发送前检查、客户跟进', checked: own && currentWorkspace().greenOverrides[w.key] === false },
     ] }; })() : null,
     // R55：后台运行方式。默认切走 15 秒后自动省电（照常收消息）；常用的设“保持活跃”；不急的设“深度静默”
-    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { icon: I.gear, label: '后台运行：' + ({ keep: '保持活跃', deep: '深度静默' }[S.bgModes?.[w.key]] || '自动省电'), sub: [
-      { id: 'bg:auto', label: '自动省电（切走 15 秒后让出 CPU，照常收消息）', checked: !S.bgModes?.[w.key] },
-      { id: 'bg:keep', label: '保持活跃（常用窗口，切走也全速）', checked: S.bgModes?.[w.key] === 'keep' },
-      { id: 'bg:deep', label: '深度静默（切走 1 分钟后冻结网页，几乎不占 CPU；不收新消息，切回来马上更新）', checked: S.bgModes?.[w.key] === 'deep' },
+    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { icon: I.gear, label: '后台运行：' + ({ keep: '保持活跃', deep: '深度静默' }[currentWorkspace().bgModes?.[w.key]] || '自动省电'), sub: [
+      { id: 'bg:auto', label: '自动省电（切走 15 秒后让出 CPU，照常收消息）', checked: !currentWorkspace().bgModes?.[w.key] },
+      { id: 'bg:keep', label: '保持活跃（常用窗口，切走也全速）', checked: currentWorkspace().bgModes?.[w.key] === 'keep' },
+      { id: 'bg:deep', label: '深度静默（切走 1 分钟后冻结网页，几乎不占 CPU；不收新消息，切回来马上更新）', checked: currentWorkspace().bgModes?.[w.key] === 'deep' },
     ] } : null,
     { id: 'rename', icon: I.rename, label: '重命名…' },
     { id: 'note', icon: I.edit, label: w.note ? '修改备注…' : '添加备注…' },
@@ -94,8 +94,8 @@ async function wsMenu(w) {
     { id: 'up', icon: I.up, label: '上移一位', enabled: index > 0 },
     { id: 'down', icon: I.down, label: '下移一位', enabled: index >= 0 && index < peers.length - 1 },
     { icon: I.folder, label: '移到分组', sub: [
-      ...(S.groups || []).map(g => ({ id: 'grp:' + g.id, label: g.name, checked: w.group === g.id })),
-      ...((S.groups || []).length ? [{ sep: true }] : []),
+      ...(currentWorkspace().groups || []).map(g => ({ id: 'grp:' + g.id, label: g.name, checked: w.group === g.id })),
+      ...((currentWorkspace().groups || []).length ? [{ sep: true }] : []),
       { id: 'grp:new', icon: I.plus, label: '新建分组并移进去…' },
       { id: 'grp:none', label: '移出自定义分组', enabled: !!w.group },
     ] },
@@ -115,7 +115,7 @@ async function wsMenu(w) {
   if(desktop){
     const index=menu.findIndex(i=>i.id==='notifications');
     menu.splice(index,1,{id:'notifications',icon:I.gear,label:w.muted?'显示指挥舱未读提醒':'隐藏指挥舱未读提醒'},
-      {id:'autoLaunch',icon:I.gear,label:'随指挥舱启动',checked:!!S.autoLaunch?.[w.key]},
+      {id:'autoLaunch',icon:I.gear,label:'随指挥舱启动',checked:!!currentWorkspace().autoLaunch?.[w.key]},
       {id:'sdAccounts',icon:I.gear,label:'信号账号管理…'});
   }
   const id=await ctxMenu(menu);
@@ -131,16 +131,16 @@ async function wsMenu(w) {
   else if (id === 'notifications') await api.setBrowserNotifications(w.key, !!w.muted);
   else if (id && id.startsWith('bg:')) await api.setBgMode(w.key, id.slice(3));
   else if (id && id.startsWith('green:') && await confirmGreenSwitch(nm(w))) await api.setGreenMode({ key: w.key, value: id === 'green:on' ? true : id === 'green:off' ? false : null });
-  else if (id === 'autoLaunch') await api.setAutoLaunch(w.key, !S.autoLaunch?.[w.key]);
+  else if (id === 'autoLaunch') await api.setAutoLaunch(w.key, !currentWorkspace().autoLaunch?.[w.key]);
   else if (id === 'repairWa') {
-    const target=navState?.active;
-    if(!target || S.activeId!==w.tabId || navState.tabId!==w.tabId){status('请先切换到这个窗口，并打开 WhatsApp 网页再修复。');return;}
+    const target=workspaceNav.targetFor(w.tabId);
+    if(!target){status('请先切换到这个窗口，并打开 WhatsApp 网页再修复。');return;}
     if(!await confirmBox('修复 WhatsApp 加载？',[el('p',{text:'适用于 WhatsApp 网页一直转圈、白屏、停在加载界面。'}),el('p',{text:'会清理「'+nm(w)+'」里 WhatsApp 网页自己的后台服务和缓存，然后刷新。登录不受影响，不用重新扫码；聊天记录在手机上，也不受影响。未发送的文字请先保存。'})],'修复'))return;
     try{ if(!await api.nav('repairWa',{tabId:w.tabId,target})) status('没能修复：请确认当前标签页是 WhatsApp 网页。','warn'); }catch{ status('没能修复，请刷新网页后重试。','warn'); }
   }
   else if (id === 'reloadPatch') {
-    const target=navState?.active;
-    if(!target || S.activeId!==w.tabId || navState.tabId!==w.tabId){status('请先切换到这个窗口，等网页打开后再试。');return;}
+    const target=workspaceNav.targetFor(w.tabId);
+    if(!target){status('请先切换到这个窗口，等网页打开后再试。');return;}
     if(!await confirmBox('重新载入补丁？',[el('p',{text:'将刷新「'+nm(w)+'」当前标签页，未发送的文字可能丢失。请先保存输入内容。其他标签页不受影响。'})],'重新载入'))return;
     try{
       if(await api.nav('reloadPatch',{tabId:w.tabId,target}))status('正在刷新当前网页并重新载入补丁…');

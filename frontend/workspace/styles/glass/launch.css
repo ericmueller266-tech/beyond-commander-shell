@@ -1,0 +1,84 @@
+/* ---------- 启动 ---------- */
+.splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: transparent; -webkit-app-region: drag; }
+.splash::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--g-base) 55%, transparent); -webkit-backdrop-filter: blur(40px) saturate(150%); backdrop-filter: blur(40px) saturate(150%); }
+.splash .sp-in { max-width: calc(100% - 48px); min-width: 0; position: relative; display: grid; justify-items: center; gap: 18px; }
+.splash .sp-orb { position: relative; width: 132px; height: 132px; display: grid; place-items: center; border-radius: 40px; border: 1px solid var(--g-edge);
+  background: var(--g-glass-2); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow), 0 30px 80px -20px color-mix(in srgb, var(--g-a1) 70%, transparent);
+  animation: sp-orb 1s cubic-bezier(.16, 1, .3, 1) both; }
+.splash .sp-orb svg.logo { width: 72px; height: 72px; filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--g-a2) 60%, transparent)); }
+.splash .sp-ring { position: absolute; inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px); }
+.splash .sp-ring rect { fill: none; stroke: url(#spGrad); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 600; stroke-dashoffset: 600; animation: sp-draw 1.4s .25s cubic-bezier(.65, 0, .35, 1) forwards; }
+.splash h1 { max-width: 100%; overflow-wrap: anywhere; text-align: center; margin: 6px 0 0; font: 300 34px/1.1 "Segoe UI Variable Display", var(--font); letter-spacing: .14em; color: var(--g-ink); }
+.splash h1 span { display: inline-block; opacity: 0; transform: translateY(12px); filter: blur(6px); animation: sp-char .7s cubic-bezier(.2, .8, .2, 1) forwards; }
+.splash .sp-sub { min-height: 20px; margin: 0; color: var(--g-ink-2); font-size: 13px; letter-spacing: .06em; opacity: 0; animation: sp-fade .6s .9s forwards; }
+.splash .sp-track { width: 220px; height: 3px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--g-ink) 10%, transparent); opacity: 0; animation: sp-fade .5s .8s forwards; }
+.splash .sp-track i { display: block; height: 100%; width: var(--p, 8%); border-radius: 3px; background: linear-gradient(90deg, var(--g-a1), var(--g-a2), var(--g-a3)); box-shadow: 0 0 12px var(--g-a2); transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+.splash.out { animation: sp-out .7s cubic-bezier(.4, 0, .2, 1) forwards; pointer-events: none; }
+.splash.out .sp-in { animation: sp-in-out .7s cubic-bezier(.4, 0, .2, 1) forwards; }
+@keyframes sp-orb { from { opacity: 0; transform: scale(.6) rotate(-8deg); filter: blur(12px); } }
+@keyframes sp-draw { to { stroke-dashoffset: 0; } }
+@keyframes sp-char { to { opacity: 1; transform: none; filter: none; } }
+@keyframes sp-fade { to { opacity: 1; } }
+@keyframes sp-out { to { opacity: 0; } }
+@keyframes sp-in-out { to { transform: scale(1.08); filter: blur(8px); } }
+/* 基础样式已禁用动画，启动信息不能依赖动画末帧才能读到。 */
+@media (prefers-reduced-motion: reduce) {
+  .splash h1 span, .splash .sp-sub, .splash .sp-track { opacity: 1; transform: none; filter: none; }
+  .splash .sp-ring rect { stroke-dashoffset: 0; }
+  .splash.out { opacity: 0; }
+}
+
+/* 星轨外圈的分组弧：细一点、发光；有未读的那段用霓虹品红 */
+:root[data-theme] body .bezel .arc { stroke: var(--g-accent); stroke-width: 1.6; opacity: .85; filter: drop-shadow(0 0 4px var(--g-accent)); }
+:root[data-theme] body .bezel .arc.hot { stroke: var(--g-hot); filter: drop-shadow(0 0 5px var(--g-hot)); }
+
+/* R49：新建 / 添加环境时的图标小选择器 */
+.ic-field { display: grid; gap: 8px; }
+.ic-quick { gap: 8px; }
+.ic-quick .ic-opt { width: 36px; height: 36px; border-radius: 12px; border: 1px solid var(--g-edge); background: var(--g-glass-2); font-family: var(--emoji); font-size: 17px; transition: transform .15s, box-shadow .15s; }
+.ic-quick .ic-opt img { width: 26px; height: 26px; border-radius: 50%; }
+.ic-quick .ic-opt i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font: 700 10px/1 var(--font); font-style: normal; }
+.ic-quick .ic-opt.auto { width: auto; padding: 0 10px; }
+.ic-quick .ic-opt.auto i { width: auto; height: auto; background: none; color: var(--g-ink-2); font: 600 12px/1 var(--font); }
+.ic-quick .ic-opt:hover { transform: translateY(-1px); }
+.ic-quick .ic-opt[aria-checked="true"] { border-color: var(--g-accent); box-shadow: 0 0 0 3px var(--g-accent-soft), 0 0 14px -2px var(--g-accent); }
+
+/* ---------- 添加窗口：三种入口做成玻璃卡片，用各家程序自己的图标 ---------- */
+:root[data-theme] body .choice { position: relative; grid-template-columns: 48px minmax(0, 1fr); gap: 16px; padding: 18px 18px 16px; border: 1px solid var(--g-edge); border-radius: 18px;
+  background: var(--g-glass); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow-sm); overflow: hidden;
+  transition: transform .22s cubic-bezier(.2, .8, .2, 1), box-shadow .22s, border-color .22s, background .22s; }
+:root[data-theme] body .choice::before { content: ""; position: absolute; left: -30px; top: -30px; width: 120px; height: 120px; border-radius: 50%; pointer-events: none; opacity: .55;
+  background: radial-gradient(circle, color-mix(in srgb, var(--c, var(--g-a2)) 40%, transparent), transparent 70%); }
+:root[data-theme] body .choice:hover:not(:disabled) { transform: translateY(-3px); background: var(--g-glass-2); border-color: color-mix(in srgb, var(--g-accent) 45%, var(--g-edge)); box-shadow: var(--g-shadow), 0 0 0 1px color-mix(in srgb, var(--g-accent) 25%, transparent), 0 0 24px -6px color-mix(in srgb, var(--g-accent) 50%, transparent); }
+:root[data-theme] body .choice:active:not(:disabled) { transform: translateY(-1px) scale(.99); }
+:root[data-theme] body .choice .flag { width: 48px; height: 48px; border-radius: 14px; font-size: 18px; }
+:root[data-theme] body .choice .flag.img { background: none; box-shadow: none; overflow: visible; }
+:root[data-theme] body .choice .flag.img::after { display: none; }
+:root[data-theme] body .choice .flag.img img { width: 48px; height: 48px; object-fit: contain; border-radius: 12px; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .28)); }
+/* 右下角一个小角标：＋ 是新建，→ 是添加已有 */
+:root[data-theme] body .choice .choice-mark { position: absolute; right: -5px; bottom: -5px; z-index: 2; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--g-accent), var(--g-accent-2)); box-shadow: 0 0 0 2px var(--g-base), 0 0 10px color-mix(in srgb, var(--g-accent) 70%, transparent); }
+:root[data-theme] body .choice .choice-mark svg { width: 12px; height: 12px; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-theme] body .choice.is-add .choice-mark { background: linear-gradient(135deg, var(--g-live), var(--g-accent-2)); }
+:root[data-theme] body .choice b { font-size: 15px; font-weight: 650; color: var(--g-ink); }
+:root[data-theme] body .choice small { color: var(--g-ink-2); }
+:root[data-theme] body .choice .pill { border-radius: 999px; background: color-mix(in srgb, var(--g-ink) 6%, transparent); border: 1px solid var(--g-edge-2); color: var(--g-ink-2); }
+:root[data-theme] body .choice .pill.local { background: color-mix(in srgb, var(--g-hot-2) 10%, transparent); color: color-mix(in srgb, var(--g-hot-2) 80%, var(--g-ink)); border-color: color-mix(in srgb, var(--g-hot-2) 25%, transparent); }
+:root[data-theme] body .choices { gap: 14px; }
+:root[data-theme] body .choice .pill { height: auto; min-height: 22px; padding: 3px 10px; line-height: 1.4; white-space: normal; }
+
+/* 省 CPU：背景本来就是糊的极光，小卡片后面再做一次毛玻璃看不出差别，只留在侧栏、首页大面板、弹窗、启动页上 */
+:root[data-theme] body .unread-item, :root[data-theme] body .tile, :root[data-theme] body .tile.closed, :root[data-theme] body .choice,
+:root[data-theme] body .engine, :root[data-theme] body .nav-addr input, .host-wait .g-load { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-theme="dark"] body .unread-item, :root[data-theme="dark"] body .tile, :root[data-theme="dark"] body .choice { background: rgba(10, 20, 46, .62); }
+:root[data-theme="dark"] body .unread-item:hover, :root[data-theme="dark"] body .tile:hover, :root[data-theme="dark"] body .choice:hover:not(:disabled) { background: rgba(16, 30, 66, .7); }
+:root[data-theme="dark"] body .tile.closed { background: rgba(10, 20, 46, .4); }
+:root[data-theme="light"] body .unread-item, :root[data-theme="light"] body .tile, :root[data-theme="light"] body .choice { background: rgba(255, 255, 255, .66); }
+:root[data-theme="light"] body .tile.closed { background: rgba(255, 255, 255, .42); }
+:root[data-theme="dark"] .host-wait .g-load { background: rgba(10, 20, 46, .7); }
+:root[data-theme="light"] .host-wait .g-load { background: rgba(255, 255, 255, .7); }
+
+/* 右键菜单（单独的小窗口也加载这个文件）：玻璃面板 + 发光细边 */
+:root[data-theme] body .cm { border-radius: 14px; border: 1px solid var(--g-edge); background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow), 0 0 0 1px color-mix(in srgb, var(--g-accent) 18%, transparent); }
+:root[data-theme] body.menu-window { background: transparent !important; }

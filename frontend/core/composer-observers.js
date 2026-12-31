@@ -88,7 +88,7 @@
             return;
         }
         if(target!==editor && !(flight?.caption && target===parked?.el))return;
-        if(!flight && (busy || writing || composing || picker || cleanup ||
+        if(!flight && (busy || editorWrites.busy || composing || picker || cleanup ||
             messageRules.picking?.(target) || modalBlocks(target)))return;
         if(!ready(editor))return;
         focus.claim(target);

@@ -31,17 +31,16 @@
         return !!pair && s.text === pair.text && s.raw === pair.raw;
     }
     function changed() {
-        if (writing) return;
+        if (editorWrites.busy) return;
         const text = value(editor);
         if (text === observed) return;
         editRev++; observed = text; translated = null;review=null;productivity?.invalidate();
         cancelConfirm(); cancelReverse(!text);
         if (text && reverseText && reverseBox && !reverseBox.hidden) reverseText.textContent = '等待输入完成…';
-        outgoing?.cancel(); outgoing = null;
+        draftTask.cancel();
         if (recovery) recovery.hidden = true;
         scheduleReverse(); schedulePreview();
     }
-    function scheduleReverse() { clearTimeout(reverseTimer); if (!composing) reverseTimer = setTimeout(() => runReverse(), 750); }
     function needsTranslation(text) {
         return cfg.draft !== 'off' && plainDraft(text) === null && !(translated && valid(translated));
     }

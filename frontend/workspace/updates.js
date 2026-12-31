@@ -36,14 +36,14 @@ let askedBuild=0;
 async function askInstall(build){
   if(releaseJob?.phase!=='ready'||releaseJob.build!==build||askedBuild===build)return;
   const panel=document.querySelector('.set-panel .release-actions');
-  if(panel?.getClientRects().length&&dialogs.owner&&!S?.locked&&!document.hidden){
+  if(panel?.getClientRects().length&&dialogs.owner&&!currentWorkspace()?.locked&&!document.hidden){
     askedBuild=build;
     const later=btn('稍后安装',()=>prompt.remove());
     const prompt=el('div',{class:'release-confirm',role:'status'},el('span',{text:'下载已完成，是否现在安装？'}),later);
     panel.parentElement.querySelector('.release-confirm')?.remove();
     panel.parentElement.append(prompt);return;
   }
-  if(document.hidden||S?.locked||dialogs.owner){setTimeout(()=>askInstall(build),1200);return;}
+  if(document.hidden||currentWorkspace()?.locked||dialogs.owner){setTimeout(()=>askInstall(build),1200);return;}
   askedBuild=build;
   const answer=await openModal('新版已下载，是否现在安装？',el('p',{text:displayReleaseVersion(build)+' 已通过校验。请先保存草稿。现在安装会先关闭指挥舱，再开始更新。选择稍后可保留安装包。'}),
     [btn('稍后安装',()=>closeModal(false)),btn('现在安装',()=>closeModal(true),'primary')]);
@@ -138,12 +138,12 @@ async function checkCommanderRelease(manual=false){
 let releaseNoticeBusy=false;
 async function showUpdateNotes(){
   if(releaseNoticeBusy||!api.releaseNotes)return;
-  if(!S||S.locked||dialogs.owner||document.hidden){setTimeout(showUpdateNotes,1500);return;}
+  if(!currentWorkspace()||currentWorkspace().locked||dialogs.owner||document.hidden){setTimeout(showUpdateNotes,1500);return;}
   releaseNoticeBusy=true;
   try{
     const build=await api.releaseNotes();
     if(!/^[1-9]\d*$/.test(String(build)))return;
-    if(S.locked||dialogs.owner||document.hidden){setTimeout(showUpdateNotes,1500);return;}
+    if(currentWorkspace().locked||dialogs.owner||document.hidden){setTimeout(showUpdateNotes,1500);return;}
     if(store.get('cmd:seenUpdate',0)!==Number(build)){
       const notes=el('div',{class:'release-notes'},...UPDATE_NOTES.map(line=>el('p',{text:line})));
       openModal('已更新至 '+displayReleaseVersion(build),notes,[btn('知道了',()=>closeModal(null),'primary')]);

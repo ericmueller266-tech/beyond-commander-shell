@@ -42,8 +42,8 @@
         if (
           typed.get(el) !== snap ||
           el !== editor ||
-          writing ||
-          outgoing ||
+          editorWrites.busy ||
+          draftTask.busy ||
           composing ||
           machine.ime ||
           machine.verifying ||
@@ -78,7 +78,7 @@
       !offline() &&
       !composing &&
       !machine.ime &&
-      !writing &&
-      !outgoing
+      !editorWrites.busy &&
+      !draftTask.busy
     );
   }

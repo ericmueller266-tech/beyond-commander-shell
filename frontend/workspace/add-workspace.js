@@ -35,12 +35,12 @@ async function addSignalDesktop(web=false){
  }
  async function addMenu() {
   const box = el('div', { class: 'choices add-grid' }, choiceButtons(x => closeModal(x)));
-  const rel0 = relevance(S);
+  const rel0 = relevance(currentWorkspace());
   if (!rel0.ads || !rel0.bit) {
     // 还有没检测到的：弹窗先打开，后台再查一次；新装的检测到了就直接把选项补进这个弹窗
     api.detectInstalled().then(async () => {
       const fresh = await api.state(); if (fresh) render(fresh);
-      const rel1 = relevance(S);
+      const rel1 = relevance(currentWorkspace());
       if (box.isConnected && (rel1.ads !== rel0.ads || rel1.bit !== rel0.bit)) box.replaceChildren(...choiceButtons(x => closeModal(x)));
     }).catch(() => {});
   }
@@ -62,9 +62,9 @@ async function numberedChrome(prefix) {
   const name=field('名称前缀',prefix || '工作窗口'), start=field('起始编号','01'), amount=field('创建数量','3');
   for(const f of [start,amount]) f.input.inputMode='numeric';
   const group=el('select',{'aria-label':'放入分组'},el('option',{value:'',text:'默认分组'}),
-    ...(S.groups||[]).map(g=>el('option',{value:g.id,text:g.name})));
+    ...(currentWorkspace().groups||[]).map(g=>el('option',{value:g.id,text:g.name})));
   const summary=el('div',{class:'workspace-preview','aria-live':'polite'});
-  const existing=new Set(S.workspaces.filter(w=>w.type==='chrome').map(w=>w.name.toLowerCase()));
+  const existing=new Set(currentWorkspace().workspaces.filter(w=>w.type==='chrome').map(w=>w.name.toLowerCase()));
   const create=btn('批量创建',()=>{const names=preview();if(names.length)closeModal(names);},'primary');
   function preview(){
     const stem=name.input.value.trim(), first=start.input.value.trim(), count=amount.input.value.trim();
@@ -102,14 +102,14 @@ async function numberedChrome(prefix) {
   status('已创建 '+result.count+' 个分身，可从左侧打开。','ok');
 }
 async function newChrome(siteId='',account='') {
-  if (!S?.engines.chrome) return status('没检测到谷歌 Chrome。', 'warn');
+  if (!currentWorkspace()?.engines.chrome) return status('没检测到谷歌 Chrome。', 'warn');
   const site=siteId==='signalWeb'?'Signal':ADD_SITES.find(([id])=>id===siteId)?.[1]||'';
   let name=site;
-  for(let i=2;name&&S.workspaces.some(w=>w.type==='chrome'&&w.name.toLowerCase()===name.toLowerCase());i++)name=site+' '+i;
+  for(let i=2;name&&currentWorkspace().workspaces.some(w=>w.type==='chrome'&&w.name.toLowerCase()===name.toLowerCase());i++)name=site+' '+i;
   const n = field('分身名称', name, '比如：美国客户-01'), note = field('备注（可选）', '', '方便自己辨认'), pick = iconPicker('chrome',site);
   const err = el('div', { class: 'err' });
   const ok = () => {
-    const v = n.input.value.trim(), msg = badName(v) || (S.workspaces.some(w => w.type === 'chrome' && w.name.toLowerCase() === v.toLowerCase()) ? `已经有叫「${v}」的分身了` : '');
+    const v = n.input.value.trim(), msg = badName(v) || (currentWorkspace().workspaces.some(w => w.type === 'chrome' && w.name.toLowerCase() === v.toLowerCase()) ? `已经有叫「${v}」的分身了` : '');
     if (msg) { err.textContent = msg; n.input.focus(); return; }
     closeModal({ name: v, note: note.input.value.trim() });
   };

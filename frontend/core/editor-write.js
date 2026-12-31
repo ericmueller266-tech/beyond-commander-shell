@@ -50,14 +50,13 @@
             selected.focusNode!==focusNode || selected.focusOffset!==focusOffset) return;
         document.execCommand('insertText',false,'');
     }
-    let writeTarget = null;
     async function forceSetText(el, text, allowIdleMenu=false, targetHan=false, handoff=null) {
         if(leaksChinese(text) && safeComposer?.accepts(el) && !(targetHan && hanOk(text)))
             throw Error('安全框不写入中文原文，请先翻译');
         const seq = gate.revision();
-        writeTarget = clean(text);
+        const owner = editorWrites.expect(clean(text));
         try { return await writeEditor(el, text, seq, allowIdleMenu, handoff); }
-        finally { writeTarget = null; handoff?.restore(); }
+        finally { owner.target = null; handoff?.restore(); }
     }
     async function writeEditor(el, text, seq, allowIdleMenu, handoff) {
         const target = clean(text);

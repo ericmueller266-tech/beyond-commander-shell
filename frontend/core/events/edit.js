@@ -2,7 +2,7 @@
   // ticket. Capture the verified draft before the browser changes it.
   let edit;
   function noteTrustedGesture(e) {
-    if (!e.isTrusted || e.isComposing || e.keyCode === 229 || writing || outgoing || composing || machine.ime || machine.verifying || machine.approved)
+    if (!e.isTrusted || e.isComposing || e.keyCode === 229 || editorWrites.busy || draftTask.busy || composing || machine.ime || machine.verifying || machine.approved)
       return;
     if (
       e.type === 'beforeinput' &&
@@ -17,7 +17,7 @@
     if (targetEl.isContentEditable && e.type === 'beforeinput') {
       const beforeRaw = readSendEditor(targetEl, 'raw');
       const obs = new MutationObserver(() => {
-        if (trustedGesture === gesture && !writing && !outgoing && !composing && !machine.ime && readSendEditor(targetEl, 'raw') !== beforeRaw) {
+        if (trustedGesture === gesture && !editorWrites.busy && !draftTask.busy && !composing && !machine.ime && readSendEditor(targetEl, 'raw') !== beforeRaw) {
           remember(targetEl);
         }
       });
@@ -30,7 +30,7 @@
   }
   function beginEdit(e) {
     noteTrustedGesture(e);
-    if (writing && e.isTrusted && editor?.contains(e.target) && writeTarget && same(editor, writeTarget) &&
+    if (editorWrites.busy && e.isTrusted && editor?.contains(e.target) && editorWrites.target && same(editor, editorWrites.target) &&
         (e.type === 'beforeinput' || ['Backspace','Delete'].includes(e.key))) cancel();
     if (e.type === 'keydown' && !['Backspace', 'Delete'].includes(e.key)) return;
     const s = translated;
@@ -52,8 +52,8 @@
       offline() ||
       composing ||
       machine.ime ||
-      writing ||
-      outgoing
+      editorWrites.busy ||
+      draftTask.busy
     )
       return;
     if (
@@ -94,8 +94,8 @@
       !machine.approved &&
       !composing &&
       !machine.ime &&
-      !writing &&
-      !outgoing &&
+      !editorWrites.busy &&
+      !draftTask.busy &&
       !document.hidden;
     cancel();
     if (!retain) return;

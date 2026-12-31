@@ -1,0 +1,119 @@
+/* ================= 左侧栏：驾驶台 =================
+   上面一块总览仪表（总未读、在线数、三路连接灯），下面是窗口列表：
+   - 每一行左边一盏灯：红 = 有未读（越亮越急），青 = 运行中，不亮 = 关着；
+   - 选中的那一行四角出现黄铜“锁定框”，点过去时框从外往里收一下；
+   - 分组标题后面一排刻度线（和首页声呐外圈的刻度同一套），这组有未读时刻度变红。 */
+.side { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0;
+  background: radial-gradient(150% 46% at 0% 0%, var(--sonar-soft), transparent 62%), linear-gradient(180deg, var(--side), var(--side-2)); -webkit-app-region: drag; }
+.side > * { -webkit-app-region: no-drag; }
+/* 侧栏和浏览器之间：一条细线，内侧带一点反光 */
+.side { isolation: isolate; }
+/* 侧栏下半部分淡淡的海图等深线 */
+.side::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70%; z-index: -1; pointer-events: none; will-change: transform;
+  background: linear-gradient(to top, var(--contour), transparent);
+  -webkit-mask: var(--contour-map) 30% 100% / 1000px auto no-repeat; mask: var(--contour-map) 30% 100% / 1000px auto no-repeat; }
+.side::after { content: ""; position: absolute; top: var(--band-h); bottom: 0; right: 0; width: 1px; background: var(--edge);
+  box-shadow: -1px 0 0 color-mix(in srgb, var(--ink) 4%, transparent); pointer-events: none; }
+
+.side > .side-head { -webkit-app-region: drag; }
+.side-head { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+.side-head button, .side-head input, .side-head label, .side-head .deck { -webkit-app-region: no-drag; }
+.side-band { display: flex; align-items: center; gap: 4px; height: var(--band-h); padding: 0 6px 0 8px;
+  background: var(--frame-color, var(--band)); color: var(--frame-ink, var(--ink)); }
+.brand { display: flex; align-items: center; gap: 9px; min-width: 0; height: 30px; padding: 0 9px 0 5px; border: 0; border-radius: 8px;
+  background: none; color: inherit; cursor: pointer; text-align: left; transition: background-color .12s; }
+.brand:hover { background: var(--hover); }
+.brand-logo { display: block; width: 22px; height: 22px; flex: none; filter: drop-shadow(0 1px 1.5px rgba(8, 20, 40, .28)); }
+.brand-logo svg { display: block; width: 22px; height: 22px; stroke: none; }
+.brand-words { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; line-height: 1; }
+.brand-words small { font-family: var(--num); font-size: 15px; font-weight: 600; letter-spacing: .05em; }
+.brand-words b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; letter-spacing: .08em; opacity: .62; }
+
+.rail-btn { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border: 0; border-radius: 7px; background: none; color: var(--ink-3); cursor: pointer; transition: background-color .12s, color .12s; }
+.rail-btn:hover { background: var(--hover); color: var(--ink); }
+.rail-btn svg { width: 16px; height: 16px; }
+.rail-btn2 { display: none; margin-left: auto; color: inherit; opacity: .55; }
+.rail-btn2:hover { opacity: 1; }
+body.merged .rail-btn2 { display: grid; }
+
+/* 总览仪表：浏览器显示着的时候也能看到全局 */
+.deck { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: end; margin: 12px 12px 0; padding: 11px 13px 10px;
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 78%, transparent), color-mix(in srgb, var(--surface) 34%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 5%, transparent), 0 12px 28px -22px var(--shade); }
+/* 仪表玻璃上的一道刻度：和声呐外圈同一套 */
+.deck::before { content: ""; position: absolute; left: 13px; right: 13px; top: 0; height: 4px; opacity: .5;
+  background: repeating-linear-gradient(90deg, var(--scope-tick) 0 1px, transparent 1px 7px); -webkit-mask: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); mask: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); }
+.dk { display: grid; gap: 3px; min-width: 0; padding-right: 13px; margin-right: 13px; border-right: 1px solid var(--line); }
+.dk:last-child { justify-items: end; padding-right: 0; margin-right: 0; border-right: 0; }
+.dk b { color: var(--ink); font-family: var(--num); font-size: 23px; font-weight: 600; font-stretch: 87.5%; line-height: 1; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dk b small { margin-left: 1px; color: var(--ink-3); font-size: 14px; font-weight: 500; }
+.dk span { color: var(--ink-3); font-size: 11px; letter-spacing: .05em; white-space: nowrap; }
+.dk-unread { cursor: pointer; }
+.dk-unread b { color: var(--unread); text-shadow: 0 0 16px var(--glow-unread); }
+.dk-unread.zero b { color: var(--ink-2); text-shadow: none; }
+.dk-live b { color: var(--live); text-shadow: 0 0 14px var(--glow-live); }
+/* 在线数：一圈仪表，青色那段 = 在线 / 全部 */
+.gauge { position: relative; display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 1px; }
+.gauge svg { position: absolute; inset: 0; width: 34px; height: 34px; transform: rotate(-90deg); fill: none; }
+.gauge .g-track { stroke: var(--line-2); stroke-width: 2.5; }
+.gauge .g-fill { stroke: var(--live); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dasharray .4s ease; }
+.gauge b { font-size: 15px; }
+.dk-live { justify-items: center; }
+.leds { display: flex; gap: 7px; padding: 4px 0 6px; }
+.leds i { width: 7px; height: 7px; border-radius: 50%; background: var(--unread); box-shadow: 0 0 0 2px color-mix(in srgb, var(--unread) 16%, transparent), 0 0 9px var(--glow-unread); }
+.leds i.ok { background: var(--live); box-shadow: 0 0 0 2px color-mix(in srgb, var(--live) 16%, transparent), 0 0 9px var(--glow-live); }
+
+.side-actions { display: flex; gap: 7px; padding: 10px 12px 4px; }
+/* 搜索：嵌进面板里的一块（凹进去），聚焦时黄铜光圈 */
+.search { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; height: 34px; padding: 0 11px; border: 1px solid var(--line); border-radius: 9px;
+  background: color-mix(in srgb, var(--canvas) 72%, transparent); color: var(--ink-3); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .18);
+  transition: background-color .12s, border-color .12s, box-shadow .12s; }
+.search:hover { border-color: var(--line-2); }
+.search:focus-within { border-color: color-mix(in srgb, var(--brass) 70%, var(--line-2)); background: var(--canvas); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .18), 0 0 0 3px var(--brass-soft), 0 0 16px -4px var(--glow-brass); }
+.search svg { width: 15px; height: 15px; }
+.search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font-size: 12.5px; text-overflow: ellipsis; }
+.search input:focus-visible { outline: none; }
+.search input::placeholder { color: var(--ink-3); }
+.search input::-webkit-search-cancel-button { filter: grayscale(1); opacity: .5; cursor: pointer; }
+/* 添加：一颗黄铜按键 */
+.add { display: grid; place-items: center; width: 34px; height: 34px; flex: none; padding: 0; border: 0; border-radius: 9px;
+  background: linear-gradient(180deg, var(--brass-2), var(--brass)); color: #1b1306; cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .38), inset 0 -2px 0 rgba(0, 0, 0, .14), 0 0 0 1px color-mix(in srgb, var(--brass) 70%, #000), 0 8px 18px -10px var(--glow-brass);
+  transition: filter .12s, box-shadow .12s, transform .08s; }
+.add:hover { filter: brightness(1.08); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), inset 0 -2px 0 rgba(0, 0, 0, .14), 0 0 0 1px color-mix(in srgb, var(--brass) 70%, #000), 0 0 20px -4px var(--glow-brass); }
+.add:active { transform: translateY(1px); }
+.add svg { width: 16px; height: 16px; stroke-width: 2.2; }
+
+/* 列表：滚动后顶部出现一道很淡的阴影 */
+.list { overflow-x: hidden; overflow-y: auto; padding: 4px 8px 14px 11px; scrollbar-gutter: stable;
+  background: linear-gradient(var(--side) 40%, transparent) top / 100% 20px no-repeat local,
+              radial-gradient(farthest-side at 50% 0, var(--shade), transparent) top / 100% 8px no-repeat scroll; }
+.group { margin-top: 14px; }
+.group:first-child { margin-top: 6px; }
+/* 分组标题：名称、数量、一排刻度线、未读数 */
+.group-head { display: flex; align-items: center; gap: 7px; width: 100%; height: 26px; padding: 0 6px 0 2px; border: 0; border-radius: 6px; background: none;
+  color: var(--ink-3); font-size: 11.5px; font-weight: 600; letter-spacing: .07em; text-align: left; cursor: pointer; transition: color .12s; }
+.group-head:hover { color: var(--ink); }
+.group-head svg { width: 12px; height: 12px; stroke-width: 2; opacity: .65; transition: transform .16s ease; }
+.group.collapsed .group-head svg { transform: rotate(-90deg); }
+.group-head .gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-head .count { color: var(--ink-4); font-family: var(--num); font-size: 11.5px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.group-head::after { content: ""; order: 1; flex: 1; min-width: 14px; height: 5px; margin-left: 2px; opacity: .45;
+  background: repeating-linear-gradient(90deg, var(--scope-tick) 0 1px, transparent 1px 5px);
+  -webkit-mask: linear-gradient(90deg, #000, transparent); mask: linear-gradient(90deg, #000, transparent); }
+.group:has(> .group-head .group-unread) > .group-head::after { opacity: .7; background: repeating-linear-gradient(90deg, var(--unread) 0 1px, transparent 1px 5px); }
+.group-unread { order: 2; display: inline-flex; align-items: center; gap: 5px; color: var(--unread); font-family: var(--num); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0;
+}
+.group-unread::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px var(--glow-unread); }
+/* 收起来的分组：行都藏了，未读数变成实心红色，一眼能看到 */
+.group.collapsed .group-unread { height: 18px; padding: 0 7px; border-radius: 9px; background: var(--unread); color: var(--unread-ink); text-shadow: none; box-shadow: 0 0 12px -2px var(--glow-unread); }
+.group.collapsed .group-unread::before { display: none; }
+.group.collapsed .ws, .group.collapsed .group-empty, .group.collapsed .group-note { display: none; }
+.group.drop { border-radius: 10px; background: var(--brass-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brass) 55%, transparent); }
+.group-note { margin: 0; padding: 0 8px 4px; color: var(--ink-3); font-size: 11.5px; }
+.group-empty { margin: 4px 2px 4px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink-3); font-size: 12px; line-height: 1.55; user-select: text; }
+.add-group { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; margin-top: 14px; padding: 0 9px; border: 1px solid var(--line); border-radius: 9px;
+  background: none; color: var(--ink-3); font-size: 12px; cursor: pointer; transition: background-color .12s, color .12s, border-color .12s; }
+.add-group:hover { border-color: var(--line-2); background: var(--hover); color: var(--ink); }
+.add-group svg { width: 14px; height: 14px; }

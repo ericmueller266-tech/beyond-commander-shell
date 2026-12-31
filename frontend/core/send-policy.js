@@ -3,7 +3,7 @@
     const hanTarget = () => cfg.lang === 'yue' || cfg.lang === 'ja';
     const hanOk = text => cfg.lang === 'zh-CN' || cfg.lang === 'yue' || (cfg.lang === 'ja' && /[\u3040-\u30ff]/.test(String(text || '')));
     function echoedHan(source,text) { return hanTarget() && leaksChinese(text) && clean(source)===clean(text); }
-    function yueDraftOk(text) { return hanTarget() && !echoedHan(lastOriginal,text) && !!translated?.verified && valid(translated) && !!lastTranslated && clean(text) === lastTranslated; }
+    function yueDraftOk(text) { return hanTarget() && !echoedHan(draftHistory.original,text) && !!translated?.verified && valid(translated) && !!draftHistory.result && clean(text) === draftHistory.result; }
     const leakBlocked = text => leaksChinese(text) && !yueDraftOk(text);
     // A previous installation's per-site override must never authorize a send.
     const allowChineseOriginal = () => cfg.lang === 'zh-CN';

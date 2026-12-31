@@ -89,7 +89,7 @@ async function showNotice(first = false) {
     first ? el('p', { class: 'nt-foot', text: '以后可在“设置 → 帮助”中查看使用须知或重新开始引导。' }) : null);
   const action = await openModal('使用须知', body, first ? [btn('跳过引导', () => closeModal(null)), btn('认识指挥舱', () => closeModal('tour'), 'primary')] : [btn('关闭', () => closeModal(null), 'primary')], true);
   if (first) {
-    if (S) S.noticeVersion = NOTICE_VERSION;
+    workspaceState.noticeSeen(NOTICE_VERSION);
     try { await api.noticeSeen?.(NOTICE_VERSION); } catch {}
     if (action === 'tour') await commanderTour();
   }
@@ -100,8 +100,8 @@ function maybeNotice(s) {
   if (noticeQueued || !s || typeof s.noticeVersion !== 'number' || s.noticeVersion >= NOTICE_VERSION) return;
   noticeQueued = true;
   const tryShow = () => {
-    if (!S || S.noticeVersion >= NOTICE_VERSION) return;
-    if (S.locked || !$('modalRoot').hidden) return setTimeout(tryShow, 1500);
+    if (!currentWorkspace() || currentWorkspace().noticeVersion >= NOTICE_VERSION) return;
+    if (currentWorkspace().locked || !$('modalRoot').hidden) return setTimeout(tryShow, 1500);
     showNotice(true);
   };
   setTimeout(tryShow, 2600);

@@ -35,7 +35,7 @@
         if (!sameChat()) {
             cancelReply(); return notify('聊天、设置或消息已变化，请重新生成建议');
         }
-        if (outgoing || writing || composing) return notify('输入框正忙，请稍候');
+        if (draftTask.busy || editorWrites.busy || composing) return notify('输入框正忙，请稍候');
         if (value(input) !== owner.draft) return notify('草稿已修改，已保留当前输入');
         if(btSite.requiresInline?.(input)){
             try{
@@ -44,21 +44,21 @@
             }catch(error){notify(error.message);}
             return;
         }
-        writing = true;
+        const writer = editorWrites.begin();
         cancelConfirm(); cancelReverse(); clearPreview();
         try {
             const ok = await forceSetText(input, text);
             if (!sameChat()) return;
             if (!ok || value(input) !== clean(text)) throw Error('请核对当前草稿');
             observed = value(input); editRev++; translated = null;
-            lastOriginal = owner.draft; lastTranslated = observed;
+            draftHistory.remember(owner.draft, observed);
             review = null; productivity?.invalidate();
             replyBox.hidden = true;
             notify('已填入中文，可继续编辑');
         } catch (error) {
             if (sameChat()) notify('填入未完成：' + error.message);
         } finally {
-            writing = false;
+            writer.close();
         }
     }
 
@@ -71,7 +71,7 @@
         if (!src) return notify('无法获取消息内容');
         const input = sync();
         if (!input) return notify('未找到输入框');
-        if (outgoing || writing) return notify('输入框正忙，请稍候');
+        if (draftTask.busy || editorWrites.busy) return notify('输入框正忙，请稍候');
 
         const owner = { input, safe:watchComposer(input), mark: stamp(input), epoch, config: configRev, draft: value(input), bubble: el, source: src };
         cancelReply();
@@ -82,16 +82,16 @@
 
         const ctx = getRecentContext(el, cfg.context, true);
         const job = request(src, 'zh-CN', 'reply', true, ctx, 'reply', { lastFromMe: !isIncoming(el) });
-        replyJob = job;
+        replyTask.track(job);
         try {
             const raw = await job.promise;
-            if (replyJob !== job) return;
+            if (!replyTask.owns(job)) return;
             const list = parseReplies(raw).filter(text => /\p{Script=Han}/u.test(text));
             if (!list.length) throw Error('模型未返回中文建议，请重新生成');
             renderReplies(list, owner, el);
         } catch (e) {
-            if (replyJob === job) { replyBox.hidden = true; notify('智能回复失败：' + e.message); }
+            if (replyTask.owns(job)) { replyBox.hidden = true; notify('智能回复失败：' + e.message); }
         } finally {
-            if (replyJob === job) replyJob = null;
+            replyTask.finish(job);
         }
     }

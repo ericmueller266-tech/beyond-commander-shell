@@ -24,7 +24,7 @@
     // usable already checks the live safe-write scope. Later checks after
     // a host call or a button lookup still need a fresh safeTarget.
     if (!draft?.safeWriteCurrent || draft.el!==el || !usable(draft) || !approvedBody(draft) || needsReview()) return false;
-    if (cfg.sendMode==='strict' && (!pending || !valid(pending))) {
+    if (cfg.sendMode==='strict' && (!draftConfirmation.matches())) {
       askConfirm();
       return false;
     }

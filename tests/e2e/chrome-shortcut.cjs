@@ -11,13 +11,13 @@ const UI = path.resolve(process.argv[2]);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
       const S = { engines: { chrome: true, hy: {} }, external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
-        profilesRoot: 'D:\\p', activeId: 5, embedding: true,
+        profilesRoot: 'D:\\p', activeId: 5, navMode:true, embedding: true,
         workspaces: [{ key: 'chrome:客户 A', type: 'chrome', name: '客户 A', state: 'open', tabId: 5 }, { key: 'ads:k1', type: 'ads', name: 'ads one', state: 'closed', serial: 1 }] };
-      window.__calls = []; window.__menus = [];
+      window.__events = {}; window.__calls = []; window.__menus = [];
       window.reloads=[];const impl = { nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
         popupMenu: async items => { window.__menus.push(items.map(i => i.id || i.label || (i.sep ? '-' : ''))); return window.__pick; },
         chromeShortcut: async name => { window.__calls.push(name); return { ok: true, file: '客户 A - 谷歌分身.lnk', open: true }; } };
-      window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
+      window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? (name,cb) => { window.__events[name]=cb; } : impl[k] || (() => Promise.resolve(null)) });
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
     await page.evaluate(() => document.querySelector('.splash')?.remove());
@@ -37,7 +37,10 @@ const UI = path.resolve(process.argv[2]);
     assert.match(await modal.textContent(), /先在指挥舱里关掉它/);
     await modal.getByRole('button', { name: '知道了' }).click();
     await modal.waitFor({ state: 'hidden' });
-    await page.evaluate(()=>{window.__pick='reloadPatch';navState={tabId:5,active:'target-fixture',tabs:[]};});
+    await page.evaluate(()=>{window.__pick='reloadPatch';window.__events.navbar({
+      tabId:5,active:'target-fixture',supported:true,url:'https://example.test/',
+      tabs:[{id:'pin-fixture',title:'Pinned',pinId:'pin'},{id:'target-fixture',title:'Normal'}]
+    });});
     const profile=page.locator('.ws',{hasText:'客户 A'}).first();
     await profile.click({button:'right'});
     await modal.getByText(/未发送的文字/).waitFor();
@@ -50,8 +53,9 @@ const UI = path.resolve(process.argv[2]);
     assert.deepEqual(await page.evaluate(()=>window.reloads),[{tabId:5,target:'target-fixture'}]);
     await page.evaluate(async()=>{
       window.__pick=null;
-      for(const pinId of [null,'pin'])await navTabMenu(new MouseEvent('contextmenu'),5,{id:'target-fixture',pinId});
     });
+    for(const selector of ['.nav-tab:not(.pinned)','.nav-tab.pinned'])
+      await page.locator('#navTabs '+selector).click({button:'right'});
     const menus=await page.evaluate(()=>window.__menus.slice(-2));
     for(const items of menus){
       assert.equal(items[0],'structure');

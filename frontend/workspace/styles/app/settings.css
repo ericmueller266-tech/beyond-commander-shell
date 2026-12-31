@@ -1,0 +1,94 @@
+/* AI 密钥设置 */
+.ai-key-select { height: 36px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; }
+.ai-key-select:focus { border-color: var(--brass); box-shadow: 0 0 0 3px var(--brass-soft); outline: none; }
+.ai-key-error { color: var(--danger); min-height: 0; margin: 6px 0 0; }
+.ai-key-error:empty { display: none; }
+
+/* AI 密钥 */
+#engines.engines{align-items:center;max-width:100%;min-width:0;gap:5px}
+#engines>.engine{background:transparent;box-shadow:none;border-color:transparent;padding-inline:6px;backdrop-filter:none;-webkit-backdrop-filter:none}
+#engines>.engine-attention span{color:var(--danger);opacity:1}
+#engines>.engine-btn:hover{background:var(--brass-soft)}
+@media(min-width:1080px){#engines.engines{flex-wrap:nowrap;overflow-x:auto;justify-content:safe flex-end;scrollbar-width:thin}#engines.engines>.engine{flex:none}}
+.ai-model-picker {min-width:0;display:grid;gap:6px}
+.ai-model-picker[hidden],.ai-model-picker + .field[hidden] {display:none!important}
+.ai-model-picker > span {color:var(--g-ink-2,var(--ink-2));font-size:13px;font-weight:600}
+.ai-model-picker > div {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.ai-model-picker select {width:100%;min-width:0;text-overflow:ellipsis}
+.ai-model-picker .hint {margin:0;font-size:12px;line-height:1.45}
+.ai-key-row small { word-break: break-all; grid-column:1/-1; }
+.ai-key-row > b {overflow-wrap:anywhere}
+.ai-key-row .ai-quota {grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;background:var(--brass-soft);padding:9px 12px;border-radius:12px;margin-top:7px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.ai-key-row .ai-quota.muted {padding:0;background:none;font-size:12px;color:var(--g-ink-2,var(--ink-2))}
+.ai-quota strong,.ai-quota span {display:block}
+.ai-quota span {font-size:12px;color:var(--g-ink-2,var(--ink-2))}
+.ai-quota button.btn {font-size:12px;min-height:30px;padding:5px 10px}
+.ai-key-custom details[open] > .field {display:block;margin-top:10px}
+.ai-key-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--brass-soft); color: var(--ink); }
+.ai-key-note:empty, .ai-key-note:is([data-blank]) { display: none; }
+.ai-key-custom { display: grid; gap: 12px; }
+.ai-key-custom[hidden] { display: none; }
+.ai-key-proxy { min-width:0; border-top:1px solid var(--g-edge-2,var(--line)); padding-top:10px }
+.ai-key-proxy .ai-key-custom { grid-template-columns:minmax(0,1fr) minmax(0,1fr); margin:10px 0 8px }
+.ai-key-proxy :is(.field,input) { min-width:0; width:100% }
+.ai-key-proxy .muted { font-size:12px; color:var(--ink-3) }
+@media(max-width:440px){.ai-key-proxy .ai-key-custom {grid-template-columns:minmax(0,1fr)}}
+
+.release-actions,#releaseBanner{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.release-meter{grid-column:1/-1;width:100%;height:7px;appearance:none;border:0;border-radius:9px;overflow:hidden;accent-color:var(--primary);margin:5px 0}
+.release-meter::-webkit-progress-bar{background:color-mix(in srgb,var(--primary) 13%,transparent)}
+.release-meter::-webkit-progress-value{border-radius:9px;background:var(--primary);transition:width .25s}
+.release-notes p{margin:0;padding:12px 0;line-height:1.65;color:var(--ink)}
+.release-notes p+p{border-top:1px solid var(--line)}
+#releaseBanner{padding:15px 19px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(115deg,color-mix(in srgb,var(--primary) 8%,var(--surface)),var(--surface));box-shadow:0 6px 22px #17375d0b}
+#releaseBanner .release-info{display:grid;gap:3px;flex:1 1 200px}
+#releaseBanner b{font-size:15px;color:var(--ink)}
+#releaseBanner small{color:var(--ink-2);font-size:12px}
+#releaseBanner .release-icon{font-size:23px;display:grid;place-items:center;width:40px;height:40px;color:var(--primary);background:var(--surface);border:1px solid var(--line);border-radius:13px;margin-right:4px}
+
+/* 释放成独立窗口的：图标右下角空心小圈 */
+.flag .state.released, .side .ws .flag .state.released { right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--ds-secondary, #8a94a6); background: var(--side, #fff); box-shadow: none; }
+.ws.released .name { opacity: .75; }
+
+/* 设置面板：桌面快捷方式图标（和其他设置行同一套样式） */
+.sc-icon-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 14px; margin: 4px 0; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--panel, #fff) 70%, transparent); }
+.sc-icon-row.busy { opacity: .7; pointer-events: none; }
+.sc-icon-tile { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--panel, #fff); box-shadow: 0 1px 4px rgba(15, 23, 42, .12); }
+.sc-icon-prev { width: 36px; height: 36px; object-fit: contain; }
+.sc-icon-main { display: grid; gap: 2px; min-width: 0; }
+.sc-icon-main b { font-weight: 600; }
+.sc-icon-note { color: var(--muted, #8a94a6); font-size: 12px; }
+.sc-icon-note.warn { color: var(--amber, #c2410c); }
+.sc-icon-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 560px) { .sc-icon-row { grid-template-columns: auto minmax(0, 1fr); } .sc-icon-actions { grid-column: 1 / -1; justify-content: flex-start; } }
+
+/* ---------- 设置：左边分类、右边内容 */
+.modal.wide:has(.settings2) { width: min(900px, 100%); }
+.settings2 { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 22px; min-height: min(520px, 62vh); }
+.set-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: start; }
+.set-search { height: 32px; margin: 0 0 8px; padding: 0 10px; border: 1px solid var(--ds-line-strong, var(--line)); border-radius: 8px; background: var(--ds-subtle, var(--fill)); color: var(--ds-text, var(--ink)); font: inherit; font-size: 12.5px; }
+.set-search:focus { outline: none; border-color: var(--ds-accent, var(--tide)); box-shadow: var(--ds-ring, none); background: var(--ds-surface, var(--surface)); }
+.set-tab { height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--ds-secondary, var(--ink-2)); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.set-tab:hover { background: var(--ds-hover, var(--fill)); color: var(--ds-text, var(--ink)); }
+.set-tab[aria-current="true"] { background: var(--ds-accent-soft, var(--fill)); color: var(--ds-accent, var(--ink)); font-weight: 600; }
+.set-body { min-width: 0; }
+.set-body .set-panel > h4 { font-size: 15px; font-weight: 650; letter-spacing: 0; color: var(--ds-text, var(--ink)); padding: 4px 0 10px; margin: 0 0 2px; }
+.set-body .set-panel + .set-panel { margin-top: 18px; }
+.set-empty { color: var(--ds-muted, var(--ink-3)); padding: 24px 0; }
+.modal .setrow select { height: 32px; min-width: 132px; padding: 0 28px 0 10px; border: 1px solid var(--ds-line-strong, var(--line)); border-radius: 8px; background: var(--ds-surface, var(--surface)); color: var(--ds-text, var(--ink)); font: inherit; font-size: 12.5px; cursor: pointer; }
+.modal .setrow select:focus { outline: none; border-color: var(--ds-accent, var(--tide)); box-shadow: var(--ds-ring, none); }
+.modal .setrow input[type=checkbox]:not(:checked) { background: var(--ds-line-strong, #c9ced6); }
+@media (max-width: 680px) { .settings2 { grid-template-columns: 1fr; } .set-nav { position: static; flex-direction: row; flex-wrap: wrap; } .set-search { flex: 1 0 100%; } }
+/* ---------- 左侧栏变窄时底部按钮放不下：先缩小一点，还放不下就换行（以前最右边的“设置”会被挤到看不见） */
+.side .side-foot .tools { flex-wrap: wrap; row-gap: 4px; }
+.side .side-foot .tools .tool.icon { flex: 0 1 31px; min-width: 26px; }
+/* ---------- 流畅模式：不用毛玻璃和背景动画（和兼容显示模式一样的画法，但界面照常用显卡） */
+body.g-smooth { --g-blur: none; }
+body.g-smooth *, body.g-smooth *::before, body.g-smooth *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+body.g-smooth .aurora i, body.g-smooth .aurora::before, body.g-smooth .aurora::after { display: none; }
+body.g-smooth .scope::before { animation: none; }
+
+/* BT_MODAL_TOAST_V1 */
+.modal-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 70; max-width: min(560px, calc(100vw - 48px)); padding: 10px 16px; border-radius: 12px; background: var(--ds-text, #1f2329); color: var(--ds-surface, #fff); font-size: 13px; line-height: 1.5; box-shadow: 0 8px 28px rgba(0,0,0,.22); pointer-events: none; }
+.modal-toast[hidden] { display: none; }
+.modal-toast.warn { background: #b3261e; color: #fff; }

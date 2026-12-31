@@ -1,12 +1,10 @@
-  // The host acknowledges placement separately. With the same account,
-  // geometry and navbar, only the loading indicator can have changed.
-  if (id != null && id === S.activeId && delta.layoutEpoch === S.layoutEpoch && delta.navMode === S.navMode) {
-    S = { ...S, shownId: delta.shownId };
-    host.classList.toggle('shown', delta.shownId === id);
-    return;
-  }
-  render({ ...S, activeId: id, navMode: delta.navMode, layoutEpoch: delta.layoutEpoch, shownId: delta.shownId }, true);
-});
+$('wMin').onclick = () => api.win('min');
+$('wMax').onclick = () => api.win('max');
+$('wClose').onclick = askQuit;
+document.querySelector('.titlebar').addEventListener('dblclick', ev => { if (ev.target.closest('input, button, form, .winctl')) return; api.win('max'); });
+api.on('state', s => render(s));
+api.on('selection', delta => workspaceState.selection(delta, () => api.requestState(), render,
+  shown => host.classList.toggle('shown', shown)));
 api.on('toast', t => status(t.text, t.kind));
 api.on('maximized', m => {
   document.body.classList.toggle('win-max', !!m);   // R51：最大化时不画外圈玻璃边、四角也是直的
@@ -17,8 +15,6 @@ api.on('maximized', m => {
 api.on('askQuit', askQuit);
 api.state().then(s => {
   if (!s) return;
-  document.body.classList.toggle('no-round', s.roundWindow === false);
-  document.body.classList.toggle('g-compat', s.compatDisplayOn === true);
   render(s);
   sendRect();
   window.chrome?.webview?.postMessage?.({c:'__uiReady'});

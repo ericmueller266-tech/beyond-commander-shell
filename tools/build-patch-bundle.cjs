@@ -13,7 +13,7 @@ const patchDir = path.resolve(process.argv[2] || path.join(__dirname, '../payloa
 const frontend = path.resolve(__dirname, '../frontend');
 const source = path.join(frontend, 'patch');
 
-const { registry, extensionManifest, moduleSource, staticSource, workspaceSource, compile, read } = require('./frontend-source.cjs');
+const { registry, extensionManifest, moduleSource, staticSource, workspaceSource, workspaceStyles, compile, read } = require('./frontend-source.cjs');
 
 fs.cpSync(source, patchDir, { recursive: true, filter: file => !file.endsWith('.in') });
 for (const file of fs.readdirSync(source, { recursive: true })) {
@@ -29,6 +29,8 @@ for (const rel of ['background/bt-wa-audio.js', 'background/bt-web-audio.js',
 if (path.basename(patchDir) === 'patch') {
   const app = path.dirname(patchDir);
   fs.cpSync(path.join(frontend, 'ui'), path.join(app, 'ui'), {recursive:true});
+  for (const entry of ['app', 'glass'])
+    fs.writeFileSync(path.join(app, 'ui', entry + '.css'), workspaceStyles(entry));
   fs.writeFileSync(path.join(app, 'ui/personalize.js'), workspaceSource('personalize.js') + '\n');
   // 工作台和两个发布页共用同一份文案，避免源码快照带入旧版说明。
   const rows = fs.readFileSync(path.join(__dirname, 'assets/update-notes.txt'), 'utf8').trimEnd().split(/\r?\n/);

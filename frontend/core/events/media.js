@@ -17,7 +17,7 @@
       const current = btSite.stagedImages(el);
       return current?.length === images.length &&
         images.every((node, i) => node === current[i] && node.currentSrc === sources[i]) &&
-        targetReady() && !writing && !outgoing && !machine.ime && !composing &&
+        targetReady() && !editorWrites.busy && !draftTask.busy && !machine.ime && !composing &&
         !document.hidden && strictGuardReady() && !offline() && configRev === rev &&
         (stillEmpty ? stillEmpty() && safe() : safe.body());
     }, '', handoff);

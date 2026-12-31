@@ -94,4 +94,4 @@ async function lockDialog(mode) {
   setTimeout(() => (cur || nw).focus(), 40);
   return p;
 }
-$('btnLock').onclick = () => { if (S?.lock?.on) api.lockNow(); else lockDialog('set'); };
+$('btnLock').onclick = () => { if (currentWorkspace()?.lock?.on) api.lockNow(); else lockDialog('set'); };

@@ -61,7 +61,7 @@
     }
     async function clearPicker(token,s){
         const el=s.el;
-        const current=()=>cleanup===token && !busy && !ime && !writing && !outgoing && !document.hidden &&
+        const current=()=>cleanup===token && !busy && !ime && !editorWrites.busy && !draftTask.busy && !document.hidden &&
             s.url===location.href && s.epoch===epoch && editor===el && s.mark===stamp(el) && s.safe();
         try{
             if(!current() || !await inspect(s) || !current() || !valid(s))return;

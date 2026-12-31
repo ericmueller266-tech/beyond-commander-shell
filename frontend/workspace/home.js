@@ -8,20 +8,20 @@ setInterval(() => { if (!$('home').hidden) tickClock(); }, 15000);
 // R55：首页“全部窗口”里每个打开的浏览器窗口后面标出后台运行方式：保持活跃 / 自动省电 / 深度静默，
 // 正在省电或已静默时再加“中”字样。右键窗口 → 后台运行 可以改。
 function bgTag(w) {
-  if (!['chrome', 'ads', 'bit', 'signal'].includes(w.type) || S?.bgSaver === false || S?.bgSaverReady === false) return null;
-  const mode = S?.bgModes?.[w.key] || 'auto', level = S?.bgLevels?.[w.key] || 'normal';
+  if (!['chrome', 'ads', 'bit', 'signal'].includes(w.type) || currentWorkspace()?.bgSaver === false || currentWorkspace()?.bgSaverReady === false) return null;
+  const mode = currentWorkspace()?.bgModes?.[w.key] || 'auto', level = currentWorkspace()?.bgLevels?.[w.key] || 'normal';
   const text = mode === 'keep' ? '保持活跃' : mode === 'deep' ? (w.frozen ? '已冻结' : level === 'deep' ? '已静默' : '深度静默') : (level === 'saving' ? '省电中' : '自动省电');
   return el('span', { class: 'bg-tag ' + (mode === 'keep' ? 'keep' : mode === 'deep' ? 'deep' : 'auto') + (level !== 'normal' ? ' now' : ''), text, title: '后台运行方式（右键窗口 → 后台运行 可以改）' });
 }
 // 绿色模式：单独设置过的按单独设置，否则跟随全局
-function greenOf(w) { const o = S?.greenOverrides; return o && Object.prototype.hasOwnProperty.call(o, w.key) ? o[w.key] === true : S?.greenMode === true; }
+function greenOf(w) { const o = currentWorkspace()?.greenOverrides; return o && Object.prototype.hasOwnProperty.call(o, w.key) ? o[w.key] === true : currentWorkspace()?.greenMode === true; }
 function greenTag(w) {
   if (!['chrome', 'ads', 'bit', 'signal', 'signalDesktop'].includes(w.type) || !greenOf(w)) return null;
   return el('span', { class: 'bg-tag green-mode', text: '绿色', title: '绿色模式：只多开，网页里不放翻译、发送前检查等指挥舱功能（右键窗口可以改）' });
 }
 // R56：首页标出“随指挥舱启动”的窗口（右键窗口 → 随指挥舱启动 可以改）
 function autoTag(w) {
-  if (!S?.autoLaunch?.[w.key]) return null;
+  if (!currentWorkspace()?.autoLaunch?.[w.key]) return null;
   return el('span', { class: 'bg-tag auto-launch', text: '随启动', title: '随指挥舱启动（右键窗口可以改）' });
 }
 const homeTiles = new Map();

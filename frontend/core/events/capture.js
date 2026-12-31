@@ -13,7 +13,7 @@
     if (option) {
       // A page may ignore the selection key and treat it as a send instead.
       stop(e);
-      if (!machine.ime && !composing && !machine.verifying && !writing && !outgoing && !selection) {
+      if (!machine.ime && !composing && !machine.verifying && !editorWrites.busy && !draftTask.busy && !selection) {
         const click = new MouseEvent('click', {bubbles:true,cancelable:true,composed:true});
         selection = {click,option,key:e};
         try {
@@ -117,7 +117,7 @@
       cancel('刚完成选字，请核对后再发送');
       return true;
     }
-    if (e.repeat || machine.verifying || outgoing || writing) return true;
+    if (e.repeat || machine.verifying || draftTask.busy || editorWrites.busy) return true;
     if (!field) {
       act(el, button, true);
       return true;

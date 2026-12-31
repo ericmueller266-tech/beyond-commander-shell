@@ -22,7 +22,7 @@
     }
     function runPreview() {
         const el = sync(), text = value(el);
-        if (!el || btSite.requiresInline?.(el) || !text || composing || outgoing || writing || document.hidden || text.length > 3000 || !previewAllowed() || !needsTranslation(text)) return;
+        if (!el || btSite.requiresInline?.(el) || !text || composing || draftTask.busy || editorWrites.busy || document.hidden || text.length > 3000 || !previewAllowed() || !needsTranslation(text)) return;
         const s = snapshot(el), contextMessages = usesContext(cfg.draft) ? getRecentContext(el, cfg.translationContext) : [];
         const job = request(text, cfg.lang, 'draft', false, contextMessages);
         // On inline sites only native edits reach this preview path.

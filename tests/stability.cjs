@@ -182,7 +182,7 @@ test('each exact gate check traverses once and never reuses a previous body or s
     let visits=0,owner=true,scopes=0;
     const env={editor:el,choose:n=>n,visible:()=>true,epoch:1,editRev:2,configRev:3,
         btSite:{},strictGuardReady:()=>true,document:{hidden:false},offline:()=>false,
-        composing:false,machine:{ime:false},writing:false,outgoing:false,
+        composing:false,machine:{ime:false},editorWrites:{busy:false},draftTask:{busy:false},
         value:n=>n.text.trim(),exact:(n,v)=>n.text===v,
         readSendEditor(n,mode){
             visits++;

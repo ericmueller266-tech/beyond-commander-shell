@@ -61,6 +61,21 @@ function staticSource(entry) {
 function workspaceSource(entry = 'app.js') {
   return staticSource('ui/' + entry);
 }
+// Preserve cascade order without issuing extra WebView requests. A manifest
+// owns one subtree and a fragment cannot pull in a second stylesheet.
+function workspaceStyles(entry) {
+  if (!['app', 'glass'].includes(entry)) throw Error('Unexpected stylesheet: ' + entry);
+  const used = new Set();
+  return moduleSource('ui/' + entry + '.css').split(/\r?\n/).map(line => {
+    const file = /^@import "\.\.\/(workspace\/styles\/[a-z]+\/[a-z-]+\.css)";$/.exec(line)?.[1];
+    if (!file?.startsWith('workspace/styles/' + entry + '/') || used.has(file))
+      throw Error('Unexpected import in ' + entry + ': ' + line);
+    used.add(file);
+    const body = moduleSource(file);
+    if (!body || /@import\b/i.test(body)) throw Error('Invalid style fragment: ' + file);
+    return body;
+  }).join('\n\n') + '\n';
+}
 function adapterFactories(target, translator) {
   // MAIN 和启动锁只拿输入及发送规则，桌面端规则只进入受宿主验证的桌面脚本。
   return registry.filter(entry => !!entry.desktop === (target === 'desktop' && translator)).map(entry => {
@@ -114,4 +129,4 @@ function read(rel, target = 'web') {
   return fs.readFileSync(file, 'utf8');
 }
 
-module.exports = { registry, extensionManifest, moduleSource, staticSource, workspaceSource, compile, read };
+module.exports = { registry, extensionManifest, moduleSource, staticSource, workspaceSource, workspaceStyles, compile, read };

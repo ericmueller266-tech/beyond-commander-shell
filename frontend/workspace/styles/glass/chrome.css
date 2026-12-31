@@ -1,0 +1,93 @@
+/* ---------- 侧栏：一块浮起来的玻璃 ---------- */
+:root[data-theme] body .side {
+  --s-bg: transparent; --s-row: color-mix(in srgb, var(--g-base) 70%, transparent);
+  --s-fill: color-mix(in srgb, var(--g-ink) 6%, transparent); --s-hover: color-mix(in srgb, var(--g-ink) 6%, transparent); --s-press: color-mix(in srgb, var(--g-ink) 10%, transparent);
+  --s-active: var(--g-glass-hi); --s-active-ring: var(--g-edge); --s-line: var(--g-edge-2);
+  --s-ink: var(--g-ink); --s-ink-2: var(--g-ink-2); --s-ink-3: var(--g-ink-3); --s-ink-4: var(--g-ink-4);
+  --s-accent: var(--g-accent); --s-accent-soft: var(--g-accent-soft); --s-live: var(--g-live); --s-amber: var(--g-hot-2);
+  margin: 10px 0 10px 10px; border-radius: 22px; border: 1px solid var(--g-edge);
+  background: var(--g-glass); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow);
+}
+:root[data-theme] body .side::after { display: none; }
+:root[data-theme] body .side .side-band { padding-top: 4px; }
+:root[data-theme] body .side .brand-words b { font-weight: 650; letter-spacing: .04em; }
+:root[data-theme] body .side .brand-logo { filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--g-a1) 60%, transparent)); }
+:root[data-theme] body .brand-count { background: var(--g-hot-grad); box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--g-hot) 55%, transparent); }
+:root[data-theme] body .side .search { height: 34px; border-radius: 12px; background: color-mix(in srgb, var(--g-ink) 5%, transparent); box-shadow: inset 0 0 0 1px var(--g-edge-2); }
+:root[data-theme] body .side .search:focus-within { background: var(--g-glass-hi); box-shadow: 0 0 0 1px var(--g-accent), 0 0 0 5px var(--g-accent-soft); }
+:root[data-theme] body .side .add { border-radius: 12px; background: var(--g-text-grad); color: #fff; border: 0; box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--g-a1) 80%, transparent); }
+:root[data-theme="dark"] body .side .add { background: linear-gradient(135deg, #6a4cff, #2bb8ff); }
+:root[data-theme] body .side .add svg { stroke: #fff; }
+/* 列表里的一行 */
+:root[data-theme] body .side .ws { border-radius: 14px; transition: background .18s, box-shadow .18s, transform .18s; }
+:root[data-theme] body .side .ws:hover { background: color-mix(in srgb, var(--g-ink) 5%, transparent); }
+:root[data-theme] body .side .ws.active { background: var(--g-glass-hi); box-shadow: inset 0 0 0 1px var(--g-edge), 0 8px 22px -14px color-mix(in srgb, var(--g-a1) 80%, transparent); }
+:root[data-theme] body .side .ws.active::before { content: ""; position: absolute; left: -1px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: linear-gradient(180deg, var(--g-a1), var(--g-a2)); box-shadow: 0 0 10px var(--g-a1); opacity: 1; }
+:root[data-theme] body .side .ws-count, :root[data-theme] body .side .group-unread { background: var(--g-hot-grad); color: #fff; box-shadow: 0 4px 10px -3px color-mix(in srgb, var(--g-hot) 60%, transparent); }
+:root[data-theme] body .side .group-unread { background: none; box-shadow: none; color: var(--g-hot); }
+:root[data-theme] body .side .group-head { color: var(--g-ink-3); }
+:root[data-theme] body .side .add-group { border-radius: 14px; border-color: var(--g-edge); }
+:root[data-theme] body .side .side-foot { background: none; border-top-color: var(--g-edge-2); }
+:root[data-theme] body .side .tool { border-radius: 10px; }
+body.rail .side { margin-right: 0; }
+
+/* ---------- 顶栏：透出极光的玻璃条 ---------- */
+:root[data-theme] body .main { background: transparent; }
+:root[data-theme] body .titlebar { background: transparent; border: 0; box-shadow: none; }
+:root[data-theme] body:not(.merged) .titlebar::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 0; height: 1px; background: var(--g-line-grad); opacity: .0; transition: opacity .4s; pointer-events: none; }
+:root[data-theme] body.navmode .titlebar::after { opacity: 0; }
+:root[data-theme] body .now .nm { font-weight: 650; }
+:root[data-theme] body .now-unread { background: var(--g-hot-grad); color: #fff; border-radius: 999px; box-shadow: 0 4px 12px -3px color-mix(in srgb, var(--g-hot) 60%, transparent); }
+:root[data-theme] body .winctl button { border-radius: 10px; margin: 0 1px; transition: background .15s; }
+:root[data-theme] body .winctl button:hover { background: color-mix(in srgb, var(--g-ink) 9%, transparent); }
+:root[data-theme] body .winctl button.close:hover { background: var(--g-hot-grad); color: #fff; }
+
+/* 地址栏、前进后退：玻璃按钮 */
+:root[data-theme] body .nav-btn { border-radius: 10px; transition: background .15s, transform .15s; }
+:root[data-theme] body .nav-btn:hover:not(:disabled) { background: var(--g-glass-hi); box-shadow: inset 0 0 0 1px var(--g-edge); }
+:root[data-theme] body .nav-btn:active:not(:disabled) { transform: scale(.92); }
+:root[data-theme] body .nav-addr { border-radius: 12px; }
+:root[data-theme] body .nav-addr input { height: 30px; border-radius: 12px; background: var(--g-glass); border: 1px solid var(--g-edge); box-shadow: var(--g-shadow-sm);
+  -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); color: var(--g-ink); padding-left: 14px; transition: box-shadow .2s, background .2s; }
+:root[data-theme] body .nav-addr input:focus { background: var(--g-glass-hi); box-shadow: 0 0 0 1px var(--g-accent), 0 0 0 5px var(--g-accent-soft); outline: none; }
+
+/* 标签行：一排玻璃胶囊，当前的那个亮起来，底下一道极光 */
+:root[data-theme] body .navrow { position: relative; height: 40px; padding: 0 12px 0 10px; gap: 6px; background: transparent; border: 0; }
+:root[data-theme] body .navrow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--g-line-grad); opacity: .75; }
+:root[data-theme] body .nav-tabs { gap: 6px; }
+:root[data-theme] body .nav-tab { height: 30px; border-radius: 11px; border: 1px solid transparent; background: color-mix(in srgb, var(--g-ink) 4%, transparent); transition: background .18s, box-shadow .18s, border-color .18s; }
+:root[data-theme] body .nav-tab:hover { background: var(--g-glass); border-color: var(--g-edge-2); }
+:root[data-theme] body .nav-tab.active, :root[data-theme] body .nav-tab[aria-selected="true"] {
+  background: var(--g-glass-hi); border-color: var(--g-edge); box-shadow: var(--g-shadow-sm), 0 0 0 1px color-mix(in srgb, var(--g-a1) 20%, transparent); color: var(--g-ink); }
+:root[data-theme] body .nav-tab.active::after, :root[data-theme] body .nav-tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 14px; right: 14px; bottom: -6px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--g-a1), var(--g-a2), var(--g-a3)); box-shadow: 0 0 10px var(--g-a2); }
+:root[data-theme] body .nav-tab { position: relative; }
+
+/* ---------- 显示区 ---------- */
+:root[data-theme] body .host { background: transparent; }
+
+/* 窗口载入中：一扇正在亮起来的玻璃窗 */
+:root[data-theme] body .host-wait { place-items: center; align-content: center; gap: 22px; }
+:root[data-theme] body .host-wait .spinner { display: none; }
+.host-wait .g-load { position: relative; width: 300px; height: 196px; border-radius: 22px; border: 1px solid var(--g-edge); background: var(--g-glass);
+  -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow); overflow: hidden; }
+.g-load .g-bar { position: absolute; left: 0; right: 0; top: 0; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 14px; border-bottom: 1px solid var(--g-edge-2); }
+.g-load .g-bar i { width: 9px; height: 9px; border-radius: 50%; background: color-mix(in srgb, var(--g-ink) 18%, transparent); }
+.g-load .g-bar b { flex: 1; height: 12px; margin-left: 10px; border-radius: 6px; background: color-mix(in srgb, var(--g-ink) 8%, transparent); }
+.g-load .g-lines { position: absolute; left: 18px; right: 18px; top: 52px; display: grid; gap: 12px; }
+.g-load .g-lines span { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--g-ink) 8%, transparent); }
+.g-load .g-lines span:nth-child(1) { width: 72%; } .g-load .g-lines span:nth-child(2) { width: 90%; } .g-load .g-lines span:nth-child(3) { width: 56%; }
+.g-load .g-lines span:nth-child(4) { width: 80%; } .g-load .g-lines span:nth-child(5) { width: 40%; }
+/* 一道光从左扫到右 */
+.g-load::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--g-a2) 22%, transparent) 46%, color-mix(in srgb, var(--g-a1) 30%, transparent) 50%, transparent 66%);
+  transform: translateX(-100%); animation: g-sweep 1.6s cubic-bezier(.4, 0, .2, 1) infinite; }
+/* 外面一圈极光描边在转 */
+.g-load::before { content: ""; position: absolute; inset: -1px; border-radius: 22px; padding: 1.5px; background: conic-gradient(from var(--g-ang, 0deg), transparent 0 55%, var(--g-a1) 70%, var(--g-a2) 82%, var(--g-a3) 92%, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: g-spin 2.4s linear infinite; }
+@property --g-ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes g-spin { to { --g-ang: 360deg; } }
+@keyframes g-sweep { to { transform: translateX(100%); } }
+:root[data-theme] body .host-wait p { margin: 0; color: var(--g-ink-2); font-size: 13px; letter-spacing: .04em; }
+:root[data-theme] body .host-wait p b { color: var(--g-ink); font-weight: 650; }
+.host-wait .g-load { animation: g-rise .5s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes g-rise { from { opacity: 0; transform: translateY(10px) scale(.97); } }

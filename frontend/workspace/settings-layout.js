@@ -18,7 +18,7 @@ function settingsLayout(sections, initialGroup) {
   const describeFolder=(path,partial=false)=>{
     locationNote.textContent=(path||'系统默认位置')+' · '+(partial?'部分窗口未能切换，请重开窗口。':'用于指挥舱管理的浏览器下载和文件导出。独立软件使用自己的设置。');
   };
-  describeFolder(S?.downloadFolder);
+  describeFolder(currentWorkspace()?.downloadFolder);
   const choose=btn('选择文件夹',()=>changeFolder(false)),reset=btn('恢复默认',()=>changeFolder(true));
   async function changeFolder(clear){
     choose.disabled=reset.disabled=true;

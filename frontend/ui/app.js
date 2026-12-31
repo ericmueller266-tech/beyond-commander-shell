@@ -1,17 +1,19 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const api = window.bt;
-let S = null;
+// #include workspace/state.js
+const workspaceState = createWorkspaceState();
+const currentWorkspace = workspaceState.read;
 
 // #include workspace/input-focus.js
-bindWorkspaceFocus(document, api, () => S);
+bindWorkspaceFocus(document, api, currentWorkspace);
 
 // #include workspace/controls.js
 
 // ---------- 显示区位置 → 主进程（被嵌入的浏览器铺满这里）
 const host = $('host');
 // #include workspace/host-layout.js
-const hostLayout = bindHostLayout(host, api, () => S);
+const hostLayout = bindHostLayout(host, api, currentWorkspace);
 const { sendRect } = hostLayout;
 
 // ---------- 渲染
@@ -25,66 +27,39 @@ function mergedTop(s) {
   const type = w ? w.type : x ? x.type : '';
   return type === 'chrome' || type === 'ads' || type === 'bit' || type === 'capture';
 }
-// 侧栏只在显示的内容真的变了才重建（以前每次状态推送——包括切换窗口、来一条新消息——都整表拆掉重建）。
-// 只是换了选中的窗口：原地改一下高亮。
-let listSig = '', listQuery = null, nowSig = '', activeRow = null;
-// Reuse account rows while the user narrows and clears the same search.
-const searchRows = new Map();
 const iconSig = i => i ? [i.bg || '', i.text || '', i.img ? i.img.length + ':' + i.img.slice(-32) : ''].join('|') : '';
-function markActive(list, activeId) {
-  if (activeRow && Number(activeRow.dataset.tab) === activeId) return;
-  activeRow?.classList.remove('active');
-  activeRow = Number.isSafeInteger(activeId) ? list.querySelector('.ws[data-tab="' + activeId + '"]') : null;
-  activeRow?.classList.add('active');
-}
-let lockedId, seenUnread = new Map();
 // #include workspace/deck.js
 // #include workspace/lock.js
 
 function render(s, selectionOnly = false) {
-  if (S && s.layoutEpoch < S.layoutEpoch) return;
+  const previousTheme = currentWorkspace()?.theme;
+  s = workspaceState.accept(s, selectionOnly, workspaceNav.beforeSwitch);
+  if (!s) return;
   if (!selectionOnly) {
-    const muted=new Set(s.mutedBrowsers || []);
-    s={...s,workspaces:s.workspaces.map(w=>muted.has(w.key)
-      ? {...w,muted:true,actualUnread:w.actualUnread ?? w.unread ?? 0,unread:0} : w)};
+    document.body.classList.toggle('no-round', s.roundWindow === false);
+    document.body.classList.toggle('g-compat', s.compatDisplayOn === true);
   }
-  const previousTheme = S?.theme;
-  if (S?.activeId !== s.activeId || !s.navMode || s.locked) {
-    if (navEditing) $('navAddr').blur();
-    if (pinDrag) endPinDrag(false);
-  }
-  S = s;
   paintNavClock();
   if(s?.lightStartup && document.documentElement.dataset.comfort!=='eco')comfort('eco',true);
   renderLock(s);
   maybeNotice(s);
-  if (s.locked) { navViews.clear(); navState = null; }
-  else {
-    if (!selectionOnly) {
-      const live = new Set([...s.workspaces.map(w => w.tabId), ...s.external.map(w => w.id)]);
-      for (const id of navViews.keys()) if (!live.has(id)) navViews.delete(id);
-    }
-    navState = navViews.get(s.activeId) || null;
-  }
+  workspaceNav.select(s, selectionOnly);
   const merged = mergedTop(s);
   // 顶部横带只在浏览器显示着时跟它的标签栏同色；首页、AdsPower 客户端用指挥舱自己的颜色。高度保留，切回首页时横带不跳
   if (!merged || previousTheme !== s.theme) for (const k of ['--frame-color', '--frame-ink']) document.body.style.removeProperty(k);
   document.body.classList.toggle('merged', merged);
   document.body.classList.toggle('navmode', !!s.navMode);
   // R47：切到浏览器、顶栏数据还没到时：两排先占好位置（按钮先灰着），数据到了再填，界面不跳
-  if (navState && navState.tabId === s.activeId) renderNav(navState); else navPlaceholder(!!s.navMode);
+  workspaceNav.paint(s);
   const e = s.engines;
   renderRest(s, e);  // Report the new host rectangle before rebuilding a long sidebar.
   renderSidebar(s, selectionOnly);
-  if (s.activeId !== lockedId) {
-    lockedId = s.activeId;
-    const a = activeRow;
-    if (a) { a.classList.add('locking'); setTimeout(() => a.classList.remove('locking'), 320); }
-  }
   if (!selectionOnly) { renderDeck(s, e); checkPendingIcon(s); }
 }
 // #include workspace/sidebar-list.js
+const renderSidebar = createSidebar();
 // #include workspace/render-rest.js
+const renderRest = createWorkspaceRenderer();
 
 // 分组可以折叠（记在本机，下次打开还是折叠的）
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
@@ -159,7 +134,9 @@ const defaultCommanderName = '出海指挥舱';
 // #include workspace/context-menu.js
 const {ctxMenu, closeMenu} = bindContextMenu({api, el, svg, I});
 
+// #include workspace/pinned-gestures.js
 // #include workspace/navigation.js
+const workspaceNav = bindWorkspaceNavigation(currentWorkspace);
 
 // #include workspace/updates.js
 
@@ -167,6 +144,9 @@ const {ctxMenu, closeMenu} = bindContextMenu({api, el, svg, I});
 // #include workspace/nav-clock.js
 const paintNavClock = bindNavClock({
   $, store, svg, ctxMenu,
-  browserKey: () => S?.navMode && !S.locked && S.activeId != null
-    ? S.workspaces.find(x => x.tabId === S.activeId)?.key : null
+  browserKey: () => {
+    const s = currentWorkspace();
+    return s?.navMode && !s.locked && s.activeId != null
+      ? s.workspaces.find(x => x.tabId === s.activeId)?.key : null;
+  }
 });

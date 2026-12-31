@@ -18,7 +18,10 @@
     <Compile Include="../../src/SignalPanel/PanelStore.cs" />
     <Compile Include="../../src/SignalPanel/PanelHttp.cs" />
     <Compile Include="../../src/SignalPanel/PanelProcess.cs" />
+    <Compile Include="../../src/SignalPanel/PanelLocators.cs" />
     <Compile Include="../../src/SignalPanel/PanelAccounts.cs" />
+    <Compile Include="../../src/SignalPanel/PanelAccounts.Bundle.cs" />
+    <Compile Include="../../src/SignalPanel/StartQueue.cs" />
     <Compile Include="../../src/SignalPanel/PanelApp.cs" />
     <Compile Include="../../src/SignalPanel/PanelApp.Accounts.cs" />
     <Compile Include="../../src/SignalPanel/PanelApp.Storage.cs" />
@@ -27,9 +30,13 @@
     <Compile Include="../../src/SignalPanel/ChannelLibrary.cs" />
     <Compile Include="../../src/SignalPanel/PanelApp.Background.cs" />
     <Compile Include="../../src/SignalPanel/SignalTrayPresenter.cs" />
+    <Compile Include="../../src/SignalPanel/AccountTray.cs" />
+    <Compile Include="../../src/SignalPanel/TrayParking.cs" />
     <Compile Include="../../src/Host/BrandDialog.cs" />
+    <Compile Include="../../src/Host/BrandControls.cs" />
     <Compile Include="../../src/SignalPanel/PanelHost.cs" />
     <Compile Include="../../src/SignalBridge/CdpClient.cs" />
+    <Compile Include="../../src/SignalBridge/CdpClient.Context.cs" />
     <Compile Include="../../src/SignalBridge/BridgeReadApi.cs" />
     <Compile Include="../../src/SignalBridge/BridgeWriteApi.cs" />
     <Compile Include="../../src/SignalBridge/BridgeLocalApi.cs" />
@@ -40,6 +47,7 @@
     <Compile Include="../../src/SignalBridge/BridgeModels.cs" />
     <Compile Include="../../src/Modules/CurrentSystemProxy.cs" />
     <Compile Include="../../src/SignalBridge/BridgeTranslation.cs" />
+    <Compile Include="../../src/SignalBridge/TranslationQueue.cs" />
     <Compile Include="../../src/SignalBridge/TranslationVault.cs" />
     <Compile Include="../../src/Modules/SecureFile.cs" />
     <Compile Include="../../src/Modules/DurableFile.cs" />
@@ -53,10 +61,14 @@
     <Compile Include="../../src/SignalBridge/BridgeGiphy.cs" />
     <Compile Include="../../src/SignalBridge/BridgeMediaFormat.cs" />
     <Compile Include="../../src/SignalBridge/BridgeAdultGifs.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeAdultGifs.Media.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeAdultGifs.Matching.cs" />
     <Compile Include="../../src/SignalBridge/BridgeAdultGifs.Providers.cs" />
     <Compile Include="../../src/SignalBridge/MediaAddressPolicy.cs" />
     <Compile Include="../../src/SignalBridge/BridgePreview.cs" />
     <Compile Include="../../src/SignalBridge/BridgeLan.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLan.Requests.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLan.Setup.cs" />
     <Compile Include="../../src/SignalBridge/LanHttp.cs" />
     <Compile Include="../../src/SignalBridge/BridgeHttp.cs" />
     <Compile Include="../../src/SignalBridge/BridgeHost.cs" />
@@ -78,6 +90,7 @@
     <Compile Include="../../src/SignalBridge/SignalBridge.cs" />
     <Compile Include="../../src/SignalBridge/BridgeAttachmentWriter.cs" />
     <Compile Include="../../src/SignalBridge/JsCompat.cs" />
+    <Compile Include="../../src/SignalBridge/JsCompat.Reader.cs" />
     <Compile Include="../../src/SignalBridge/ContactStore.cs" />
     <Compile Include="../../src/SignalBridge/NotesStore.cs" />
     <!-- Match the application glob order so timezone validation exercises production initialization. -->
