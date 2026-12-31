@@ -140,6 +140,12 @@ async function run(browser,seed,count,rounds){
  assert.equal(chatRoutes.length,12,'Review the platform matrix after adding a route');
  assert.equal(tabs.length,count??12);console.log('Open pages',tabs.length);
  const ready=performance.now(), timings=[], fillSteps=[];
+ const profile=process.env.MEASURE_STACKS;
+ if(profile)for(const {session} of tabs){
+   await session.send('Profiler.enable');
+   await session.send('Profiler.setSamplingInterval',{interval:300});
+   await session.send('Profiler.start');
+ }
  for(const t of tabs)await t.page.evaluate(()=>{
    const n=document.querySelector('#conversation-message-list');
    let i=0,last;
@@ -190,10 +196,34 @@ async function run(browser,seed,count,rounds){
        const live={heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),listeners:sum('JSEventListeners'),nodes:sum('Nodes')};
        assert(Object.values(live).every(Number.isFinite));
        console.log('RESOURCES',round+1,JSON.stringify({...await resourceSample(),...live}));
+       const measure=k=>Math.round(sum(k)*100)/100;
+       console.log('PROCESS',JSON.stringify(Object.fromEntries(['TaskDuration','LayoutCount','RecalcStyleCount','LayoutDuration','RecalcStyleDuration','ScriptDuration','JSHeapTotalSize','ArrayBufferContents'].map(k=>[k,measure(k)]))));
+       const {processInfo}=await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo');
+       console.log('TYPES',processInfo.map(p=>{
+         const data=require('fs').readFileSync('/proc/'+p.id+'/smaps_rollup','utf8');
+         return p.type+':'+Math.round(Number(/Private_Dirty:\s+(\d+)/.exec(data)[1])/1024);
+       }).join(' '));
      }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
+   if(profile){
+     const own={},total={},callers={};
+     for(const {session} of tabs){
+       const {profile:{nodes}}=await session.send('Profiler.stop');
+       const byId=new Map(nodes.map(n=>[n.id,n]));
+       for(const n of nodes)for(const id of n.children||[])byId.get(id).parent=n;
+       const name=n=>n.callFrame.functionName||'anon'+n.callFrame.lineNumber;
+       for(const n of nodes){
+         if(!(n.hitCount>0)||['(idle)','(root)'].includes(name(n)))continue;
+         const add=(obj,key)=>obj[key]=(obj[key]||0)+n.hitCount;
+         add(own,name(n));add(callers,[n.parent?.parent,n.parent,n].filter(Boolean).map(name).join('/'));
+         for(let p=n;p;p=p.parent)add(total,name(p));
+       }
+     }
+     for(const [label,obj] of Object.entries({own,total,callers}))for(const [key,value] of Object.entries(obj).sort((a,b)=>b[1]-a[1]).slice(0,42))console.log('PROFILE',label,value,key);
+   }
    const retained=await retainedHeap(tabs);
+   console.log('COLLECTED',JSON.stringify(await resourceSample()));
    console.log('SOAK_RETAINED',JSON.stringify(retained));
    await releasePages(browser,tabs);
    console.log('AFTER_CLOSE',JSON.stringify(await resourceSample()));

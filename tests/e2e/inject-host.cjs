@@ -103,7 +103,14 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
       await new Promise(r=>setTimeout(r,150));
     }
   })();
-  async function reply(ctx,id,ok,v){if(!id)return;await s.send('Runtime.evaluate',{contextId:ctx,expression:`__btReply(${id},${ok},${JSON.stringify(v===undefined?null:v)})`}).catch(()=>{});}
+  async function reply(ctx,id,ok,v){
+    if(!id)return;
+    if(process.env.MEASURE_PROTOCOL==='arguments'){
+      await s.send('Runtime.callFunctionOn',{executionContextId:ctx,functionDeclaration:'function(id,ok,value){__btReply(id,ok,value)}',arguments:[id,ok,v??null].map(value=>({value})),returnByValue:true});
+      return;
+    }
+    await s.send('Runtime.evaluate',{contextId:ctx,expression:`__btReply(${id},${ok},${JSON.stringify(v===undefined?null:v)})`}).catch(()=>{});
+  }
   async function handle(m,ctx){
     log.push(m.op);
     try{
