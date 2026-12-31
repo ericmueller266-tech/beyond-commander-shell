@@ -7,6 +7,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { compactScript } = require('./compact-script.cjs');
 
 const patchDir = path.resolve(process.argv[2] || path.join(__dirname, '../payload/resources/app/patch'));
 const frontend = path.resolve(__dirname, '../frontend');
@@ -148,7 +149,7 @@ const lockGroup=manifest.content_scripts.find(group=>group.js?.includes(lockFile
 if (!lockGroup?.all_frames || lockGroup.run_at!=='document_start' || lockGroup.world==='MAIN')
   throw Error('Expected an isolated document-start lock in all matching frames');
 const chatPatterns=lockGroup.matches;
-const outMain = [
+const outMain = compactScript([
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   PAGE_SHIM,
   '(function () {',
@@ -162,7 +163,7 @@ const outMain = [
   '  g.files.forEach(function (f) { try { f[1].call(window, priv); } catch (e) { void e; } }); }); }',
   'run(); if (TOP) { var last = location.href; setInterval(function () { if (location.href !== last) { last = location.href; run(); } }, 1000); }',
   '})();'
-].join('\n');
+].join('\n'));
 
 const desktopGuard = staticSource('inject/signal-desktop-guard.js') + '\n';
 const desktop = "(()=>{if(window!==top||location.protocol!=='file:'||!location.pathname.endsWith('/background.html'))return;\n" +
@@ -176,9 +177,9 @@ fs.copyFileSync(path.join(frontend, 'inject/signal-desktop-green.js'), path.join
 // runtime is loading. It also runs first on subsequent document starts.
 const earlyLock = read(lockFile);
 const lockHosts = chatPatterns.map(match=>new URL(match).hostname);
-const outIsolated = "if(location.protocol==='https:'&&"+JSON.stringify(lockHosts)+
+const outIsolated = compactScript("if(location.protocol==='https:'&&"+JSON.stringify(lockHosts)+
   ".some(h=>h===location.hostname||(h.startsWith('*.')&&location.hostname.endsWith(h.slice(1))))){\n" + earlyLock + SOURCE_URL(lockFile) +
-  "\n}\n/* end of early send lock */\n" + isolatedBundle('web');
+  "\n}\n/* end of early send lock */\n" + isolatedBundle('web'));
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-isolated.js'), outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-main.js'), outMain);
 console.log('patch bundle', (outIsolated.length / 1024).toFixed(0) + ' KB isolated,', (outMain.length / 1024).toFixed(0) + ' KB main,',

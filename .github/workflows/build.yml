@@ -48,6 +48,7 @@ jobs:
           node-version: 22
       - name: Build the same isolated translator for both releases
         run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
           node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Build native desktop preview host
         if: matrix.from == '8.20.0' && contains(github.event.head_commit.message, '[preview]')
@@ -164,9 +165,9 @@ jobs:
           node-version: 22
       - name: Install a browser for the checks
         run: |
-          extra=()
+          extra=(acorn@8.14.1)
           if [[ "${{ matrix.suite }}" == regression ]]; then
-            extra=(acorn@8.14.1 eslint-scope@8.2.0 globals@15.14.0 react@19.2.4 react-dom@19.2.4 @radix-ui/react-popover@1.1.15)
+            extra+=(eslint-scope@8.2.0 globals@15.14.0 react@19.2.4 react-dom@19.2.4 @radix-ui/react-popover@1.1.15)
           fi
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4 "${extra[@]}"
           npx playwright install --with-deps chromium
@@ -339,6 +340,8 @@ jobs:
           Get-Content build-provenance.txt
 
       # R80：补丁由指挥舱直接注入网页：把补丁脚本组装成注入包（装进安装包，指挥舱运行时读取）
+      - name: Install the build-only JavaScript parser
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
       - name: Build frontend and compatibility extension
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
 

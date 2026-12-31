@@ -14,6 +14,8 @@
 在可丢弃的干净工作树中准备 Node 22、Playwright 1.49.1 和对应 Chromium。按 [回放工作流](../.github/workflows/stability.yml) 安装依赖。在仓库根目录执行以下命令。构建只写入测试用的 payload 目录。
 
 ```sh
+npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1 acorn@8.14.1
+npx playwright install chromium
 node tools/build-patch-bundle.cjs payload/resources/app/patch
 node tests/e2e/stability-run.cjs smoke
 node tests/e2e/stability-run.cjs nightly 2026-12-27

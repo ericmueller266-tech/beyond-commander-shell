@@ -144,7 +144,8 @@ function renderNav(v) {
   navState = v;
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
   if (!on) { navPlaceholder(!!(S && S.navMode)); return; }
-  n.hidden = false; $('navRow').hidden = false;
+  if(n.hidden)n.hidden=false;
+  if($('navRow').hidden)$('navRow').hidden=false;
   document.body.classList.toggle('browser-native',!!v.nativeBar);
   // 单标签 Signal 保留标签栏，避免与其他网页切换时改变可用高度。
   document.body.classList.toggle('single-signal',v.tabs?.length===1 &&
@@ -170,7 +171,10 @@ function renderNav(v) {
   if(nat.title!==tip)nat.title=tip;
   if(nat.getAttribute('aria-label')!==tip)nat.setAttribute('aria-label',tip);
   const addr = $('navAddr');
-  if (!navEditing && document.activeElement !== addr) addr.value = v.url && !/^chrome:\/\/newtab|^chrome-search:|^about:blank$/i.test(v.url) ? v.url : '';
+  if (!navEditing && document.activeElement !== addr) {
+    const url = v.url && !/^chrome:\/\/newtab|^chrome-search:|^about:blank$/i.test(v.url) ? v.url : '';
+    if (addr.value !== url) addr.value = url;
+  }
   if (pinDrag) return;
   const box = $('navTabs'), tabs=v.tabs || [];
   const before=renderedStrip;
@@ -190,19 +194,30 @@ function renderNav(v) {
     return;
   }
   box.classList.toggle('single', tabs.length <= 1);
-  // 只复用同一窗口、同一位置且内容未变的按钮。切换窗口时重新绑定所有操作。
+  // Opening or closing one tab can shift the entire suffix. Keep its buttons
+  // mounted, including their focus, but never carry handlers across windows.
   if(before && before.tabId===v.tabId && box.childElementCount===before.tabs.length){
-    const shared=Math.min(tabs.length,before.tabs.length);
-    for(let i=0;i<shared;i++){
+    const delta=tabs.length-before.tabs.length;
+    let split=Math.min(tabs.length,before.tabs.length);
+    if(delta){
+      const adding=Math.max(delta,0),removing=Math.max(-delta,0);
+      while(split && sameTab(tabs[split-1+adding],before.tabs[split-1+removing]))split--;
+      for(let i=0;i<removing;i++)box.children[split].remove();
+      if(adding){
+        const group=document.createDocumentFragment();
+        for(const t of tabs.slice(split,split+adding))group.append(makeNavTab(t,v.tabId,!!t.id && t.id===v.active));
+        box.insertBefore(group,box.children[split] || null);
+      }
+    }
+    for(let i=0;i<tabs.length;i++){
+      if(i>=split && i<split+delta)continue;
       const t=tabs[i],selected=!!t.id && t.id===v.active,b=box.children[i];
-      if(!sameTab(t,before.tabs[i]))b.replaceWith(makeNavTab(t,v.tabId,selected));
+      if(i<split && !sameTab(t,before.tabs[i]))b.replaceWith(makeNavTab(t,v.tabId,selected));
       else if(!!t.id && selected!==(t.id===before.active)){
         b.classList.toggle('active',selected);
         b.setAttribute('aria-selected',String(selected));
       }
     }
-    while(box.childElementCount>tabs.length)box.lastElementChild.remove();
-    if(tabs.length>shared)box.append(...tabs.slice(shared).map(t=>makeNavTab(t,v.tabId,!!t.id && t.id===v.active)));
   }else box.replaceChildren(...tabs.map(t=>makeNavTab(t,v.tabId,!!t.id && t.id===v.active)));
   renderedStrip={tabId:v.tabId,tabs,active:v.active};
   box.dataset.selected = JSON.stringify([v.tabId,v.active]);
