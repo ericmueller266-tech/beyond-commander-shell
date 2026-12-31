@@ -149,9 +149,19 @@ async function membership(page){
           item.removeAttribute(name);
           ok.push(!adapter.hasPreview(parent));
         }
-        item.type='file';item.files=transfer.files;
-        ok.push(adapter.hasPreview(parent));
+        // Reading the same DataTransfer.files again can repopulate the first
+        // input's live FileList, even after its value was cleared.
+        const second=new DataTransfer();
+        second.items.add(new File(['second'],'second.png',{type:'image/png'}));
+        item.type='file';item.files=second.files;
+        ok.push(file.files.length===0,item.files.length===1,adapter.hasPreview(parent));
         item.remove();
+        ok.push(file.files.length===0,!adapter.hasPreview(parent));
+        container.append(item);
+        file.files=second.files;
+        item.remove();
+        ok.push(file.files.length===1,adapter.hasPreview(parent));
+        file.value='';
         ok.push(!adapter.hasPreview(parent));
         delete parent.querySelectorAll;
       }finally{document.querySelectorAll=query;}
