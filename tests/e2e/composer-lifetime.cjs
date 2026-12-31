@@ -79,6 +79,14 @@ async function membership(page){
     const replacement=send.cloneNode(true);
     send.replaceWith(replacement);
     ok.push(adapter.buttonFor(next)===replacement,adapter.route(replacement.querySelector('path'))?.editor===next);
+    const other=next.cloneNode();
+    next.after(other);
+    other.focus();
+    ok.push(adapter.findComposer(null,next)===other,adapter.findComposer(next,other)===next);
+    other.readOnly=true;
+    ok.push(adapter.findComposer(other,other)===next);
+    next.hidden=true;
+    ok.push(!adapter.findComposer(other,next));
     return ok;
   },code.slice(start,end));
   assert.deepEqual(result,result.map(()=>true),'live editor and blocking dialog identity');

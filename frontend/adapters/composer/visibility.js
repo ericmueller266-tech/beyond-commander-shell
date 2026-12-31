@@ -14,6 +14,9 @@
   }
   function findComposer(target, previous) {
     const list = editors();
+    // Ownership and visibility have already been checked by editors(). Only
+    // competing fields need to be ranked by edit, caption, target or focus.
+    if(list.length===1)return list[0];
     if(!list.length && previous?.closest('[aria-hidden=true]') && coveredEditor(previous))return previous;
     if(btSite.editDialog){
       const edits=list.filter(el=>btSite.editDialog(el));
@@ -26,7 +29,7 @@
     return (
       list.find((el) => el === target || (target instanceof Node && el.contains(target))) ||
       list.find((el) => el === document.activeElement || el.contains(document.activeElement)) ||
-      (list.includes(previous) ? previous : list.length === 1 ? list[0] : null)
+      (list.includes(previous) ? previous : null)
     );
   }
   function isEnterOnly(el, overlayFocused=false) {

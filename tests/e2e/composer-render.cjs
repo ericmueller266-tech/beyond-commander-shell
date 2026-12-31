@@ -149,6 +149,52 @@ async function fontFallback(browser,mode,errors){
   }
 }
 
+async function placementReads(browser){
+  const source=require('node:fs').readFileSync(path.join(process.argv[2],'../contentscript/wbx-translate.js'),'utf8');
+  const start=source.indexOf('function createComposerPlacement('),end=source.indexOf('function createSafeComposer(',start);
+  assert(start>=0 && end>start);
+  const page=await browser.newPage();
+  try{
+    await page.setContent('<footer style="position:fixed;bottom:0;display:flex;align-items:center"><div style="width:270px;height:32px"></div><button style="width:32px;height:32px"></button></footer>');
+    const metrics=await page.evaluate(code=>{
+      const area=document.querySelector('footer'),[el,button]=area.children;
+      const host=document.body.appendChild(document.createElement('div'));
+      host.style.position='fixed';
+      const field=host.appendChild(document.createElement('textarea'));
+      field.style.cssText='width:160px;font:16px/21px sans-serif;padding:0;border:0';
+      const send=host.appendChild(document.createElement('button'));
+      send.style.position='fixed';
+      const ui={host,field,send,tray:{hidden:true}};
+      const layout=new Function(code+';return createComposerPlacement;')()(ui);
+      let reads=0;
+      for(const n of [el,button]){
+        const raw=n.getBoundingClientRect.bind(n);
+        n.getBoundingClientRect=()=>{reads++;return raw();};
+      }
+      const paint=()=>{
+        reads=0;
+        const ok=layout.place(el,getComputedStyle(el),area,false,false,()=>button);
+        const calls=reads;
+        return [ok,calls,host.getBoundingClientRect().top===el.getBoundingClientRect().top,
+          send.getBoundingClientRect().top===button.getBoundingClientRect().top,el.offsetHeight];
+      };
+      paint();
+      const stable=paint();
+      field.value='one\ntwo\nthree';
+      const grown=paint();
+      field.value='';
+      const reset=paint();
+      area.style.bottom='52px';
+      return {stable,grown,reset,moved:paint()};
+    },source.slice(start,end));
+    assert.deepEqual(metrics.stable,[true,2,true,true,32]);
+    assert.deepEqual(metrics.moved,metrics.stable,'a new paint must observe a moved footer');
+    assert.deepEqual(metrics.grown.slice(2,4),[true,true]);
+    assert(metrics.grown[0] && metrics.grown[4]>32);
+    assert.deepEqual(metrics.reset.slice(2),[true,true,32]);
+  }finally{await page.close();}
+}
+
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   const errors=[];
@@ -156,6 +202,7 @@ async function fontFallback(browser,mode,errors){
   store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com']={draft:'edge',lang:'en',sendMode:'quick',
     livePreview:false,reverse:'off',bubble:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
   try{
+    await placementReads(browser);
     for(const colorScheme of ['light','dark'])for(const scale of [1,1.25,1.5,1.75,2]){
       const page=await browser.newPage({viewport:{width:720,height:530},deviceScaleFactor:scale,colorScheme,serviceWorkers:'block'});
       page.on('pageerror',e=>errors.push(e.message));
