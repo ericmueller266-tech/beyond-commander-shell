@@ -62,6 +62,25 @@ jobs:
         run: |
           node --test tests/stability-registry.cjs tests/write-checks.cjs tests/performance-budget.cjs
           if [[ "$LEVEL" != load ]]; then node tests/e2e/stability-run.cjs "$LEVEL"; fi
+      - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/soak-831'
+        with:
+          ref: 22f61c3ffd245ef957e948065108642c5520bad7
+          path: baseline
+          persist-credentials: false
+      - name: Compare sustained sessions before and after releasing the pages
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/soak-831'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd baseline && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          export INJECT=payload/resources/app/patch/inject
+          for variant in . baseline; do
+            echo "Measuring $variant"
+            folder="stability-results-long-${variant/./candidate}"
+            mkdir -p "$folder"
+            node tests/e2e/multi-page.cjs "$variant/$INJECT" --soak=834 | tee "$folder/run.log"
+          done
       - name: Enforce paired load and memory budgets on one runner
         if: inputs.gate || env.LEVEL == 'load'
         run: |
