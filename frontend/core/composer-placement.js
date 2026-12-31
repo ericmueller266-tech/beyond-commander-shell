@@ -1,0 +1,83 @@
+// Own only geometry. The caller resolves the native control and decides
+// when a field that no longer fits must pause.
+function createComposerPlacement({host,field,send,tray}){
+    let oldHeight,ourHeight,expanded=false;
+    function restoreHeight(watching){
+        if(ourHeight && watching?.style.minHeight===ourHeight)watching.style.minHeight=oldHeight;
+        ourHeight=null;
+        expanded=false;
+    }
+    function place(el,style,area,local,ownToolbar,resolveControl,strip){
+        let r=el.getBoundingClientRect();
+        if(r.width<130 || r.height<12)return false;
+        // Captions and edits keep the site's own toolbar.
+        const control=ownToolbar ? null : resolveControl();
+        const b=control?.getBoundingClientRect();
+        const external=!!b && b.left>=r.right-1 && b.width>=24 && b.height>=24 && b.width<=72 && b.height<=72;
+        send.classList.toggle('external',external);
+        // DOM rectangles already include inherited CSS zoom. Fixed children
+        // receive lengths in their own layout pixels, including in dialogs.
+        const zoom=host.currentCSSZoom || 1;
+        const px=value=>(value/zoom)+'px';
+        host.style.width=px(r.width);
+        // A fixed overlay escapes native scroll containers. Respect their
+        // height limits before growing the editor, then clip to its visible box.
+        const clips=[];
+        let limit=157;
+        for(let n=el;n && n!==area.parentElement;n=n.parentElement){
+            const css=n===el?style:getComputedStyle(n);
+            if(n!==el && css.overflowY==='visible')continue;
+            if(n!==el)clips.push(n);
+            if(css.maxHeight.endsWith('px')){
+                const extra=n===el?0:Math.max(0,n.scrollHeight-el.offsetHeight);
+                limit=Math.min(limit,parseFloat(css.maxHeight)-extra);
+            }
+        }
+        {
+            field.style.height='21px';
+            const lines=Math.min(147,Math.max(21,field.scrollHeight));
+            field.style.height=lines+'px';
+            // Measure the original row again after collapse. Short native rows
+            // need room for one full line, while taller rows keep their own CSS.
+            if(lines===21 && expanded){
+                restoreHeight(el);
+                r=el.getBoundingClientRect();
+            }
+            if(lines>21 || ourHeight || r.height<21){
+                if(!ourHeight)oldHeight=el.style.minHeight;
+                expanded=lines>21;
+                const padding=style.boxSizing==='border-box'?0:parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+                const height=Math.max(0,Math.min(expanded?lines+10:lines,limit)-padding)+'px';
+                if(ourHeight!==height){el.style.minHeight=ourHeight=height;}
+            }
+        }
+        r=el.getBoundingClientRect();
+        let top=Math.max(0,r.top),bottom=Math.min(innerHeight,r.bottom);
+        for(const clip of clips){
+            const box=clip.getBoundingClientRect();
+            if(!box.height)continue;
+            top=Math.max(top,box.top);
+            bottom=Math.min(bottom,box.bottom);
+        }
+        if(bottom-top<12)return false;
+        // A transformed dialog establishes a local origin for fixed children.
+        const origin=local && host.offsetParent?.getBoundingClientRect();
+        const dx=origin?.left || 0,dy=origin?.top || 0;
+        Object.assign(host.style,{left:px(r.left-dx),top:px(top-dy),height:px(bottom-top),width:px(r.width)});
+        if(external){
+            const box=control.getBoundingClientRect();
+            Object.assign(send.style,{left:px(box.left-dx),top:px(box.top-dy),width:px(box.width),height:px(box.height)});
+        }else send.removeAttribute('style');
+        if(!tray.hidden){
+            const a=area.getBoundingClientRect();
+            const top=Math.min(ownToolbar?r.top:a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
+            const above=top>(tray.offsetHeight+8)*zoom;
+            Object.assign(tray.style,{maxWidth:px(Math.min(innerWidth-16*zoom,Math.max(250*zoom,r.width))),
+                right:px(origin?origin.right-r.right:Math.max(8*zoom,innerWidth-r.right)),
+                top:above?'auto':px(a.bottom-dy+4*zoom),
+                bottom:above?px((origin?.bottom ?? innerHeight)-top+4*zoom):'auto'});
+        }
+        return true;
+    }
+    return {restoreHeight,place};
+}

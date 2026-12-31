@@ -198,7 +198,7 @@ namespace BeyondShell.SignalBridge
                 using var stream = new MemoryStream();
                 stream.Write(System.Text.Encoding.ASCII.GetBytes("POST / HTTP/1.1\r\n"+header+"\r\n\r\n"));
                 stream.Position = 0;
-                if (await ReadHttpRequestAsync(stream,default,default) != null ||
+                if (await LanHttp.ReadHttpRequestAsync(stream,default,default) != null ||
                     !System.Text.Encoding.ASCII.GetString(stream.ToArray()).Contains("HTTP/1.1 "+status)) throw new Exception("LAN framing");
             }
             using var key = RSA.Create(2048);
@@ -256,7 +256,7 @@ namespace BeyondShell
                 var mock=new OptionsMock(error,path.Contains("custom")?422:400);
                 using var client=new HttpClient(mock);
                 for(int i=0;i<2;i++){
-                    var result=await patchFetch(new JsonObject{["method"]="POST",["url"]="https://options.invalid/"+path,["body"]=body},
+                    var result=await PatchTransport.Fetch(new JsonObject{["method"]="POST",["url"]="https://options.invalid/"+path,["body"]=body},
                         default,()=>true,client);
                     if(J.N0(result,"status")!=200)throw new Exception("fallback "+path);
                 }
@@ -265,7 +265,7 @@ namespace BeyondShell
             foreach(var (code,error) in new[]{(400,"unsupported model"),(422,"messages cannot be empty"),(400,"insufficient balance"),(401,"unsupported"),(403,"temperature"),(456,"context")}){
                 var mock=new OptionsMock(error,code);
                 using var client=new HttpClient(mock);
-                var result=await patchFetch(new JsonObject{["method"]="POST",["url"]="https://negative.invalid/v1/chat/completions",["body"]="{\"temperature\":1}"},default,()=>true,client);
+                var result=await PatchTransport.Fetch(new JsonObject{["method"]="POST",["url"]="https://negative.invalid/v1/chat/completions",["body"]="{\"temperature\":1}"},default,()=>true,client);
                 if(mock.Bodies.Count!=1||J.N0(result,"status")!=code||System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(J.S(result,"body")))!=error)
                     throw new Exception("unexpected retry "+error);
             }
@@ -309,7 +309,7 @@ namespace BeyondShell
                 foreach (var k in new[]{"Authorization","x-api-key","x-goog-api-key","api-key"}) headers[k]="secret";
                 try
                 {
-                    await PatchAttempt(new JsonObject { ["url"]="https://start.invalid/", ["headers"]=headers }, default, null, client);
+                    await PatchTransport.Attempt(new JsonObject { ["url"]="https://start.invalid/", ["headers"]=headers }, default, null, client);
                     if (target != "https://other.invalid/" || mock.Calls != 2) throw new Exception("redirect accepted");
                 }
                 catch (Exception e) when (e.Message.StartsWith("重定向地址") && target != "https://other.invalid/")
@@ -364,7 +364,7 @@ namespace BeyondShell
             using var client = new HttpClient(handler);
             // 同一 Windows 会话中的并行夹具会共享限流状态。只让本轮同名请求命中同一通道。
             string run = Guid.NewGuid().ToString("N");
-            Task<JsonNode> Fetch(string key) => patchFetch(new JsonObject {
+            Task<JsonNode> Fetch(string key) => PatchTransport.Fetch(new JsonObject {
                 ["url"]="https://example.invalid/v1/chat/completions", ["method"]="POST",
                 ["headers"]=new JsonObject { ["Authorization"]=$"Bearer {run}-{key}" }, ["body"]="{}"
             }, ct, () => true, client);
@@ -378,12 +378,12 @@ namespace BeyondShell
             if (J.N0(await Fetch("two"),"status") != 429 || handler.Calls != 5)
                 throw new Exception("independent key or retry limit");
 
-            using var first = await translationQueue.Enter("pair", false, ct);
-            using var second = await translationQueue.Enter("pair", false, ct);
-            using var third = await translationQueue.Enter("other", false, ct);
+            using var first = await PatchTransport.Queue.Enter("pair", false, ct);
+            using var second = await PatchTransport.Queue.Enter("pair", false, ct);
+            using var third = await PatchTransport.Queue.Enter("other", false, ct);
             using var cancel = new CancellationTokenSource();
-            var pending = translationQueue.Enter("pair", false, cancel.Token);
-            var full = translationQueue.Enter("fourth", false, cancel.Token);
+            var pending = PatchTransport.Queue.Enter("pair", false, cancel.Token);
+            var full = PatchTransport.Queue.Enter("fourth", false, cancel.Token);
             if (pending.IsCompleted || full.IsCompleted) throw new Exception("translation concurrency");
             cancel.Cancel();
             try { await Task.WhenAll(pending,full); throw new Exception("cancel ignored"); }

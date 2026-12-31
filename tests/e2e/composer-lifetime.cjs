@@ -213,6 +213,59 @@ async function removedFooter(browser){
   }finally{await page.close();}
 }
 
+// Identical platform and recipient keys in two documents must not share
+// drafts, focus ownership or permission to submit a translated result.
+async function independentComposers(browser){
+  const site='www.messenger.com/t/123',key='gm:translate:chat-tr-all-v3:https://www.messenger.com';
+  const saved=store[key],previous=hooks.fetch,context=await browser.newContext({serviceWorkers:'block'});
+  const errors=[];
+  try{
+    store[key]={bubble:'off',draft:'edge',reverse:'off',lang:'en',sendMode:'quick',livePreview:false,
+      btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+    hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+      body:Buffer.from(JSON.stringify([{translations:[{text:'Approved text',to:'en'}]}])).toString('base64')});
+    await context.route('**/*',r=>r.request().isNavigationRequest()
+      ?r.fulfill({contentType:'text/html',body:fixture(site,true)}):r.abort());
+    async function tab(){
+      const page=await context.newPage();
+      page.on('pageerror',e=>errors.push(e.message));
+      const session=await context.newCDPSession(page);
+      await attach(session,[]);
+      await page.goto('https://'+site);
+      await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+      await page.locator('#entry').evaluate(mountEditor,'lexical');
+      const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+      await ui.until(s=>s.field.visible && s.field.clickable);
+      return {page,ui};
+    }
+    const a=await tab();
+    const original='第一行\n第二行 🥹';
+    await a.ui.fill('field',original);
+    const b=await tab();
+    await b.ui.fill('field','Second tab');
+    await b.ui.click('send');
+    await b.ui.until(s=>s.field.value==='' && !s.field.busy);
+    assert.deepEqual(await b.page.evaluate(()=>sent),[['click','Second tab']]);
+    await a.page.bringToFront();
+    await a.ui.until(s=>s.field.value===original && s.field.clickable);
+    await a.ui.click('field');
+    await a.page.keyboard.press('Enter');
+    await a.ui.until(s=>s.field.value==='Approved text' && !s.field.busy);
+    assert.deepEqual(await a.page.evaluate(()=>[sent,draft]),[[],'']);
+    await a.ui.click('field');
+    await a.page.keyboard.press('Enter');
+    await a.ui.until(s=>s.field.value==='' && !s.field.busy);
+    assert.deepEqual(await a.page.evaluate(()=>sent),[['click','Approved text']]);
+    assert.deepEqual(await b.page.evaluate(()=>sent),[['click','Second tab']]);
+    assert.deepEqual(errors,[]);
+    console.log('PASS two same-chat tabs, multiline original blocked and explicit translation confirmed');
+  }finally{
+    await context.close();
+    if(previous)hooks.fetch=previous;else delete hooks.fetch;
+    if(saved)store[key]=saved;else delete store[key];
+  }
+}
+
 // The library is data, but a closed tool's last list and its handlers can be discarded.
 async function closedToolbox(browser){
   const page=await browser.newPage({serviceWorkers:'block'});
@@ -298,6 +351,7 @@ async function closedToolbox(browser){
     await history(browser);
     await orphanHistory(browser);
     await removedFooter(browser);
+    await independentComposers(browser);
     await closedToolbox(browser);
     console.log('PASS live composer candidates and detached history cleanup');
   }finally{await browser.close();}

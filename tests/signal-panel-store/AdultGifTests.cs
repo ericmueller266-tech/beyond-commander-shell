@@ -117,14 +117,14 @@ static class AdultGifTests
         // 1. NormalizeAdultQuery & BlockedAdultText & AdultHostSource
         var (_, tr1) = BridgeAdultGifs.NormalizeAdultQuery("  黑丝，学生装/丝袜 ");
         foreach (var ip in new[] { "127.0.0.1", "192.168.1.1", "::1", "::ffff:10.0.0.1", "fc00::1", "169.254.169.254" })
-            Check(!BridgeAdultGifs.PublicAddress(System.Net.IPAddress.Parse(ip)), "reject private destination " + ip);
+            Check(!MediaAddressPolicy.PublicAddress(System.Net.IPAddress.Parse(ip)), "reject private destination " + ip);
         var publicIp=System.Net.IPAddress.Parse("8.8.8.8");
         var localIp=System.Net.IPAddress.Loopback;
         foreach (var origin in new[]{"api.giphy.com","MEDIA.GIPHY.COM.","api.redgifs.com","www.pornhub.com","cdn.phncdn.com"})
-            Check(BridgeAdultGifs.CanConnect(origin,[publicIp]) && !BridgeAdultGifs.CanConnect(origin,[]) &&
-                  !BridgeAdultGifs.CanConnect(origin,[publicIp,localIp]) &&
-                  !BridgeAdultGifs.CanConnect(origin,[localIp.MapToIPv6()]), "reject mixed media destination " + origin);
-        Check(BridgeAdultGifs.CanConnect("localhost",[localIp]), "allow the configured local proxy endpoint");
+            Check(MediaAddressPolicy.CanConnect(origin,[publicIp]) && !MediaAddressPolicy.CanConnect(origin,[]) &&
+                  !MediaAddressPolicy.CanConnect(origin,[publicIp,localIp]) &&
+                  !MediaAddressPolicy.CanConnect(origin,[localIp.MapToIPv6()]), "reject mixed media destination " + origin);
+        Check(MediaAddressPolicy.CanConnect("localhost",[localIp]), "allow the configured local proxy endpoint");
         Check(tr1 == "black stockings uniform stockings", "adult-gif: NormalizeAdultQuery maps Chinese terms in order");
         Check(BridgeAdultGifs.BlockedAdultText("未成年 跳舞"), "adult-gif: BlockedAdultText blocks CN minor terms");
         Check(BridgeAdultGifs.BlockedAdultText("hot teen dance"), "adult-gif: BlockedAdultText blocks EN minor terms");
@@ -192,7 +192,7 @@ static class AdultGifTests
             using (var proxy = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
             {
                 proxy.Start();
-                using var client = BridgeAdultGifs.CreateSearchClient(new WebProxy("http://" + proxy.LocalEndpoint));
+                using var client = MediaAddressPolicy.CreateSearchClient(new WebProxy("http://" + proxy.LocalEndpoint));
                 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 var request = client.GetAsync("https://api.giphy.com/", deadline.Token);
                 using var peer = proxy.AcceptTcpClientAsync(deadline.Token).AsTask().GetAwaiter().GetResult();

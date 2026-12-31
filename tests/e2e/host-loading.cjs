@@ -106,6 +106,7 @@ async function checkConcurrentWindows(browser, theme, scale) {
       if (name === 'setLockPin' || name === 'aiKeySave') return new Promise((resolve, reject) => {
         (window.__pendingSaves ||= []).push({ resolve, reject });
       });
+      if (name === 'popupMenu' && window.__holdMenu) return new Promise(resolve => { window.__replyMenu = resolve; });
       if (name === 'popupMenu' && window.__forceInline) return Promise.resolve({ fallback:true });
       if (name === 'selectStarting') window.__selections.push(args);
       if (name === 'select' || name === 'openWs') window.__calls.push([name, ...args]);
@@ -272,7 +273,28 @@ async function checkConcurrentWindows(browser, theme, scale) {
   await page.waitForFunction(() => document.getElementById('commanderName')?.textContent === '我的工作台');
   assert.equal(await page.locator('.splash h1').textContent(), '我的工作台');
   assert.equal(await page.locator('.splash').getAttribute('aria-label'), '我的工作台正在启动');
-  await page.evaluate(() => window.__ls.state({...window.__S, locked:true}));
+  // Use this fresh host state before the rapid tab switch advances layoutEpoch.
+  const staleMenus = await page.evaluate(async () => {
+    window.__holdMenu = true;
+    try {
+      const old = ctxMenu([{label:'原菜单',id:'old'}]);
+      const reply = window.__replyMenu;
+      const next = ctxMenu([{label:'下一项',id:'next'}]);
+      reply('old');
+      const staleChoice = await old;
+      window.__ls.state({...window.__S, locked:true});
+      if (document.getElementById('lock').hidden) throw Error('菜单测试没有进入锁屏状态');
+      window.__replyMenu({fallback:true});
+      await Promise.resolve();
+      const leaked = !!document.querySelector('.cm');
+      if (leaked) document.querySelector('.cm .cm-item').click();
+      return [staleChoice, await next, leaked];
+    } finally {
+      delete window.__holdMenu;
+      delete window.__replyMenu;
+    }
+  });
+  assert.deepEqual(staleMenus, [null, null, false], '旧菜单回执和锁屏前发起的回退都应失效');
   assert.equal(await page.locator('#lockTitle').textContent(), '我的工作台已锁定');
   assert.equal(await page.locator('#lock').isVisible(), true);
   await page.evaluate(() => window.__ls.state({...window.__S, locked:false}));

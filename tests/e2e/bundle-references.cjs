@@ -34,8 +34,22 @@ function unknown(source,provided=[]){
 assert.deepEqual([...unknown('function inner({x}){const y=x;return document.title+y;} inner({x:1});').keys()],[]);
 assert.deepEqual([...unknown('function inner(){const contextExcerpt=1;} contextExcerpt();').keys()],['contextExcerpt']);
 assert.deepEqual([...unknown('function exportSummary(){return {mode:mode.value}}').keys()],['mode']);
+// Also analyze modules in isolation. A read of an outer variable could
+// otherwise bind successfully in the bundle and silently join two owners.
+for(const file of [
+  'core/composer-drafts','core/composer-focus','core/composer-placement',
+  'core/preview-job','core/hymt-queue','core/translation-backoff',
+  'core/prompt-signature','core/diagnostic-log',
+  'crm/contact-model','crm/contact-session','crm/customer-time','crm/city-info',
+  'workspace/input-focus','workspace/host-layout','workspace/dialogs',
+  'workspace/scope','workspace/nav-clock','workspace/context-menu'
+]){
+  const source=fs.readFileSync(path.join(__dirname,'../../frontend',file+'.js'),'utf8');
+  assert.deepEqual([...unknown(source).keys()],[],file+' must receive its dependencies explicitly');
+}
 for(const [file,provided] of Object.entries(entries)){
   const source=fs.readFileSync(path.join(process.argv[2],file),'utf8');
+  assert.doesNotMatch(source,/^\/\/ #include /m,file+' contains an unexpanded module');
   const missing=unknown(source,provided);
   if(!missing.size)console.log('PASS',file);
   for(const [name,pos] of missing){

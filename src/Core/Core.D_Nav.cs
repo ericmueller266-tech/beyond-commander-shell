@@ -1,10 +1,9 @@
-using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// main.js 第 798~1404 行：R42 指挥舱自己的浏览器顶栏（标签页、后退、前进、刷新、地址栏），原生顶栏藏起来
+// Embedded browser navigation and the active tab's viewport measurements.
 internal static partial class Core
 {
     static readonly HashSet<string> NAV_TYPES = new() { "chrome", "ads", "bit" };
@@ -228,95 +227,8 @@ internal static partial class Core
         return "https://www.google.com/search?q=" + Uri.EscapeDataString(s);
     }
 
-    // R44：标签上的网站小图标。通过这个浏览器自己去取，每个网站只取一次，转成 data: 图片交给界面
-    static readonly Dictionary<string, (string d, long at)> navIcons = new();
-    static readonly List<string> navIconOrder = new();
-    const string ICON_JS = "(()=>{const l=[...document.querySelectorAll('link[rel~=\"icon\"]')];const p=l.find(x=>/(^|\\s)icon(\\s|$)/i.test(x.rel))||l[0];return p&&p.href?p.href:location.origin+'/favicon.ico'})()";
-
-    static string sniffImage(byte[] b)
-    {
-        if (b.Length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4e && b[3] == 0x47) return "image/png";
-        if (b.Length > 4 && b[0] == 0 && b[1] == 0 && b[2] == 1 && b[3] == 0) return "image/x-icon";
-        if (b.Length > 3 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46) return "image/gif";
-        if (b.Length > 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff) return "image/jpeg";
-        if (b.Length > 12 && Encoding.Latin1.GetString(b, 0, 4) == "RIFF" && Encoding.Latin1.GetString(b, 8, 4) == "WEBP") return "image/webp";
-        if (Regex.IsMatch(Encoding.UTF8.GetString(b, 0, Math.Min(b.Length, 400)), @"^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]", RegexOptions.IgnoreCase)) return "image/svg+xml";
-        return "";
-    }
-
-    static string iconHost(string url)
-    {
-        try { var u = new Uri(url); return u.Scheme is "http" or "https" ? (u.IsDefaultPort ? u.Host : u.Host + ":" + u.Port) : ""; } catch { return ""; }
-    }
-
-    static void setNavIcon(string host, string d)
-    {
-        if (!navIcons.ContainsKey(host)) navIconOrder.Add(host);
-        navIcons[host] = (d, Now);
-        if(navIconOrder.Count>48){
-            long cutoff=Now-1800000;
-            navIconOrder.RemoveAll(h=>navIcons.TryGetValue(h,out var entry)&&entry.at<cutoff&&navIcons.Remove(h));
-        }
-        if (navIcons.Count > 200) { var first = navIconOrder[0]; navIconOrder.RemoveAt(0); navIcons.Remove(first); }
-    }
-
-    static async Task navIcon(Cdp conn, JsonNode x)
-    {
-        string host = iconHost(J.S(x, "url")); if (host == "") return;
-        if (navIcons.TryGetValue(host, out var had) && (had.d != "" || Now - had.at < 600000)) return;
-        setNavIcon(host, "");
-        string d = "";
-        string targetId = J.S(x, "targetId");
-        try
-        {
-            var r = await navCall(conn, targetId, "Runtime.evaluate", new { expression = ICON_JS, returnByValue = true }, 1500);
-            string href = J.S(J.At(r, "result", "value"));
-            if (Regex.IsMatch(href, @"^data:image/(png|x-icon|vnd\.microsoft\.icon|gif|jpeg|webp|svg\+xml)[;,]", RegexOptions.IgnoreCase) && href.Length < 90000) d = href;
-            else if (Regex.IsMatch(href, "^https?:", RegexOptions.IgnoreCase))
-            {
-                var res = await navCall(conn, targetId, "Network.loadNetworkResource", new { frameId = targetId, url = href, options = new { disableCache = false, includeCredentials = false } }, 6000);
-                var rs = J.Get(res, "resource");
-                if (rs != null && J.Truthy(J.Get(rs, "success")) && J.Truthy(J.Get(rs, "stream")))
-                {
-                    string stream = J.Str(J.Get(rs, "stream"));
-                    var parts = new MemoryStream();
-                    try
-                    {
-                        for (int i = 0; i < 12; i++)
-                        {
-                            var c = await navCall(conn, targetId, "IO.read", new { handle = stream, size = 32768 }, 3000);
-                            string data = J.S(c, "data");
-                            byte[] b = J.Truthy(J.Get(c, "base64Encoded")) ? Convert.FromBase64String(data) : Encoding.UTF8.GetBytes(data);
-                            parts.Write(b);
-                            if (J.Truthy(J.Get(c, "eof")) || parts.Length > 65536) break;
-                        }
-                    }
-                    finally { Js.Fire(Js.Catch(navCall(conn, targetId, "IO.close", new { handle = stream }, 2000))); }
-                    var buf = parts.ToArray();
-                    string type = buf.Length > 0 && buf.Length <= 65536 ? sniffImage(buf) : "";
-                    if (type != "") d = "data:" + type + ";base64," + Convert.ToBase64String(buf);
-                }
-            }
-        }
-        catch { }
-        setNavIcon(host, d);
-    }
-
     static string navSent = "";
     static JsTimer navTimer;
-    static int iconJobs;
-
-    static void loadNavIcons(Cdp conn, IEnumerable<JsonNode> pages)
-    {
-        foreach (var page in pages)
-        {
-            if (iconJobs >= 2) break;
-            iconJobs++;
-            var job = navIcon(conn, page);
-            job.ContinueWith(_ => { iconJobs--; }, Js.UiSched);
-        }
-    }
-
     // 轮询和第一次显示前的测量共用同一次读取
     static Task<JsonObject> readOwnBar(Tab t)
     {
@@ -418,15 +330,14 @@ internal static partial class Core
         }
         // 图标：每次最多取 2 个网站（不拖慢顶栏），先取当前标签的
         if (!current()) return null;
-        var want = pages.Where(x => { string hst = iconHost(J.S(x, "url")); return hst != "" && (!navIcons.TryGetValue(hst, out var c) || (c.d == "" && Now - c.at >= 600000)); })
+        var want = pages.Where(x => navIcons.NeedsIcon(NavIconCache.Host(J.S(x, "url")), Now))
             .OrderByDescending(x => J.S(x, "targetId") == active ? 1 : 0).Take(2).ToList();
         if (activeTab() == t) loadNavIcons(conn, want);
         byId.TryGetValue(active ?? "", out var cur);
         var rows = t.navOrder.Select(id => byId[id]).Select(x =>
         {
             string url = J.S(x, "url");
-            navIcons.TryGetValue(iconHost(url), out var ic);
-            return new JsonObject { ["id"] = J.S(x, "targetId"), ["title"] = Js.Slice(navTitle(x), 0, 200), ["url"] = url.Length <= 16000 ? url : "", ["icon"] = ic.d ?? "" };
+            return new JsonObject { ["id"] = J.S(x, "targetId"), ["title"] = Js.Slice(navTitle(x), 0, 200), ["url"] = url.Length <= 16000 ? url : "", ["icon"] = navIcons.ForUrl(url) };
         }).ToList();
         if (!current()) return null;
         t.navPages = rows;
@@ -748,7 +659,7 @@ internal static partial class Core
             {
                 var pagesAll = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")).ToList();
                 if (activeTab() != t) throw new Exception("浏览器已切换。");
-                livePages = pagesAll.Where(navPage).Select(x => { navIcons.TryGetValue(iconHost(J.S(x, "url")), out var ic); return new JsonObject { ["id"] = J.S(x, "targetId"), ["url"] = J.S(x, "url"), ["title"] = Js.Slice(navTitle(x), 0, 200), ["icon"] = ic.d ?? "" }; }).ToList();
+                livePages = pagesAll.Where(navPage).Select(x => { string url = J.S(x, "url"); return new JsonObject { ["id"] = J.S(x, "targetId"), ["url"] = url, ["title"] = Js.Slice(navTitle(x), 0, 200), ["icon"] = navIcons.ForUrl(url) }; }).ToList();
             }
             config.pinnedTabs.TryGetValue(t.key, out var old);
             var next = PinnedTabs.Edit(old ?? new List<Pin>(), kind, arg, livePages);

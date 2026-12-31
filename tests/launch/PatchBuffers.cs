@@ -49,7 +49,7 @@ internal static partial class Core
             new Random(794).NextBytes(bytes);
             using var input = new ResponseStream(bytes);
             using var client = new HttpClient(new ResponseHandler(input, size == 1048576 ? size : null));
-            var response = await PatchAttempt(request, default, null, client);
+            var response = await PatchTransport.Attempt(request, default, null, client);
             if (J.N0(response,"status") != 200 || J.S(response,"body") != Convert.ToBase64String(bytes))
                 throw new Exception("encoded response must contain exactly the bytes read");
             if (input.CanRead || input.FinalAllocation is not long measured)
@@ -58,9 +58,9 @@ internal static partial class Core
             if (size >= 1048576 && measured >= size) copied = true;
         }
         using var large = new ResponseStream([1]);
-        using var oversize = new HttpClient(new ResponseHandler(large, PATCH_FETCH_MAX + 1));
+        using var oversize = new HttpClient(new ResponseHandler(large, PatchTransport.PATCH_FETCH_MAX + 1));
         try {
-            await PatchAttempt(request, default, null, oversize);
+            await PatchTransport.Attempt(request, default, null, oversize);
             throw new Exception("oversized patch response");
         }
         catch (Exception ex) when (ex.Message == "返回内容过大") { }
