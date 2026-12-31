@@ -398,7 +398,10 @@ namespace BeyondShell
             try
             {
                 Js.UiSched = TaskScheduler.Default;
-                if (!File.Exists(LicenseGate.KeyPath) && GuardClient.Current()) throw new Exception("missing license accepted");
+                var inject = Directory.CreateDirectory(Path.Combine(root, "inject")).FullName;
+                File.WriteAllBytes(Path.Combine(inject, "bundle-isolated.js"), []);
+                try { GuardClient.ReadAsset(root, 1); throw new Exception("empty chat asset accepted"); }
+                catch (InvalidDataException) { }
                 using (var response = new HttpResponseMessage { Content = new StreamContent(new MemoryStream(new byte[9])) })
                 using (var file = File.OpenHandle(Path.Combine(root,"limit"),FileMode.Create,FileAccess.Write))
                 {

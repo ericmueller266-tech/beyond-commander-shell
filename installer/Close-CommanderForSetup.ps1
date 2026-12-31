@@ -41,6 +41,7 @@ public static class CommanderSetupWindow {
           catch (ArgumentException) { return null; }
     }
     public static bool RequestExit(int pid, Regex customTitle) {
+        // Upgrading an older release may still require closing its startup dialog.
         IntPtr main = IntPtr.Zero, other = IntPtr.Zero, activation = IntPtr.Zero;
         EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
             uint owner;

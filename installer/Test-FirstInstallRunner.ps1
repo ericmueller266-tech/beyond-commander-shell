@@ -27,21 +27,17 @@ try {
     if (!(Get-LocalGroupMember $group | Where-Object SID -eq $user.SID)) { Add-LocalGroupMember $group -Member $user }
     & icacls $root /grant ("*" + $user.SID.Value + ':(OI)(CI)M') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Test folder ACL failed' }
-    $verify = if ($env:BEYOND_TEST_LICENSE) { ' -VerifyActivation' } else { '' }
-    $script = "try { & '$root\Test-FirstInstall.ps1' -Installer '$root\BeyondCommander-Setup.exe'$verify | Out-File '$root\result.txt'; exit 0 } catch { `$_ | Out-File '$root\error.txt'; exit 1 }"
+    $script = "try { & '$root\Test-FirstInstall.ps1' -Installer '$root\BeyondCommander-Setup.exe' | Out-File '$root\result.txt'; exit 0 } catch { `$_ | Out-File '$root\error.txt'; exit 1 }"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
     $service = Get-Service seclogon
     if ($service.StartType -eq 'Disabled') { Set-Service seclogon -StartupType Manual }
     if ($service.Status -ne 'Running') { Start-Service seclogon }
     $credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
-    $verifyArg = if ($env:BEYOND_TEST_LICENSE) { '-VerifyActivation' } else { $null }
     $args = @('-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',$encoded)
     $child = Start-Process -FilePath (Get-Command pwsh.exe).Source -Credential $credential -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -ArgumentList $args -PassThru
     if (!$child.WaitForExit(360000)) { throw 'Timed out waiting for standard user installer test' }
     if (Test-Path "$root\error.txt") { Get-Content "$root\error.txt"; throw 'Fresh profile smoke test failed' }
-    if ($env:BEYOND_TEST_LICENSE) {
-        if ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS activated main window and WebView2 process' -Quiet)) { throw "Activated first-install test incomplete ($($child.ExitCode))" }
-    } elseif ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS per-user setup and activation dialog' -Quiet)) { throw "Fresh profile test incomplete ($($child.ExitCode))" }
+    if ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS direct first launch with responsive main window and WebView2' -Quiet)) { throw "Fresh profile test incomplete ($($child.ExitCode))" }
     $result = Get-Content "$root\result.txt"
     $result
     $inventory = @($result -match '^PASS installed total=\d+ verified=\d+ extra=\d+ patch=\d+ inject=\d+ ui=\d+ bridge=\d+$')

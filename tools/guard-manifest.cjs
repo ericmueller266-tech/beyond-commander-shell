@@ -1,5 +1,5 @@
 'use strict';
-// Public resource identities, in the order fixed by the v1 ABI.
+// Public resource identities, in the order fixed by the asset verification ABI.
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const [dir,out] = process.argv.slice(2);
 const names = ['bundle-isolated.js','bundle-main.js','signal-desktop.js','signal-desktop-green.js'];

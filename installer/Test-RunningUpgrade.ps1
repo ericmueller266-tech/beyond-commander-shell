@@ -131,16 +131,25 @@ try {
     $work = Join-Path $storage 'signalwebapp-main'
     [IO.File]::WriteAllText((Join-Path $work '.bridge-stamp'),'previous-bundle')
     [IO.File]::WriteAllText((Join-Path $work '.tldr-settings.json'),'{"overlayTest":true}')
+    # Only synthetic sentinels inside this disposable installation.
+    $legacyFiles = foreach ($name in 'license.key','license.key.bak') {
+        $path = Join-Path $dir $name
+        [IO.File]::WriteAllText($path,"unused fixture $name")
+        $path
+    }
     $shell = Start-Process (Join-Path $dir '出海指挥舱.exe') -WorkingDirectory $dir -WindowStyle Normal -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     do {
         $lock = $null
         $running = [Threading.Mutex]::TryOpenExisting('Local\BeyondCommanderShell',[ref]$lock)
         if ($lock) { $lock.Dispose() }
-        if ($shell.HasExited -or $running) { break }
+        $shell.Refresh()
+        if ($shell.MainWindowTitle -match '激活|授权') { throw 'Obsolete file triggered activation' }
+        $ready = $running -and $shell.MainWindowTitle -match '^(\(\d+\) )?出海指挥舱$' -and $shell.Responding
+        if ($shell.HasExited -or $ready) { break }
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
-    if ($shell.HasExited -or !$running) { throw "Live commander did not acquire its instance lock (exit $($shell.ExitCode))." }
+    if ($shell.HasExited -or !$ready) { throw "Live commander did not reach its main window with the instance lock (exit $($shell.ExitCode))." }
     # An unregistered C# bridge worker process for this install directory.
     $prevPort = $env:PORT; $prevCdp = $env:SIGNAL_CDP_PORT
     $env:PORT = '17942'; $env:SIGNAL_CDP_PORT = '19242'
@@ -154,6 +163,10 @@ try {
         if (Test-Path -LiteralPath $path) { throw "Upgrade left retired asset: $path" }
     }
     if ([IO.File]::ReadAllText($oldProfile) -ne '{"fixture":true}') { throw 'Legacy user state lost' }
+    foreach ($path in $legacyFiles) {
+        if ([IO.File]::ReadAllText($path) -cne "unused fixture $([IO.Path]::GetFileName($path))") { throw 'Legacy data changed' }
+    }
+    Write-Host 'PASS legacy activation files ignored at launch and preserved during upgrade'
     Write-Host 'PASS retired program assets restored on rollback, removed on upgrade with user state intact'
     if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered C# bridge worker running' }
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }

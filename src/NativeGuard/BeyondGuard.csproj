@@ -12,9 +12,6 @@
     <DebugSymbols>false</DebugSymbols>
     <GuardAssets Condition="'$(GuardAssets)'==''">$(MSBuildProjectDirectory)/../../payload/resources/app/patch/inject</GuardAssets>
   </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="../License.cs" Link="License.cs" />
-  </ItemGroup>
   <Target Name="GuardManifest" BeforeTargets="CoreCompile">
     <Exec Command="node &quot;$(MSBuildProjectDirectory)/../../tools/guard-manifest.cjs&quot; &quot;$(GuardAssets)&quot; &quot;$(IntermediateOutputPath)GuardHashes.g.cs&quot;" />
     <ItemGroup>

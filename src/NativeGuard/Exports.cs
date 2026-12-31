@@ -1,49 +1,23 @@
-using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
+using System.Security.Cryptography;
 
 namespace BeyondShell;
 
-internal static unsafe class Exports
+internal static class Exports
 {
-    // Caller owns both spans. Success returns 8 bytes of expiry or 32 bytes of resource digest.
-    // A negative return is the negated byte count of the UTF-8 error. Zero means ABI failure.
-    [UnmanagedCallersOnly(EntryPoint="bg_authorize_v1", CallConvs=new[] { typeof(CallConvCdecl) })]
-    internal static int Authorize(byte* code, int length, int resource, byte* output, int capacity)
+    // 只校验宿主实际将解码的字节。资源编号与构建清单一一对应，不能互换。
+    [UnmanagedCallersOnly(EntryPoint="bg_verify_asset_v2", CallConvs=new[] { typeof(CallConvCdecl) })]
+    internal static unsafe int VerifyAsset(int resource, byte* data, int length)
     {
-        if (output == null || capacity != 512) return 0;
-        var dest = new Span<byte>(output,capacity);
-        dest.Clear();
         try
         {
-            if (code == null || length is < 1 or > 1048576 || (uint)resource > (uint)GuardHashes.Values.Length) return 0;
-            var text = new UTF8Encoding(false,true).GetString(new ReadOnlySpan<byte>(code,length));
-            return Evaluate(text,License.PublicKeyB64,resource,dest);
+            if (resource < 1 || resource > GuardHashes.Values.Length || data == null ||
+                length <= 0 || length > 16 * 1024 * 1024) return 0;
+            var expected = Convert.FromHexString(GuardHashes.Values[resource - 1]);
+            var actual = SHA256.HashData(new ReadOnlySpan<byte>(data, length));
+            return CryptographicOperations.FixedTimeEquals(expected, actual) ? 1 : 0;
         }
-        catch { dest.Clear(); return 0; }
-    }
-
-    internal static int WriteReason(string reason, Span<byte> dest)
-    {
-        if (string.IsNullOrEmpty(reason)) reason = "验证失败";
-        // Convert stops before a complete Unicode scalar would exceed the ABI buffer.
-        Encoding.UTF8.GetEncoder().Convert(reason.AsSpan(), dest, true, out _, out int written, out _);
-        return -written;
-    }
-
-    internal static int Evaluate(string text,string issuer,int resource, Span<byte> dest)
-    {
-        dest.Clear();
-        var info = License.VerifySigned(text,issuer,out string why);
-        if (info == null) return WriteReason(why,dest);
-        if (resource == 0)
-        {
-            BinaryPrimitives.WriteInt64LittleEndian(dest,info.Expiry);
-            return 8;
-        }
-        if ((uint)(resource-1) >= GuardHashes.Values.Length) return 0;
-        Convert.FromHexString(GuardHashes.Values[resource-1]).CopyTo(dest);
-        return 32;
+        catch (Exception) { return 0; } // 异常不可跨越原生边界。
     }
 }

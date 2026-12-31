@@ -7,7 +7,6 @@
     <GuardAssets Condition="'$(GuardAssets)'==''">$(MSBuildProjectDirectory)/../../payload/resources/app/patch/inject</GuardAssets>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/License.cs" Link="License.cs" />
     <Compile Include="../../src/NativeGuard/Exports.cs" Link="Exports.cs" />
   </ItemGroup>
   <Target Name="TestManifest" BeforeTargets="CoreCompile">

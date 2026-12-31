@@ -158,12 +158,15 @@ internal static partial class Core
 
     static bool LoadInjectBundle()
     {
-        if (!string.IsNullOrEmpty(injectIsolated) && !string.IsNullOrEmpty(injectMain)) return GuardClient.Current();
+        // 缓存只接收同一次完整校验过的两个脚本，不混用不同批次的内容。
+        if (!string.IsNullOrEmpty(injectIsolated) && !string.IsNullOrEmpty(injectMain)) return true;
         try
         {
-            injectIsolated = GuardClient.ReadAsset(PATCH_DIR, 1);
-            injectMain = GuardClient.ReadAsset(PATCH_DIR, 2);
-            if (string.IsNullOrWhiteSpace(injectIsolated) || string.IsNullOrWhiteSpace(injectMain)) throw new InvalidDataException("empty patch bundle");
+            var isolated = GuardClient.ReadAsset(PATCH_DIR, 1);
+            var main = GuardClient.ReadAsset(PATCH_DIR, 2);
+            if (string.IsNullOrWhiteSpace(isolated) || string.IsNullOrWhiteSpace(main)) throw new InvalidDataException("empty patch bundle");
+            injectIsolated = isolated;
+            injectMain = main;
             log("patch inject bundle", injectIsolated.Length / 1024, "KB +", injectMain.Length / 1024, "KB");
         }
         catch (Exception e) { injectIsolated = ""; injectMain = ""; if (!injectLoadLogged) { injectLoadLogged = true; log("patch inject bundle missing", e.Message); } }

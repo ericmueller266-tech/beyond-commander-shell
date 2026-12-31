@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 namespace BeyondShell;
 
 // 指挥舱自己的颜色（和界面里 glass.css 的两套一样）：深色「深空」、浅色「实验室白」。
-// 系统弹窗（BrandDialog）、激活窗口都用这一份，看起来和指挥舱里的弹窗是同一套。
+// 系统弹窗（BrandDialog）沿用指挥舱里的配色。
 internal static class BrandTheme
 {
     public static string Mode = "";                 // "dark" / "light"；空 = 跟着 Windows 的深浅色
@@ -111,13 +111,6 @@ internal static class BrandTheme
     {
         if (!Dark) return;
         try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { }
-    }
-    // 有标题栏的窗口（激活窗口）：深色主题时把标题栏也变深
-    public static void DarkTitleBar(Form f)
-    {
-        if (!Dark) return;
-        int on = 1;
-        try { if (DwmSetWindowAttribute(f.Handle, 20, ref on, sizeof(int)) != 0) DwmSetWindowAttribute(f.Handle, 19, ref on, sizeof(int)); } catch { }
     }
 }
 

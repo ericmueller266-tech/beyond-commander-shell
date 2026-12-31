@@ -461,13 +461,13 @@ jobs:
 
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
-      - name: Publish offline licensing library
+      - name: Publish and verify native asset integrity library
         shell: pwsh
         run: |
           dotnet publish src/NativeGuard/BeyondGuard.csproj -c Release -r win-x64
           if ($LASTEXITCODE) { throw 'Native guard publish failed' }
           dotnet run --project tests/native-guard -c Release -- src/NativeGuard/bin/Release/net8.0-windows/win-x64/publish/BeyondGuard.dll
-          if ($LASTEXITCODE) { throw 'Offline license or guard ABI check failed' }
+          if ($LASTEXITCODE) { throw 'Asset integrity or guard ABI check failed' }
 
       - name: Publish
         run: >
@@ -604,7 +604,6 @@ jobs:
           Write-Host "Installer Authenticode: $($signature.Status)"
           Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
-      # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
       # 发布前读取安装窗口中实际可见的步骤和声明。
       - name: Smoke test first install as standard user
         shell: pwsh
@@ -626,22 +625,6 @@ jobs:
         with:
           name: installer-window
           path: wizard*.png
-      - name: Build signer
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          dotnet run --project tests/license/LicenseCheck.csproj -c Release
-          if ($LASTEXITCODE) { throw 'License upgrade regression' }
-          dotnet publish signer/Signer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o signer-publish
-          Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
-
-      - name: Save issuer tool separately from the customer installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: BeyondLicenseSigner-v2
-          path: signer-publish/BeyondLicenseSigner.exe
-          retention-days: 14
-
       - name: Save CI build for offline verification
         if: github.ref == 'refs/heads/fix/av-friendly' || github.head_ref == 'fix/av-friendly'
         uses: actions/upload-artifact@v4
