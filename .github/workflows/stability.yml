@@ -62,6 +62,9 @@ jobs:
         run: |
           node --test tests/stability-registry.cjs tests/write-checks.cjs tests/performance-budget.cjs
           if [[ "$LEVEL" != load ]]; then node tests/e2e/stability-run.cjs "$LEVEL"; fi
+      - name: Check empty editor retention with synthetic drafts
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/field-831'
+        run: node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=834
       - name: Enforce paired load and memory budgets on one runner
         if: inputs.gate || env.LEVEL == 'load'
         run: |

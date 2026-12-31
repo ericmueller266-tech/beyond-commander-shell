@@ -190,10 +190,12 @@ async function run(browser,seed,count,rounds){
        const live={heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),listeners:sum('JSEventListeners'),nodes:sum('Nodes')};
        assert(Object.values(live).every(Number.isFinite));
        console.log('RESOURCES',round+1,JSON.stringify({...await resourceSample(),...live}));
+       console.log('PAGE_TOTALS',round+1,stats.map(m=>m.Nodes).join(','),Math.floor(sum('JSHeapTotalSize')/1048576));
      }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
    const retained=await retainedHeap(tabs);
+   console.log('COLLECTED',JSON.stringify(await resourceSample()));
    console.log('SOAK_RETAINED',JSON.stringify(retained));
    await releasePages(browser,tabs);
    console.log('AFTER_CLOSE',JSON.stringify(await resourceSample()));

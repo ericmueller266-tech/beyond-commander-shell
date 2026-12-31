@@ -19,6 +19,7 @@
     }
     // Focus may move to the native editor for a single edit, never for the
     // asynchronous stability checks. Do not interrupt an active IME candidate.
+    let retireAt=0;
     function focusHandoff(el,current){
         const active=()=>ui.root.activeElement===field;
         return {
@@ -28,6 +29,12 @@
                 borrowing=true;
                 el.focus({preventScroll:true});
                 if(document.activeElement!==el || !current())throw Error();
+                if(flight?.canType && !flight.caption && !ime && !field.value && !active() && ++retireAt>=32){
+                    retireAt=0;
+                    const parent=field.parentNode, next=field.nextSibling;
+                    field.remove();
+                    parent.insertBefore(field,next);
+                }
             },
             restore(){
                 borrowing=false;
