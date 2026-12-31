@@ -31,11 +31,21 @@ function pof() {
       // R29：POF 的气泡（发出的粉色底、收到的白底描边，带圆角）就是一条消息。
       // 气泡里分了几段（<p>）、夹着表情 / 链接时，以前每段各算一条、一个气泡出两三份译文；现在整个气泡算一条。
       const pofWhole = new WeakSet();
+      function largeImage(img) {
+        if (img.getBoundingClientRect().width < 32) return false;
+        // 小表情缺图时，浏览器可能按替代文字撑宽到头像大小。
+        // 只接受明确标成小表情的占位图，头像和正常加载的大图仍按原尺寸判断。
+        const small = attr => {
+          const size = Number(img.getAttribute(attr));
+          return size > 0 && size < 32;
+        };
+        return !(img.matches('.emoji[alt]') && img.complete && !img.naturalWidth && small('width') && small('height'));
+      }
       function pofBubble(el, li) {
         for (let n = el, depth = 0; n && n !== li && depth < 5; n = n.parentElement, depth++) {
           if (!paintedBubble(n)) continue;
           // 气泡里不会有头像那样的大图：带着大图的是整行，不是气泡
-          if ([...n.querySelectorAll('img')].some((i) => i.getBoundingClientRect().width >= 32)) return null;
+          if ([...n.querySelectorAll('img')].some(largeImage)) return null;
           return n;
         }
         return null;

@@ -89,6 +89,17 @@ function layout(site,contextTest=false){
        n.append(img);
      });
      await warning.waitFor({timeout:8000});
+     await body.evaluate(n=>n.querySelector('img').remove());
+     await warning.waitFor({state:'detached',timeout:8000});
+     await body.evaluate(async n=>{
+       const canvas=document.createElement('canvas');
+       canvas.width=canvas.height=16;
+       const img=new Image(16,16);
+       img.className='emoji';img.alt='中文';img.src=canvas.toDataURL();
+       await img.decode();
+       n.append(img);
+     });
+     await warning.waitFor({timeout:8000});
      assert.equal(await p.evaluate(()=>sends),0);
      console.log('PASS long history warning after row reuse',site);
    }finally{await p.close();delete store[key];}
