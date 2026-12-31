@@ -71,9 +71,20 @@
         event.clipboardData.setData('text/plain',stamp+'\n'+selected);
         event.preventDefault();event.stopImmediatePropagation();
     },true);
+    function hasContacts(records){
+        for(const key in records)if(Object.hasOwn(records,key))return true;
+        return false;
+    }
     function drawBriefs(){
         if(!CRM_SITE||document.hidden)return;
-        const records=loadAll(),live=new Set();
+        const records=loadAll();
+        // The last record can disappear during a refresh. Remove stale badges
+        // even though no header, list row or layout measurement is needed.
+        if(!hasContacts(records)){
+            for(const n of document.querySelectorAll('[data-contact-brief]'))n.remove();
+            return;
+        }
+        const live=new Set();
         function render(anchor,resolve){
             if(!anchor)return;
             const key=resolve();

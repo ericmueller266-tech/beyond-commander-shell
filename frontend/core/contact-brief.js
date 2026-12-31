@@ -1,20 +1,33 @@
 // Keep private fields out of the host's title, selection, search and send text.
 const briefRows=new WeakMap();
+// All rows for a zone show the same minute. Retain only the formatted text,
+// never a customer, DOM node or Intl object for each row in a rolling list.
+const briefTimes=new Map();
+let briefMinute;
+function briefTime(zone) {
+  if(!zone)return '';
+  const date=new Date(),minute=Math.floor(date.getTime()/60000);
+  if(minute!==briefMinute){briefTimes.clear();briefMinute=minute;}
+  const cacheable=typeof zone==='string' && zone.length<=128;
+  if(cacheable && briefTimes.has(zone))return briefTimes.get(zone);
+  try{
+    const clock=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const city=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,timeZoneName:'longGeneric'}).formatToParts(date).find(x=>x.type==='timeZoneName')?.value.replace(/时间$/,'');
+    const time=(city?city+' ':'')+clock.format(date);
+    if(cacheable && briefTimes.size<64)briefTimes.set(zone,time);
+    return time;
+  }catch{return '';}
+}
 function contactBrief(anchor,key,notes,zone,copy,valid) {
   if(!anchor?.parentElement)return;
   const note=typeof notes==='string'?notes:'';
-  let time='';
-  if(zone)try{
-    const date=new Date();
-    const clock=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-    const city=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,timeZoneName:'longGeneric'}).formatToParts(date).find(x=>x.type==='timeZoneName')?.value.replace(/时间$/,'');
-    time=(city?city+' ':'')+clock.format(date);
-  }catch{}
+  const time=briefTime(zone);
   let current=briefRows.get(anchor);
   if(!key||(!note.trim()&&!time)){current?.host.remove();briefRows.delete(anchor);return;}
   if(current?.host.isConnected&&current.key===key&&current.note===note&&current.host.previousElementSibling===anchor){
     if(current.clock.textContent!==time)current.clock.textContent=time;
-    current.clock.hidden=!time;
+    const hidden=!time;
+    if(current.clock.hidden!==hidden)current.clock.hidden=hidden;
     return;
   }
   current?.host.remove();

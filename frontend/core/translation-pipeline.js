@@ -1,6 +1,8 @@
 // Pure request preparation and scheduling. UI and provider clients are attached
 // by the isolated translator; the MAIN world never receives these functions.
 function addresses(text, visit) {
+  // Domains and mail require a dot. A scheme can also name a dotless host.
+  if (!text.includes('.') && !text.includes('://')) return text;
   return text.replace(
     /https?:\/\/[^\s<>"“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|design|engineering|studio|art|[a-z]{3,63}(?=\/|:\d+|[?#][a-z0-9])|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>"“”。，、；！？]*)?/gi,
     (value) => {
@@ -45,14 +47,22 @@ function entityDifference(source, translation) {
     const plain = addresses(value, (v) => {
       items.push([v, v]);
       return ' ';
-    });
+    }).normalize('NFKC');
+    // Check after normalization so compatibility digits are still counted.
+    // One unsigned integer cannot contain a decimal or a grouping separator.
+    const integer = /\d+/g;
+    const digits = integer.exec(plain);
+    if (!digits) return items;
+    if (!integer.test(plain) && !/[a-z]\d|\d[a-z]|[+$¥€£-]|USD|CNY|RMB|EUR|GBP/i.test(plain)) {
+      items.push([digits[0], digits[0]]);
+      return items;
+    }
     const money = { USD: '$', CNY: '¥', RMB: '¥', EUR: '€', GBP: '£' };
     // Keep leading zeros in identifiers. Strip grouping only in complete
     // triples, and keep the last decimal separator in mixed formats.
     const number =
       /([+-]?)\s*(?:(USD|CNY|RMB|EUR|GBP|[$¥€£])\s*)?([+-]?\d{1,3}(?:[,.'’ \u00a0\u202f]\d{3})+(?!\d)(?:[.,]\d+)?|[+-]?\d+(?:[.,]\d+)?)(?:\s*(USD|CNY|RMB|EUR|GBP|[$¥€£]))?/gi;
-    let rest = plain
-      .normalize('NFKC')
+    const rest = plain
       .replace(/\b(?=[A-Z0-9-]*[A-Z])(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)*\b/gi, (id) => {
         if (/^(?:(?:USD|CNY|RMB|GBP|EUR)\d+|\d+(?:USD|CNY|RMB|GBP|EUR))$/i.test(id)) return id;
         items.push([id, id]);

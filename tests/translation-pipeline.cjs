@@ -60,6 +60,18 @@ test('web and bridge preserve sentence stops, decimal values and link ownership'
   }
 });
 
+test('plain chat and numeric checks retain the full bridge warnings, including NFKC and dotless hosts', () => {
+  const reference = require('../tools/translation-entities.cjs');
+  for (const text of ['hello', '收到 😊', '单号００１', '第⑫个', 'check ⁴', 'a://b', 'https://localhost:80',
+    'HTTPS://local/a', 'user@a.io', 'example.org.', 'A-34', 'SKU123', '23X', 'A_23', 'A1-b2', '£ 004',
+    '1 234', '01.50', '23usd', 'EUR 12', '￥３', '12,300.00', 'the count is 13!', '12 / 12', '90%']) {
+    for (const translated of ['文字', 'Count 001', '12', '13', '3 CNY', 'https://localhost:80']) {
+      assert.equal(pipeline.entityDifference(text,translated),reference.entityDifference(text,translated),text);
+    }
+    assert.equal(pipeline.isolate(text).text,reference.isolate(text).text,text);
+  }
+});
+
 test('a translation must preserve each source address once, while a reply may omit it', () => {
   for (const {isolate} of [pipeline,require('../tools/translation-entities.cjs')]) {
     const safe=isolate('联系 a@example.org 或 b@example.org',['c@example.org']);
