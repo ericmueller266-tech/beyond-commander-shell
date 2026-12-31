@@ -132,7 +132,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $work '.bridge-stamp'),'previous-bundle')
     [IO.File]::WriteAllText((Join-Path $work '.tldr-settings.json'),'{"overlayTest":true}')
     # Only synthetic sentinels inside this disposable installation.
-    $legacyFiles = foreach ($name in 'license.key','license.key.bak') {
+    $activationFiles = foreach ($name in 'license.key','license.key.bak') {
         $path = Join-Path $dir $name
         [IO.File]::WriteAllText($path,"unused fixture $name")
         $path
@@ -163,7 +163,7 @@ try {
         if (Test-Path -LiteralPath $path) { throw "Upgrade left retired asset: $path" }
     }
     if ([IO.File]::ReadAllText($oldProfile) -ne '{"fixture":true}') { throw 'Legacy user state lost' }
-    foreach ($path in $legacyFiles) {
+    foreach ($path in $activationFiles) {
         if ([IO.File]::ReadAllText($path) -cne "unused fixture $([IO.Path]::GetFileName($path))") { throw 'Legacy data changed' }
     }
     Write-Host 'PASS legacy activation files ignored at launch and preserved during upgrade'

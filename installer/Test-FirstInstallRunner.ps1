@@ -27,7 +27,7 @@ try {
     if (!(Get-LocalGroupMember $group | Where-Object SID -eq $user.SID)) { Add-LocalGroupMember $group -Member $user }
     & icacls $root /grant ("*" + $user.SID.Value + ':(OI)(CI)M') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Test folder ACL failed' }
-    $script = "try { & '$root\Test-FirstInstall.ps1' -Installer '$root\BeyondCommander-Setup.exe' | Out-File '$root\result.txt'; exit 0 } catch { `$_ | Out-File '$root\error.txt'; exit 1 }"
+    $script = "try { & '$root\Test-FirstInstall.ps1' -Installer '$root\BeyondCommander-Setup.exe' -DisposableSid '$($user.SID.Value)' | Out-File '$root\result.txt'; exit 0 } catch { `$_ | Out-File '$root\error.txt'; exit 1 }"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
     $service = Get-Service seclogon
     if ($service.StartType -eq 'Disabled') { Set-Service seclogon -StartupType Manual }
@@ -40,6 +40,8 @@ try {
     if ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS direct first launch with responsive main window and WebView2' -Quiet)) { throw "Fresh profile test incomplete ($($child.ExitCode))" }
     $result = Get-Content "$root\result.txt"
     $result
+    if (!($result -contains 'PASS disposable first-launch process tree closed')) { throw 'First-launch teardown was not verified' }
+    if (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue) { throw 'Signal panel port still in use after first-launch teardown' }
     $inventory = @($result -match '^PASS installed total=\d+ verified=\d+ extra=\d+ patch=\d+ inject=\d+ ui=\d+ bridge=\d+$')
     if ($inventory.Count -ne 1) { throw 'Missing first-install inventory' }
     Write-Host "::notice title=First install::$($inventory[0])"

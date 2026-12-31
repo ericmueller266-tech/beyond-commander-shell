@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer,[string]$DisposableSid)
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
@@ -83,6 +83,23 @@ try {
     } while ((Get-Date) -lt $expires)
     throw "Main window and WebView2 did not become ready. Window: $($child.MainWindowTitle)"
 } finally {
-    if (!$child.HasExited) { $null = $child.CloseMainWindow(); if (!$child.WaitForExit(5000)) { $child.Kill() } }
+    # 首次进主界面会启动独立 Signal 面板。它可能在主窗口关闭后才开始监听，
+    # 必须在临时用户注销前一并回收，不得按进程名或端口结束其他安装。
+    if ($DisposableSid -and $identity.User.Value -eq $DisposableSid -and
+        $identity.Name.Split('\')[-1] -match '^BeyondSmoke[0-9a-f]{8}$') {
+        if (!$child.HasExited) {
+            try { $child.Kill($true) } catch { if (!$child.HasExited) { throw } }
+            if (!$child.WaitForExit(10000)) { throw 'First-launch process did not exit' }
+        }
+        $remaining = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($program)) -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -eq $program })
+        foreach ($item in $remaining) {
+            if (!$item.WaitForExit(10000)) { throw 'First-launch helper survived process-tree cleanup' }
+        }
+        Write-Output 'PASS disposable first-launch process tree closed'
+    } elseif (!$child.HasExited) {
+        $null = $child.CloseMainWindow()
+        if (!$child.WaitForExit(5000)) { $child.Kill() }
+    }
 }
 
