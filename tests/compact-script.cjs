@@ -10,6 +10,7 @@ test('compaction preserves ASI, literal contents, template escapes and both RegE
     'function end(){return /* first\n second */ 9;}',
     'let i=1; i\n++i;',
     'const text = "英  文    // hello 🥹";',
+    'const 𠮷 = {我们:text}; if(𠮷.我们!==text) throw Error();',
     'const block = `中文  \n  ${text} ${`😄${i}`}`;',
     'const guard = /[中文]|🥹|\\p{Script=Han}/gu;',
     'const parts = block.match(guard);',
@@ -31,5 +32,7 @@ test('tagged template raw spelling, license comments and the host boundary survi
   assert.ok(packed.startsWith('/*! license */\n/* end of early send lock */\n'));
   assert.equal(vm.runInNewContext(packed),'表情\\n中😄');
   assert.equal(compactScript(packed),packed);
+  const identity='"\\中\\\u2028文"';
+  assert.equal(vm.runInNewContext(compactScript(identity)),'中文');
   assert.throws(()=>compactScript('const = 1;'),SyntaxError);
 });

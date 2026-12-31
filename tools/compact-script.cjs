@@ -4,8 +4,9 @@ const {parse} = require('acorn');
 // Keep page scripts eligible for one-byte storage. Escape UTF-16 code units,
 // not code points: a non-Unicode RegExp must still see both surrogate halves.
 function escaped(text) {
-  if (/\\[^\x00-\x7f]/.test(text)) return text; // identity escape or line continuation
-  return text.replace(/[^\x00-\x7f]/g, c => '\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+  // Consume backslash pairs first, including identity escapes and continuations.
+  return text.replace(/\\[\s\S]|[^\x00-\x7f]/g, c =>
+    c.length===2 ? c : '\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
 }
 
 // Compare both complete syntax trees, including directive prologues and
@@ -39,8 +40,14 @@ function compactScript(source) {
   for (const token of tokens) {
     if (end<token.start) pieces.push(/[\r\n\u2028\u2029]/.test(source.slice(end,token.start)) ? '\n' : ' ');
     const raw=source.slice(token.start,token.end);
-    const literal=['string','template','regexp'].includes(token.type.label);
-    pieces.push(literal && !tagged.has(token.start) ? escaped(raw) : raw);
+    const kind=token.type.label;
+    if (kind==='name' || kind==='privateId') {
+      // Identifiers (including unquoted Chinese object keys) use code points.
+      pieces.push(raw.replace(/[^\x00-\x7f]/gu,c=>'\\u{'+c.codePointAt(0).toString(16)+'}'));
+    } else {
+      const literal=kind==='string' || kind==='template' || kind==='regexp';
+      pieces.push(literal && !tagged.has(token.start) ? escaped(raw) : raw);
+    }
     end=token.end;
   }
   const result=pieces.join('').trim();
