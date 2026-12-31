@@ -332,10 +332,16 @@ test('a new edit or IME composition during an asynchronous paste prevents retry'
             document:{activeElement:el,createRange:()=>({selectNodeContents(){}}),execCommand(op){if(op==='insertText')writes++}},
             window:{getSelection:()=>({removeAllRanges(){},addRange(){}})},
             sleep:async()=>{if(mode==='edit')draft='new text';else if(mode==='revoked')seq++;else env.composing=true}};
+        const createWriter=extract(web,'function createEditorWrites()', 'function createDraftHistory()');
+        env.editorWrites=vm.runInNewContext(createWriter+'\ncreateEditorWrites()',env);
+        const owner=env.editorWrites.begin();
         const write=vm.runInNewContext(body+'\nforceSetText',env);
         await assert.rejects(write(el,'中文原文'),/不写入中文原文/);
         assert.equal(draft,'original');
         await assert.rejects(write(el,'translated'),e=>e.contextChanged===true);
+        assert.equal(env.editorWrites.target,null);
+        assert.equal(env.editorWrites.busy,true);
+        owner.close();
         assert.equal(writes,0);
         assert.equal(draft,mode==='edit'?'new text':'original');
     }
