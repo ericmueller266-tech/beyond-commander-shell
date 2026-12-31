@@ -10,87 +10,12 @@ globalThis.__btLoaded.translate = Date.now();
 // 翻译公共代码（bt-translate-core.js，在本文件之前加载；Signal 网页端和翻译准确性测试用的是同一份）
 const TC = globalThis.__btTranslateCore;
 if (!TC) throw Error('bt-translate-core.js 没有加载');
-// Keep Venice prompt and response handling aligned with the Signal translator.
-const VENICE_CHAT_URL='https://api.venice.ai/api/v1/chat/completions';
-function veniceBody(model,system,user){
- return {model,messages:[{role:'system',content:system},{role:'user',content:user}],stream:false,
-  reasoning:{enabled:false},venice_parameters:{include_venice_system_prompt:false,disable_thinking:true,strip_thinking_response:true,enable_web_search:'off',enable_web_scraping:false,enable_web_citations:false,enable_x_search:false}};
-}
-function veniceText(data){
- const choice=data?.choices?.[0];
- const content=choice?.message?.content;
- const text=Array.isArray(content)?content.filter(x=>x.type==='text'||x.type==='output_text').map(x=>x.text||'').join('\n'):content;
- if(typeof text!=='string'||!text.trim())throw Error('Venice 未返回有效译文，请检查模型，原文已保留');
- return text.trim();
-}
-let __historyWorker=true;
-const __archivePrefix='bt:bubble-compat:'+location.origin+':';
-async function __compatKey(request){
- const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(request.key));
- return __archivePrefix+request.epoch+':'+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
-}
-const __btWrite=async request=>{
- const archive=['bubble-read','bubble-seed','bubble-save'].includes(request.op);
- if(archive&&__historyWorker){
-   const r=await chrome.runtime.sendMessage({channel:'__bt_store_v41',request});
-   if(r?.ok){
-     if(request.op!=='bubble-read'||r.text)return r;
-     const key=await __compatKey(request),old=(await chrome.storage.local.get(key))[key];
-     if(typeof old==='string'&&old){
-       const migrated=await chrome.runtime.sendMessage({channel:'__bt_store_v41',request:{...request,op:'bubble-seed',text:old}});
-       if(migrated?.ok)await chrome.storage.local.remove(key);
-       return {ok:true,text:old};
-     }
-     return r;
-   }
-   if(r?.error&&!/未知保存操作|unknown.*op/i.test(r.error))throw Error(r.error);
-   __historyWorker=false;
- }
- if(archive){
-   const key=await __compatKey(request),epochKey='bt:cache:epoch:'+location.origin;
-   const values=await chrome.storage.local.get([key,epochKey]);
-   if((Number(values[epochKey])||0)!==request.epoch)return {ok:true,stale:true};
-   if(request.op==='bubble-read')return {ok:true,text:values[key]};
-   if(request.op==='bubble-save'||values[key]===undefined)await chrome.storage.local.set({[key]:request.text});
-   return {ok:true};
- }
- const result=await chrome.runtime.sendMessage({channel:'__bt_store_v41',request});
- if(!result?.ok)throw Error(result?.error||'后台未完成保存，请重新打开工作区后重试');
- if(request.op==='cache-clear'){
-   const keys=chrome.storage.local.getKeys?await chrome.storage.local.getKeys():Object.keys(await chrome.storage.local.get(null));
-   const stale=keys.filter(k=>k.startsWith(__archivePrefix)&&Number(k.slice(__archivePrefix.length).split(':')[0])<result.epoch);
-   if(stale.length)await chrome.storage.local.remove(stale);
- }
- return result;
-};
+// #include core/translate/venice.js
+// #include core/translate/history.js
 
 // #include core/storage-listen.js
 let __btContextInfo={scope:'unresolved',identified:false,label:null};try{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_context_v46'});if(result?.ok)__btContextInfo=result.value;}catch{}
-// Read once after resolving the environment. No await between this snapshot
-// and subscribing to changes, and no second copy retained for the page lifetime.
-let __initial = await chrome.storage.local.get([
-  'gm:translate:chat-tr-all-v3:' + location.origin,
-  'gm:translate:chat-tr-bubble-cache:' + location.origin,
-  'bt:cache:epoch:' + location.origin
-]);
-const __k = k => 'gm:' + __NS + ':' + k;
-const GM_setClipboard = text => globalThis.btCopyText(text);
-const GM = { xmlHttpRequest: o => {
-  const port = chrome.runtime.connect({ name: '__wbx_gm_xhr' });
-  let done = false;
-  const end = () => { done = true; try { port.disconnect(); } catch {} };
-  port.onMessage.addListener(m => {
-    if (done) return;
-    end();
-    if (m.type === 'load') o.onload && o.onload({ status: m.status, statusText: m.statusText, responseText: m.text, headers:{'retry-after':m.retryAfter,date:m.date,'x-ratelimit-reset-requests':m.resetRequests,'x-ratelimit-reset-tokens':m.resetTokens}, finalUrl: m.url });
-    else if (m.type === 'timeout') o.ontimeout && o.ontimeout();
-    else if (m.type === 'abort') o.onabort && o.onabort();
-    else o.onerror && o.onerror({ error: m.error });
-  });
-  port.onDisconnect.addListener(() => { if (!done) { done = true; o.onerror && o.onerror({ error: 'disconnected' }); } });
-  port.postMessage({ method: o.method || 'GET', url: o.url, headers: o.headers || {}, data: o.data, timeout: o.timeout || 0, customChannel: o.customChannel });
-  return { abort() { if (done) return; end(); o.onabort && o.onabort(); } };
-} };
+// #include core/translate/compat.js
 (() => {
     'use strict';
 
@@ -136,50 +61,7 @@ const GM = { xmlHttpRequest: o => {
     const btLogKey = 'bt:log:' + location.host + '·翻译';
 // #include core/diagnostic-log.js
     const {btLog,btLogFlush,btPrivacy,btRedact,clearBuffer}=createDiagnosticLog(chrome.storage.local,btLogKey,BT_UI_VERSION,true);
-    const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-    const asElement = n => n instanceof Element ? n : n?.parentElement;
-    // 同时忽略「WhatsApp 客户跟进」脚本的面板和弹层，避免把客户备注当聊天草稿翻译/回翻
-    const ownedSelector = '[data-tr-owned], #wa-crm-panel, #wa-crm-toggle, [data-crm-overlay]';
-    const own = n => !!asElement(n)?.closest(ownedSelector);
-    const clean = t => String(t || '').replace(/[\u200b\ufeff]/g, '').trim();
-    const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');
-    // 这里只判断网页是否结束回填。空白归一化会丢失换行差异，发送前仍须逐字核对正文。
-    const normText = t => String(t || '').normalize('NFC').replace(/[\u200b-\u200d\u2060\ufeff\ufe0e\ufe0f]/g, '').replace(/[\u00a0\u202f\u3000]/g, ' ').replace(/\s+/g, ' ').trim();
-    const richText = el => {
-        if (!el) return '';
-        if ('value' in el) return el.value;
-        let out = '';
-        const walk = n => {
-            if (n.nodeType === 3) { out += n.data; return; }
-            if (n.nodeType !== 1) return;
-            const t = n.tagName;
-            if (t === 'IMG') { out += n.getAttribute('alt') || ''; return; }
-            if (t === 'BR') { out += '\n'; return; }
-            for (const c of n.childNodes) walk(c);
-            if (/^(P|DIV|LI)$/.test(t)) out += '\n';
-        };
-        walk(el); return out;
-    };
-    const same = (el, target) => { const b = normText(target); return normText(value(el)) === b || normText(richText(el)) === b; };
-    const visible = el => !!el?.isConnected && el.getClientRects().length > 0 && !el.closest('[hidden],[aria-hidden="true"]');
-    const onScreen = el => {
-        if (!visible(el)) return false;
-        const r = el.getBoundingClientRect();
-        return r.bottom > -200 && r.top < innerHeight + 200 && r.right > 0 && r.left < innerWidth;
-    };
-    const stop = e => { e.preventDefault(); e.stopImmediatePropagation(); };
-    const make = (tag, text, parent) => {
-        const el = document.createElement(tag);
-        if (text != null) el.textContent = text;
-        parent?.append(el);
-        return el;
-    };
-    const button = (text, parent, fn) => {
-        const b = make('button', text, parent);
-        b.type = 'button';
-        b.addEventListener('click', fn);
-        return b;
-    };
+// #include core/translate/dom.js
 
 // #include core/chinese-policy.js
 // #include core/send-policy.js
@@ -215,133 +97,17 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
         paintMetrics();
     }
 // #include core/translation-style.js
-    // 提示条不盖住输入框上方的回翻 / 预览栏：那一栏露着时放到它上方
-    function placeToast() {
-        if (!toast) return;
-        const r = strip && !strip.hidden ? strip.getBoundingClientRect() : null;
-        const v = r && r.height ? Math.max(132, Math.round(innerHeight - r.top + 8)) + 'px' : '';
-        if (toast.style.bottom !== v) toast.style.bottom = v;
-    }
-    function notify(text) {
-        // 断网时的失败提示补一句原因（不然只看到“翻译失败 / 接口未返回”，不知道是网断了）
-        if (navigator.onLine === false && /失败|错误|超时|不可用|未返回|无法/.test(String(text)) && !/网络已断开/.test(String(text))) text = String(text) + '（当前网络已断开，请检查网络或代理）';
-        if (/失败|错误|无法|未成功|未稳定|超时|异常|已阻止|已拦截|没有|不存在|请先|忙|不像正常/.test(String(text))) btLog('提示', text);
-        ensureUI();
-        if (!toast) return;
-        toast.textContent = text;
-        toast.hidden = false; placeToast();
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toast.hidden = true, 6000);
-    }
-    function cancelConfirm() { pending = null; clearTimeout(confirmTimer); if (confirmation) confirmation.hidden = true; }
-    function cancelReverse(hide = true) {
-        clearTimeout(reverseTimer); reverseToken++; reverseKey = '';
-        reverseJob?.cancel(); reverseJob = null;
-        if (hide && reverseBox) reverseBox.hidden = true;
-    }
-    function cancelReply() {
-        const job = replyJob;
-        replyJob = null;
-        job?.cancel();
-        if (replyBox) replyBox.hidden = true;
-    }
-    function invalidate(settingsChanged=false) {
-        if(settingsChanged){
-            clearBubbles(cfg.bubble!=='off');
-            scheduleScan();
-        }
-        epoch++; lastOriginal = null; lastTranslated = null; translated = null; composing = false; review=null;productivity?.invalidate();
-        cancelConfirm(); cancelReverse(); cancelReply(); clearPreview();
-        outgoing?.cancel(); outgoing = null;
-        if (recovery) recovery.hidden = true;
-    }
+// #include core/translate/toast.js
+// #include core/translate/invalidate.js
 
 // #include core/translation-quality.js
 
-    function isSearch(el) {
-        return !!el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"]') ||
-            /search|搜索|搜尋/i.test([el.getAttribute('aria-label'), el.getAttribute('data-placeholder')].join(' '));
-    }
-
-    function editors() { return composerAdapter.editors(); }
-
-    function choose(target) { return composerAdapter.findComposer(target, editor); }
-    function stamp(el) { return composerAdapter.getContactKey(el); }
-
-    function sync(target, expected) {
-        const next = choose(target);
-        const mark = stamp(next);
-        // Some sites reuse the same editable for a new message and for editing an old one.
-        const surface = btSite.editDialog?.(next) || null;
-        // Native sends recheck the recipient independently. Defer unrelated URL
-        // and preference updates, but switch a safe field before its next input.
-        if (next && next === editor && surface === editSurface && (mark !== context || editorUrl !== location.href) &&
-            gate.verifying() && !safeComposer?.accepts(next)) return expected ? null : editor;
-        if (next !== editor || mark !== context || surface !== editSurface || editorUrl !== location.href) {
-            const restoreDraft=safeComposer?.switchChat(next,mark,editor,context,editSurface);
-            editSurface=surface;
-            editorUrl=location.href;
-            if (next) chatRevision++;
-            invalidate();
-            editor = next; context = mark; observed = value(next); editRev++;applyWebSessionPreferences();
-            paintWebRail();
-            restoreDraft?.();
-            scheduleReverse(); schedulePreview(); anchorStrip();
-            if(expected)return null;
-        }
-        // A write may only use the recipient observed during this very check.
-        // Never reuse the previous mark across a deferred or completed switch.
-        if(expected && expected.mark!==mark)return null;
-        return editor;
-    }
+// #include core/translate/editor.js
 
 // #include adapters/draft-context.js
-    // A native write changes the body. Keep the original recipient, quote and
-    // attachment checks bound to the same gesture until final dispatch.
-    function snapshot(el = editor, exactText = false, safe = el && watchComposer(el)) {
-        return { el, safe, epoch, chatRevision, rev: editRev, mark: stamp(el), url: location.href,
-            raw: el && readSendEditor(el,"raw"), exactText,
-            text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev };
-    }
-    function valid(s) {
-        sync();
-        return !!s && s.el === editor && visible(s.el) && s.safe() && s.epoch === epoch && s.rev === editRev &&
-            s.mark === stamp(s.el) && s.config === configRev && s.url === location.href && s.text === (s.exactText ? readSendEditor(s.el,'visible') : value(s.el)) && s.raw === readSendEditor(s.el,"raw");
-    }
-    function changed() {
-        if (writing) return;
-        const text = value(editor);
-        if (text === observed) return;
-        editRev++; observed = text; translated = null;review=null;productivity?.invalidate();
-        cancelConfirm(); cancelReverse(!text);
-        if (text && reverseText && reverseBox && !reverseBox.hidden) reverseText.textContent = '等待输入完成…';
-        outgoing?.cancel(); outgoing = null;
-        if (recovery) recovery.hidden = true;
-        scheduleReverse(); schedulePreview();
-    }
-    function scheduleReverse() { clearTimeout(reverseTimer); if (!composing) reverseTimer = setTimeout(() => runReverse(), 750); }
-    function needsTranslation(text) {
-        return cfg.draft !== 'off' && plainDraft(text) === null && !(translated && valid(translated));
-    }
+// #include core/translate/revision.js
 
-    function getProfile(which) {
-        const prov = cfg[which];
-        const label = CH_NAME[which] || which;
-        if (prov === 'off') throw Error(`${label}通道已关闭，请先在顶栏选择翻译通道`);
-        if (prov === 'google' || prov === 'edge' || prov === 'local' || prov === 'hymt') return null;
-        const p = cfg.profiles[prov] || {};
-        if(isCustomProvider(prov))return{...normalizeCustomProfile(prov,p),custom:true};
-        const model = getModel(prov);
-        if (!p.key) throw Error(`${label}通道请补全密钥`);
-        let url = URLS[prov] || '';
-        if (prov === 'deepl') url = /:fx$/i.test(p.key) ? URLS.deepl : DEEPL_PRO_URL;
-        if (prov === 'gemini') url = `${URLS.gemini}/${encodeURIComponent(model)}:generateContent`;
-        const apiFormat = normalizeAPIFormat(prov, p.apiFormat);
-        if (prov === 'openai' && apiFormat === 'responses') url = 'https://api.openai.com/v1/responses';
-        if (!url) throw Error(`${label}通道缺少接口地址`);
-        if (prov !== 'deepl' && !model) throw Error(`${label}通道请补全模型`);
-        return { key: p.key, url, model, provider: prov, apiFormat };
-    }
+// #include core/translate/profile.js
 
 // #include core/message-context.js
 
@@ -368,38 +134,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     const {verifyWritten,waitForPaste}=createWriteChecks({sleep,same});
 // #include core/editor-write.js
 
-    let addressField=null;
-    function chatAddress(){
-        const key=webChatKey();
-        return key&&Array.isArray(cfg.chatAddresses)?cfg.chatAddresses.find(x=>Array.isArray(x)&&x[0]===key&&typeof x[1]==='string')?.[1]?.slice(0,32)||'':'';
-    }
-    function withAddress(prompt,lane){
-        const name=lane==='draft'?chatAddress():'';
-        return name?prompt+'\nPreferred form of address, only when addressing the recipient in the original: '+JSON.stringify(name):prompt;
-    }
-
-    async function undoTranslation() {
-        const el = sync();
-        if (writing || outgoing || composing || !el || !visible(el) || stamp(el)!==context || lastOriginal == null || value(el) !== lastTranslated) {
-            notify('没有可撤销的内容');
-            return;
-        }
-        writing = true;
-        try {
-            const ok = await forceSetText(el, lastOriginal);
-            if (ok) {
-                observed = clean(lastOriginal);
-                editRev++;
-                translated = null;
-                lastTranslated = null;
-                cancelConfirm();review=null;clearPreview();notify('已撤销，恢复原文');
-            } else {
-                notify('撤销失败');
-            }
-        } finally {
-            writing = false;
-        }
-    }
+// #include core/translate/undo.js
 
 // #include core/smart-reply.js
 
@@ -416,58 +151,11 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
 // #include core/safe-composer.js
     // ===== UI 5.12：网站改版保护（拦截由页面守卫完成，这里负责醒目提示和记日志） =====
 
-    const siteLogged = new Set();
-    function siteChanged(info) {
-        const why = info?.why || 'unknown';
-        if (!siteLogged.has(why)) { siteLogged.add(why); btLog('网站结构异常', JSON.stringify(info).slice(0, 500)); }
-        const name = btSite.label || location.hostname;
-        const reason = why === 'button' ? '翻译找不到这个聊天的发送按钮' : '翻译没有识别到这个聊天输入框';
-        let n = document.getElementById('bt-site-changed');
-        if (!n) {
-            n = document.createElement('div'); n.id = 'bt-site-changed'; n.dataset.trOwned = '1'; n.setAttribute('role', 'alert');
-            n.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;box-sizing:border-box;max-width:min(560px,calc(100vw - 32px));background:rgba(24,28,38,.96);color:#f5f7fb;border-radius:12px;border-left:4px solid #f0525f;box-shadow:0 10px 30px rgba(0,0,0,.28);font:13.5px/1.6 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;padding:11px 16px;bottom:96px;z-index:2147483646;padding:14px 16px';
-            const title = document.createElement('strong'); title.style.cssText = 'display:block;font-size:15px;margin-bottom:4px';
-            const body = document.createElement('div');
-            const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap';
-            const btn = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.trOwned = '1'; b.style.cssText = 'border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;border-radius:8px;padding:5px 12px;font:inherit;cursor:pointer'; b.addEventListener('click', fn); row.append(b); return b; };
-            btn('导出错误日志', () => btExportLog());
-            btn('导出页面结构', () => btExportStructure());
-            btn('知道了', () => { n.hidden = true; });
-            n.append(title, body, row); document.body.append(n);
-        }
-        n.firstChild.textContent = '⚠ 已禁止发送：' + name + ' 可能改版了';
-        n.children[1].textContent = reason + '。为防止中文原文直接发给客户，这次没有发出去。请把出海指挥舱更新到最新版本；更新前可以点“导出错误日志”，把文件发给客服。';
-        n.hidden = false;
-    }
-    document.addEventListener('bt-site-changed-v1', e => {
-        e.preventDefault(); // 告诉页面守卫：提示已由翻译显示
-        let info = {}; try { info = JSON.parse(e.detail); } catch {}
-        siteChanged(info);
-    });
+// #include core/translate/site.js
 
 // #include core/send-capture.js
 
-    function runReverse(force = false) {
-        const el = sync();
-        const text = safeComposer?.reverseSource(el) ?? value(el);
-        if (cfg.reverse === 'off' || !el || !text || composing || outgoing || document.hidden ||
-            !(/(?!\p{Script=Han})\p{L}/u.test(text) || yueDraftOk(text))) {cancelReverse();anchorStrip();return;}
-        const key = JSON.stringify([epoch, editRev, configRev, text]);
-        if (!force && key === reverseKey) return;
-        cancelReverse(false); reverseKey = key;
-        const token = reverseToken;
-        const s = snapshot(el);
-        ensureUI(); reverseBox.hidden = false; anchorStrip();
-        if (text.length > 12000) { reverseText.textContent = '文字过长，请分段回翻'; return; }
-        reverseText.textContent = '回翻中…';
-        const contextMessages = [];
-        const job = request(text, 'zh-CN', 'reverse', force, contextMessages);
-        reverseJob = job;
-        job.promise
-            .then(out => {if(token===reverseToken&&valid(s)){reverseText.textContent=out;if(currentReview()){review.back=out;productivity?.refreshReview();}}})
-            .catch(e => { if (token === reverseToken && valid(s)) reverseText.textContent = '回翻失败：' + e.message; })
-            .finally(() => { if (reverseJob === job) reverseJob = null; });
-    }
+// #include core/translate/reverse.js
 
 // #include core/rail-shell.js
 
@@ -503,50 +191,9 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
  railBtns[id] = b;
         return b;
     }
-    function dockOpenTab() { return dock && !dock.hidden ? cfg.dockTab : ''; }
-    function crmOpen() { return document.documentElement.getAttribute('data-bt-crm') === 'open'; }
-    function crmCommand(cmd) { try { document.dispatchEvent(new CustomEvent('bt-crm-command', { detail: cmd })); } catch {} }
-    function openDock(tabId, opts = {}) {
-        globalThis.closeBeyondMediaDraft?.();
-        if (!DOCK_TABS[tabId]) tabId = 'translate';
-        if (cfg.barCollapsed) setBarCollapsed(false);
-        if (!opts.keep && cfg.dockOpen && cfg.dockTab === tabId && dockOpenTab()) { closeDock(); return; }
-        const changed = !cfg.dockOpen || cfg.dockTab !== tabId;
-        cfg.dockOpen = true; cfg.dockTab = tabId;
-        if (changed) save();
-        if (crmOpen()) crmCommand('close');
-        paintDock();
-        if (tabId === 'replies') { if (changed) { replyState.replyQuery = ''; replyState.replySel = 0; } renderRepliesPane(opts.focus); }
-        else if (tabId === 'listen') renderListenPane();
-        else { paintMetrics(); if (opts.focus) setTimeout(() => barRefs.draft?.sel.focus(), 0); }
-    }
+// #include core/translate/dock.js
 // #include core/rail-listen.js
-    function closeDock() {
-        if (!cfg.dockOpen) return;
-        cfg.dockOpen = false; save(); paintDock();
-    }
-    // The CRM panel (wbx-crm.js) shares the dock slot: opening one closes the other.
-    document.addEventListener('bt-crm-state', e => {
-        if(e.detail==='open')globalThis.closeBeyondMediaDraft?.();
-        if (e.detail === 'open' && cfg.dockOpen) { cfg.dockOpen = false; save(); }
-        paintDock(); anchorStrip();
-    });
-
-    function setLang(v) {
-        sync();
-        if (!LANGS.some(([c]) => c === v) || v === cfg.lang) return;
-        cfg.lang = v; saveCfg(); scheduleReverse(); scheduleScan(); schedulePreview(); syncBar(); paintWebEnvironment();
-    }
-    function setSendMode(v, say = false) {
-        if (!SEND_MODES.some(([id]) => id === v)) return;
-        const key=webChatKey();
-        if(key && stamp(editor)===context && context!=='wa:pending'){
-            cfg.defaultSendMode??=cfg.sendMode;
-            (cfg.chatSendModes??={})[key]=v;
-        }else cfg.defaultSendMode=v;
-        if(cfg.sendMode!==v)invalidate();cfg.sendMode = v; save(); cancelConfirm(); syncBar();
-        if (say) notify('回车发送方式：' + SEND_MODES.find(([id]) => id === v)[1]);
-    }
+// #include core/translate/settings.js
 // #include core/rail-diagnostics.js
     function compactProviders(providers,profiles,custom) {
     const free=['google',providers.some(([id])=>id==='edge')?'edge':'local','hymt'];
@@ -556,118 +203,16 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
 }
 // #include core/phone-shot.js
 // #include core/rail-menu.js
-function smallRail(){
-    if(btSite.imageDraft)railButton('phoneShot','截屏','phoneShot',()=>{
-        const field=choose(editor)||pageComposer(),contact=field&&stamp(field),rev=chatRevision;
-        if(!field||!contact||contact==='wa:pending')return notify('请先打开要插入图片的聊天');
-        openPhoneShot(async file=>{
-            if(!field.isConnected||!visibleEl(field)||stamp(field)!==contact||chatRevision!==rev)
-                throw Error('聊天已变化，请重新打开截屏工具。');
-            const transfer=new DataTransfer();
-            transfer.items.add(file);
-            const accepted=!field.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
-            if(!accepted)throw Error('当前网站未确认接收图片，请检查附件区。');
-        });
-    },'手机截屏 · 编辑并插入图片');
-    delete railBtns.phoneShot;
-// #target desktop
-    const historyButton=railButton('history','记录','history',openHistory,'聊天记录');
-    delete railBtns.history;
-    function openHistory(exportOp='',thread=''){
-    if(typeof exportOp!=='string')exportOp='';
-    menu(exportOp?'导出方式':'聊天记录',historyButton);
-    const modes=[['','不分卷（TXT）'],['day','按天分卷'],['week','按周分卷'],['month','按月分卷'],['chars:50000','每卷约 5 万字'],['chars:100000','每卷约 10 万字'],['chars:200000','每卷约 20 万字']];
-    const choices=exportOp?modes.map(([mode,label])=>[exportOp,label,mode]):[['sdCopy','复制已加载对话（含发言人）'],['sdExport','导出已加载聊天记录…'],['sdAll','导出全部可读取记录…']];
-    for(const [op,label,split] of choices){
-      const item=button(label,flyout,async event=>{
-        if(!event.isTrusted||item.disabled)return;
-        const id=globalThis.__sdGate.thread().slice(7);
-        if(!id||(thread&&thread!==id)){closeMenu();return;}
-        if(op!=='sdCopy'&&!exportOp){openHistory(op,id);return;}
-        item.disabled=true;closeMenu();
-        try{const note=await globalThis.__btRuntime.host(op,{id,split},900000);if(note)notify(note);}
-        catch{notify('暂时无法读取当前会话');}finally{item.disabled=false;}
-      });
-      item.style.cssText='width:100%;text-align:left;padding-inline:10px;min-height:32px;margin:3px 0';
-    }
-    if(exportOp){
-      flyout.style.maxHeight='calc(100vh - 16px)';
-      flyout.style.overflowY='auto';
-      flyout.style.top=Math.max(8,Math.min(innerHeight-flyout.offsetHeight-8,historyButton.getBoundingClientRect().top||86))+'px';
-    }}
-// #endtarget
-    const {menu,flyout,closeMenu}=installRailMenu({rail,ui,make,button,railButton,storage:chrome.storage,notify,
-        syncAll:data=>globalThis.__btRuntime?.host?.('railLayoutAll',data,8000)});
-    delete railBtns.more;
-}
+// #include core/translate/rail-actions.js
 // #include core/rail-translation.js
 
 // #include core/rail-toolbar.js
 
-    // ---- composer strip ----
-    function buildStrip() {
-        strip = make('div', null, ui);
-        strip.id = 'bt-strip'; strip.dataset.trOwned = '1'; strip.hidden = true;
-        try { new ResizeObserver(() => placeToast()).observe(strip); } catch {}
-        previewLine = make('div', null, strip); previewLine.className = 'bt-strip-line bt-preview'; previewLine.hidden = true;
-        previewLabel = make('b', '译文预览', previewLine); previewText = make('span', '', previewLine);
-        reverseBox = make('div', null, strip); reverseBox.id = 'ct-reverse'; reverseBox.className = 'bt-strip-line'; reverseBox.hidden = true;
-        make('b', '中文回翻', reverseBox); reverseText = make('span', '', reverseBox);
-        const again = button('↻', reverseBox, () => runReverse(true)); again.className = 'bt-quiet'; again.title = '重新回翻';
-    }
-    function composerBox(el) {
-        const foot = el.closest('footer');
-        if (foot) return foot.getBoundingClientRect();
-        let best = el.getBoundingClientRect();
-        for (let node = el.parentElement, i = 0; node && node !== document.body && i < 5; node = node.parentElement, i++) {
-            const r = node.getBoundingClientRect();
-            if (r.height > 220 || r.width > innerWidth * 0.96) break;
-            if (r.width >= best.width) best = r;
-        }
-        return best;
-    }
-    function anchorStrip() {
-        if (!strip) return;
-        safeComposer?.layout();
-        const pendingPreview = (previewLine && !previewLine.hidden) || (reverseBox && !reverseBox.hidden);
-        const el = pendingPreview && !document.hidden && editor && visible(editor) ? editor : null;
-        const show = !!el && composerAdapter.active() && !messageRules.picking?.(el);
-        if (strip.hidden === show) strip.hidden = !show;
-        if (!show) { placeToast(); return; }
-        const r = composerBox(el);
-        if (!r.width) return;
-        const css = 'left:' + Math.max(8, Math.round(r.left + 8)) + 'px;width:' + Math.max(240, Math.round(r.width - 16)) + 'px;bottom:' + Math.round(innerHeight - r.top + 6) + 'px';
-        if (css !== stripCss) { stripCss = css; strip.style.cssText = css; }
-        placeToast();
-    }
+// #include core/translate/preview-strip.js
 
 // #include core/live-preview.js
 
-    // ---- quick replies pane ----
-    function replyRows() { return (cfg.productivity?.phrases || []).slice().sort((a, b) => Number(b.pinned) - Number(a.pinned)); }
-    async function insertReply(body, andSend) {
-        const el = sync() || editors()[0];
-        if (!el) return notify('请先打开一个聊天');
-        if (outgoing || writing) return notify('输入框正忙，请稍候');
-        try { if(safeComposer?.insert(el,body,andSend))return; }
-        catch(e){return notify(e.message);}
-        const prev = value(el);
-        let next;
-        try { next = appendPhrase(prev, body); } catch (e) { return notify(e.message); }
-        writing = true;
-        try {
-            el.focus();
-            if (!await forceSetText(el, next)) throw Error('填入未稳定，请核对输入框');
-            observed = value(el); editRev++; translated = null; review = null;
-            lastOriginal = prev; lastTranslated = clean(next);
-            cancelConfirm(); cancelReverse();
-        } catch (e) { notify(e.message); return; }
-        finally { writing = false; }
-        gate.remember(el);
-        if (andSend) { if (needsTranslation(value(el))) void translateDraft(el, true); else act(el); return; }
-        notify('已填入输入框' + (needsTranslation(value(el)) ? '，按 Enter 翻译' : '，按 Enter 发送') + '；Ctrl+Z 撤销');
-        scheduleReverse(); schedulePreview();
-    }
+// #include core/translate/quick-replies.js
 // #include core/rail-replies.js
     function renderRepliesPane(focus) {
         drawReplyList({pane:dockPanes.replies,focus,make,button,btIcon,replyRows,insertReply,allowSend:true,
@@ -692,84 +237,9 @@ function smallRail(){
 
 // #include core/translation-health.js
 
-    function boot() {
-// #target desktop
-   globalThis.__sdSending=()=>!!outgoing;
-   globalThis.__sdPending=()=>!!(outgoing||writing||composing);
-   globalThis.__sdNotice=notify;
-   messageRules.observeConversation();
-// #endtarget
-        messageRules.refreshLayout?.();
-        ensureUI(); sync(); applyBar();void pullWebLibrary();
-        document.addEventListener('visibilitychange', () => {
-            health.composerMissSince = health.bubbleMissSince = 0;
-            if (health.box) health.box.hidden = true;
-        });
-        setInterval(checkHealth, 5000);
-        setInterval(() => { if (!document.hidden && dockOpenTab() === 'translate') paintMetrics(); }, 1000);
-        scheduleScan();
-        messageRules.setupSidebarResize?.();
+// #include core/translate/boot.js
 
-        setInterval(() => {
-            if (document.hidden) return;
-            ensureUI(); sync(); changed(); applyBar(); syncBar(); anchorStrip(); messageRules.fit?.();
-            if (pending && !valid(pending)) cancelConfirm();
-            messageRules.setupSidebarResize?.();
-        }, 2000);
-
-        let pickerFrame;
-        const observer = new MutationObserver(mutations => {
-            scheduleHistoryCleanup(mutations);
-            if(!document.hidden && messageRules.coverChanged?.(mutations))safeComposer?.layout();
-            if(messageRules.picking && strip && (!previewLine?.hidden || !reverseBox?.hidden) && !pickerFrame && mutations.some(m=>!own(m.target)&&m.type==='childList')){
-                pickerFrame=requestAnimationFrame(()=>{pickerFrame=0;anchorStrip();});
-            }
-            if (document.hidden) return;
-            const relevant = mutations.some(m => {
-                if (own(m.target) || churnOnly(m.target)) return false;
-                if (editor && editor.contains(m.target)) return false;   // 输入框里打字不是新消息，不用扫气泡
-                if (m.type === 'characterData') return true;
-                return [...m.addedNodes, ...m.removedNodes].some(node =>
-                    !(node instanceof Element && node.hasAttribute('data-tr-owned')) &&
-                    !(node.nodeType === Node.TEXT_NODE && !clean(node.textContent))
-                );
-            });
-            if (relevant) scheduleScan();
-        });
-
-        observer.observe(document.body, { subtree: true, childList: true, characterData: true });
-        document.addEventListener('scroll', scheduleScan, { capture: true, passive: true });
-        messageRules.observe?.();
-        new MutationObserver(() => {
-            if (!cfg.barCollapsed && conversationVisible() && composerAdapter.active() && !document.documentElement.classList.contains('bt-railed')) applyBar();
-        }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-
-// #target web compat
-        document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);
-// #endtarget
-// #target desktop
-        document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;
-// #endtarget
-        window.addEventListener('pagehide', flushBubbleCache);
-        window.addEventListener('resize', () => {
-            syncToolbarHeight();
-            anchorStrip();
-            scheduleScan();
-        });
-    }
-
-// R48：登录 / 注册页上什么都不装（不加按钮、样式、面板），登录进去以后再装。网站在登录页看不到任何翻译插件的痕迹
-    function btSignInPage() {
-        if (document.readyState === 'loading' || /^\/(?:accounts\/(?:login|emailsignup|signup|password)|login|signup|register|checkpoint|recover|reg\/)/i.test(location.pathname) ||
-            btSite.signedOut?.()) return true;
-        const passwords = [...document.querySelectorAll('input[type="password"]')];
-        if (!passwords.length) return false;
-        // 站内跳转后旧登录表单可能只被隐藏。须有独立可发送的聊天区，不能凭密码框不可见认定已登录。
-        if (passwords.some(field => !field.form?.hidden || field.getClientRects().length)) return true;
-        return !composerAdapter.editors().some(el => !passwords.some(field => field.form === el.form || field.form.contains(el)) &&
-            (composerAdapter.buttonFor(el) || composerAdapter.isEnterOnly(el)));
-    }
-    function btWhenSignedIn(fn) { const go = () => (!document.body || btSignInPage()) ? setTimeout(go, 1500) : fn(); go(); }
+// #include core/translate/sign-in.js
     btWhenSignedIn(boot);
 })();
 
@@ -777,77 +247,5 @@ function smallRail(){
 
 }
 
-/* BT_TRANSLATION_SELECT_V1 */
-;(() => {
-  const inText = n => { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest && el.closest('.ct-row > span'); };
-  for (const type of ['pointerdown', 'mousedown', 'selectstart', 'dragstart', 'dblclick', 'click', 'pointerup', 'mouseup'])
-    window.addEventListener(type, e => { if (inText(e.target)) e.stopImmediatePropagation(); }, true);
-  window.addEventListener('copy', e => {
-    const sel = getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return;
-    const r = sel.getRangeAt(0), a = inText(r.startContainer), b = inText(r.endContainer);
-    if (!a || a !== b || !e.clipboardData) return;
-    e.clipboardData.setData('text/plain', sel.toString());
-    e.preventDefault(); e.stopImmediatePropagation();
-  }, true);
-})();
-/* /BT_TRANSLATION_SELECT_V1 */
-/* BT_TRANSLATION_BOTTOM_V1 */
-;(() => {
-  const stick = new WeakMap();
-  const gap = s => s.scrollHeight - s.scrollTop - s.clientHeight;
-  const scroller = el => {
-    for (let n = el && el.parentElement; n && n !== document.body; n = n.parentElement) {
-      const o = getComputedStyle(n).overflowY;
-      if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 1) return n;
-    }
-    return null;
-  };
-  // scroll 可能在下一批译文撑高之后才送达。不能把前一次自动贴底误认为用户向上翻。
-  document.addEventListener('scroll', e => {
-    const s=e.target;
-    if(!s || s.nodeType!==1)return;
-    const prev=stick.get(s), top=s.scrollTop;
-    const pinned=(!!prev?.pinned && top>=prev.top-1) || s.scrollHeight-top-s.clientHeight<8;
-    if(prev){prev.top=top;prev.pinned=pinned;}
-    else stick.set(s,{top,pinned});
-  }, { capture:true, passive:true });
-  const heights=new WeakMap();
-  const pin = rows => {
-    const changes=new Map();
-    for(const row of rows){
-      if(!row.isConnected)continue;
-      // 鼠标停在这条消息上（要点赞、回复、点译文按钮）时它变高变矮，不能把整个聊天拉到底，不然按钮会跳走
-      if(row.matches(':hover')||row.parentElement?.matches(':hover')){heights.set(row,row.offsetHeight);continue;}
-      const s=scroller(row);
-      if(!s)continue;
-      const h=row.offsetHeight,old=heights.get(row)||0;
-      heights.set(row,h);
-      const a=changes.get(s)||{height:0,above:0,top:s.getBoundingClientRect().top};
-      a.height+=h-old;
-      if(row.getBoundingClientRect().bottom<=a.top)a.above+=h-old;
-      changes.set(s,a);
-    }
-    for(const [s,{height,above}] of changes){
-      const prev=stick.get(s);
-      // 只有本来就停在最底下时才跟着贴底（以前离底 60 像素内都算，会把稍微往上翻一点的人拉回底部）
-      const pinned=prev ? prev.pinned && (s.scrollTop>=prev.top-1 || gap(s)<8) : gap(s)-height<8;
-      if(pinned && gap(s)>1)s.scrollTop=s.scrollHeight;
-      else if(!pinned&&above&&prev&&Math.abs(s.scrollTop-prev.top)<1&&s.scrollTop>1&&getComputedStyle(s).overflowAnchor==='none'){
-        s.scrollTop=Math.max(0,s.scrollTop+above);
-      }
-      stick.set(s,{pinned,top:s.scrollTop});
-    }
-  };
-  const sizes=new ResizeObserver(list=>pin(list.map(x=>x.target)));
-  const seen = new WeakSet();
-  new MutationObserver(list => {
-    const added=[];
-    const watch=row=>{if(seen.has(row))return;seen.add(row);sizes.observe(row);added.push(row);};
-    for (const m of list) for (const n of m.addedNodes) {
-      if (n.nodeType !== 1) continue;
-      if (n.classList.contains('ct-row')) watch(n); else if (n.childElementCount) n.querySelectorAll('.ct-row').forEach(watch);
-    }
-    if(added.length)pin(added);
-  }).observe(document, { childList: true, subtree: true });
-})();
-/* /BT_TRANSLATION_BOTTOM_V1 */
+// #include core/translate/selection.js
+// #include core/translate/scroll.js

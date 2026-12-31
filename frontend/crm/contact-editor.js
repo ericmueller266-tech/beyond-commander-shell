@@ -88,106 +88,11 @@
         const secProfile = make('section', null, body); secProfile.className = 'crm-sec crm-sec-profile';
         make('h3', '客户资料', secProfile).className = 'crm-h3';
 
-        // —— 资料字段 ——
-        const fieldsBox = make('div', null, secProfile);
-        fieldsBox.className = 'crm-fields';
-        for (const [k, label] of [['name', '资料姓名'], ['phone', '电话'], ['job', '职业'], ['platformId', '平台 ID'], ['email', '邮箱'], ['city', '城市']]) {
-            const l = make('label', label, fieldsBox), inp = make('input', null, l);
-            inp.value = s.contact[k] || '';
-            inp.addEventListener('input', () => { s.contact[k] = inp.value; touchField(s, k); });
-        }
+// #include crm/contact/fields.js
 
-        // —— 时区 / 当地时间 / 天气（点击才查询）——
-        const tzLabel = make('label', '联系人时区', secClock), tz = make('select', null, tzLabel);
-        const tzList = TIMEZONES.slice();
-        if (s.contact.timezone && !tzList.some(([v]) => v === s.contact.timezone)) tzList.push([s.contact.timezone, s.contact.timezone]);
-        for (const [v, tx] of tzList) make('option', tx, tz).value = v;
-        tz.value = s.contact.timezone || '';
-        tz.addEventListener('change', () => { s.contact.timezone = tz.value; touchField(s, 'timezone'); clock(); });
-        const localTime = make('div', null, secClock);
-        localTime.className = 'crm-localtime';
-        localTime.setAttribute('data-local-time', '1');
-        const weatherRow = make('div', null, secClock); weatherRow.className = 'crm-weather-row';
-        const weatherText = make('div', null, weatherRow);
-        weatherText.className = 'crm-weather';
-        const cameraBox=make('div',null,secClock);let weatherQuery=0;
-        const weatherBtn = make('button', '查询当地天气', weatherRow);
-        weatherBtn.type = 'button'; weatherBtn.className = 'crm-btn small secondary';
-        weatherBtn.addEventListener('click', () => {
-            const city = str(s.contact.city).trim();
-            if (!city) { weatherText.textContent = '请先填写城市'; return; }
-            weatherText.textContent = '查询中…';
-            const ticket=++weatherQuery;cameraBox.replaceChildren();
-            fetchWeather(city, w => {
-                if(ticket!==weatherQuery||session!==s||!weatherText.isConnected||str(s.contact.city).trim()!==city)return;
-                if(w)cityViews(cameraBox,w.lat,w.lon);
-                if (session !== s || !weatherText.isConnected) return;
-                weatherText.textContent = w ? '😇 '+w.city+' · '+cityCondition(w.code)+' · '+w.temp+' °C' : '天气获取失败，请核对城市名称';
-            });
-        });
-        make('small', '点击才查询，将城市名称发送给天气服务。请核对返回的地区。', secClock).className = 'crm-small';
-        {
-            const cityBox = make('div', null, secClock); cityBox.className = 'crm-city';
-            const cityBtn = make('button', '当地动态：时间、预警、地震、新闻', secClock); cityBtn.type = 'button'; cityBtn.className = 'crm-btn small secondary crm-block';
-            cityBtn.addEventListener('click', async () => {
-                const city = str(s.contact.city).trim();
-                if (!city) { cityBox.textContent = '请先在“城市”里填客户告诉你的城市'; return; }
-                cityBtn.disabled = true; cityBox.textContent = '查询中…';
-                let v = null;
-                try { v = await crmCityInfo(city); } catch { }
-                cityBtn.disabled = false;
-                if (session !== s || !cityBox.isConnected) return;
-                // The profile remains mounted when its city is edited during a lookup.
-                if (str(s.contact.city).trim() !== city) {
-                    cityBox.textContent = '城市已更改，请重新查询当地动态。';
-                    return;
-                }
-                // 没选时区：按城市自动填上，当地时间马上显示
-                if (v?.tz && !s.contact.timezone && validTz(v.tz)) {
-                    s.contact.timezone = v.tz; touchField(s, 'timezone');
-                    if (![...tz.options].some(o => o.value === v.tz)) make('option', v.tz, tz).value = v.tz;
-                    tz.value = v.tz; clock();
-                }
-                crmRenderCity(cityBox, v, s.contact.timezone);
-            });
-        }
+// #include crm/contact/timezone.js
 
-        // —— 备注 ——
-        const noteLabel = make('label', '联系人备注', secProfile), note = make('textarea', null, noteLabel);
-        note.value = s.contact.notes || '';
-        note.addEventListener('input', () => { s.contact.notes = note.value; touchField(s, 'notes'); });
-        // Leaving the profile can precede destruction of the tab. Send the edit
-        // while this document can still receive the acknowledgement.
-        secProfile.addEventListener('focusout',e=>{
-            if(s.dirty && !s.saving && !secProfile.contains(e.relatedTarget))void saveSession(s);
-        });
-
-        // —— 操作按钮 ——
-        const controls = make('div', null, secProfile);
-        controls.className = 'crm-controls';
-        const cbtn = (text, fn) => {
-            const b = make('button', text, controls);
-            b.type = 'button'; b.className = 'crm-btn small secondary';
-            b.addEventListener('click', fn);
-            return b;
-        };
-        cbtn('立即保存', async () => { await saveSession(s); reportStatus(); });
-        cbtn('导出资料／草稿', () => {
-            const ct = s.contact;
-            downloadJson({
-                fields: { name: ct.name, phone: ct.phone, job: ct.job, platformId: ct.platformId, email: ct.email, city: ct.city, timezone: ct.timezone },
-                note: ct.notes, records: ct.records,
-                drafts: {newRecord:s.newRecord,editing:{...s.editing}}
-            }, '联系人资料.json');
-        });
-        cbtn('重新载入', () => {
-            if ((s.dirty || s.newRecord || Object.keys(s.editing).length) && !confirm('当前草稿可能尚未保存。建议先导出。确定放弃当前草稿，读取最新资料？')) return;
-            cancelSave(s);
-            s.dirty = false; s.dirtyFields.clear();
-            drafts.delete(s.key);sessions.delete(s.key);
-            refresh();
-        });
-        cbtn('导入到当前联系人', () => importContactFile(s, body));
+// #include crm/contact/profile.js
         cbtn('找回记录', async () => { if (await saveSession(s)) showRecover(s.key); });
 
         // —— 跟进记录 ——
@@ -218,122 +123,11 @@
             } finally {addBtn.disabled=false;}
         });
 
-        const filter = make('input', null, secLog);
-        filter.type = 'search'; filter.className = 'crm-recover-search';
-        filter.placeholder = '搜索本客户的跟进内容或日期';
-        filter.setAttribute('aria-label', filter.placeholder);
-        const count = make('div', null, secLog);
-        count.className = 'crm-small'; count.setAttribute('role','status');
-        const list = make('div', null, secLog); list.className = 'crm-timeline';
-        // Hide cards in place. Rebuilding the editor during a search loses
-        // selection and undo history, and could discard an unsaved edit.
-        const entries = [];
-        function filterRecords(){
-            const words = crmNorm(filter.value).split(' ').filter(Boolean);
-            let matches = 0;
-            for(const {card, text, conflict} of entries){
-                const match = words.every(word=>text.includes(word));
-                if(match) matches++;
-                card.hidden = !match && !conflict;
-            }
-            count.textContent = words.length ? (matches ? '找到 '+matches+' 条记录' : '没有匹配的记录') : '';
-            count.style.display = words.length ? '' : 'none';
-        }
-        filter.addEventListener('input',filterRecords);
-        function renderRecords() {
-            list.textContent = '';
-            entries.length = 0;
-            filter.hidden = !s.contact.records.length;
-            if (filter.hidden) filter.value = '';
-            if (!s.contact.records.length) make('p', '暂无跟进记录', list).className = 'crm-empty';
-            for (const r of [...s.contact.records].sort((a, b) => b.time - a.time)) {
-                const card = make('div', null, list);
-                card.className = 'crm-rec2';
-                const date = new Date(r.time), stamp = date.toLocaleString('zh-CN');
-                const day = [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
-                entries.push({card, text:crmNorm([r.content, stamp, day].join(' ')), conflict:r.id.startsWith('sync-conflict:')});
-                make('small', stamp + (r.editedAt ? ' · 已编辑 ' + formatTime(r.editedAt) : ''), card);
-                const content = make('div', r.content, card);
-                const mk = (text, parent, fn) => {
-                    const b = make('button', text, parent);
-                    b.type = 'button'; b.className = 'crm-btn small secondary';
-                    b.addEventListener('click', fn);
-                    return b;
-                };
-                if (r.id.startsWith('sync-conflict:')) {
-                    let conflict;
-                    try { conflict = JSON.parse(r.content); } catch {}
-                    if (conflict && Array.isArray(conflict.variants)) {
-                        const labels = { name:'姓名',phone:'电话',job:'职业',platformId:'平台 ID',email:'邮箱',notes:'备注',timezone:'时区',city:'城市',siteLabel:'联系人名称' };
-                        const field = Object.hasOwn(labels, conflict.field) && conflict.kind === 'field';
-                        content.textContent = conflict.kind === 'delete' ? '一个分身删除客户时，另一个分身修改了资料。已保留客户，可核对后决定是否删除。' :
-                            '同步冲突 · ' + (field ? labels[conflict.field] : '跟进记录');
-                        if (field || conflict.kind === 'record') {
-                            conflict.variants.forEach((v,i) => {
-                                make('p', '版本 '+(i+1)+'：'+(v === null ? '删除记录' : v || '（空）'),content);
-                                mk('采用版本 '+(i+1),card,async()=>{
-                                    if (session !== s || !await saveSession(s) || session !== s || !canRecoverInto(s.key)) return;
-                                    const saved = await mutateContact(s.key,ct=>{
-                                        if (field) ct[conflict.field]=v;
-                                        else {
-                                            const prior=ct.records.find(e=>e.id===conflict.field);
-                                            ct.records=ct.records.filter(e=>e.id!==conflict.field);
-                                            if (v!==null) ct.records.push({id:conflict.field,time:prior?.time||r.time,editedAt:Date.now(),content:v});
-                                        }
-                                        ct.records=ct.records.filter(e=>e.id!==r.id);
-                                    },s.base);
-                                    if(saved){discardIdleSession(s.key);if(session===s)refresh();}
-                                });
-                            });
-                            continue;
-                        }
-                    }
-                }
-                const editRecord = () => {
-                    content.textContent = '';
-                    const edit = make('textarea', null, content);
-                    edit.value = s.editing[r.id] ?? r.content;
-                    edit.addEventListener('input', () => { s.editing[r.id] = edit.value; reportStatus(); });
-                    mk('保存修改', content, async () => {
-                        const v = edit.value.trim();
-                        if (!v) return;
-                        const updated = await mutateContact(s.key, ct => {
-                            const x = ct.records.find(y => y.id === r.id);
-                            if (x) { x.content = v; x.editedAt = Date.now(); }
-                        },s.base);
-                        if (updated) { if (!Object.hasOwn(s.editing,r.id) || str(s.editing[r.id]).trim() === v) delete s.editing[r.id]; rememberRecord(s,updated,r.id); renderRecords(); reportStatus(); }
-                    });
-                    mk('取消', content, () => { delete s.editing[r.id]; renderRecords(); reportStatus(); });
-                };
-                mk('编辑', card, editRecord);
-                mk('删除', card, async () => {
-                    if (!confirm('删除这条跟进记录？')) return;
-                    const updated = await mutateContact(s.key, ct => { ct.records = ct.records.filter(y => y.id !== r.id); },s.base);
-                    if (updated) { delete s.editing[r.id]; rememberRecord(s,updated,r.id); renderRecords(); reportStatus(); }
-                });
-                if (Object.hasOwn(s.editing, r.id)) editRecord();
-            }
-            filterRecords();
-        }
+// #include crm/contact/filter.js
+// #include crm/contact/records.js
         renderRecords();
 
-        // —— 全部客户的备份（资料只存在本机，请定期备份）——
-        const backup = make('details', null, body);
-        backup.className = 'crm-backup';
-        // 不再把展开状态写进网站自己的 localStorage（网站能看到这个键）：存到补丁自己的存储
-        chrome.storage.local.get('bt:crm:backup-open').then(r=>{backup.open=r['bt:crm:backup-open']===true;}).catch(()=>{});
-        backup.addEventListener('toggle',()=>{chrome.storage.local.set({'bt:crm:backup-open':backup.open}).catch(()=>{});});
-        make('summary', '全部客户 · 备份与导入', backup);
-        for (const [text, fn] of [['导出全部备份', () => exportData()], ['导入全部备份', importData], ['查看所有客户', showContactList]]) {
-            const b = make('button', text, backup);
-            b.type = 'button'; b.className = 'crm-btn small secondary';
-            b.addEventListener('click', fn);
-        }
-        const where = make('button', '资料保存位置 · 完整备份（含翻译设置和密钥）', backup);
-        where.type = 'button'; where.className = 'crm-btn small';
-        where.addEventListener('click', () => { try { chrome.runtime.sendMessage({ channel: '__bt_open_data_page_v1' }, () => void chrome.runtime.lastError); } catch {} });
-        make('small', '客户资料只保存在本机，不会上传。点上面的按钮可以看到具体保存在哪个文件夹，并导出给新电脑或同事。', backup).className = 'crm-small';
-        make('div', `已存储 ${Object.keys(loadAll()).length} 位客户`, body).className = 'crm-stats';
+// #include crm/contact/backup.js
 
         reportStatus();
         clock();

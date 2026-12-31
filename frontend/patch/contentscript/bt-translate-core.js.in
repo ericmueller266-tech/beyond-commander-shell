@@ -1,0 +1,63 @@
+/* 出海指挥舱 · 翻译公共代码（bt-translate-core）
+ * 网页聊天翻译（wbx-translate.js）、Signal 网页端（translation-service.js）和翻译准确性测试程序共用这一份：
+ *   - 判断一段话是不是中文（决定翻成哪种语言、混元用哪个模板）
+ *   - 腾讯混元 Hy-MT2 的提示词和参数（按官方说明 github.com/Tencent-Hunyuan/Hy-MT2）
+ *   - 各家 AI 的提示词和参数（每家按自己的官方建议写，规则一致）
+ *   - DeepL、微软、谷歌的请求参数
+ *   - 清理译文（去掉思考过程、标签；原文带引号时保留引号）
+ * 原生网页桥另有 C# 实现，口语词典由 tests/bridge-diff/generate-idioms.mjs 同步。
+ * 浏览器里挂在 globalThis.__btTranslateCore；Node 里是 CommonJS 模块。
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module && module.exports) module.exports = api;
+  else if (root) root.__btTranslateCore = api;
+})(typeof globalThis === "object" ? globalThis : undefined, function () {
+  "use strict";
+  const VERSION = "2026.11.25-2";
+
+// #include translation/languages.js
+  const sourceHint = (text) => (isChineseText(text) ? (isCantoneseText(text) ? "yue" : "zh-CN") : "");
+
+  // ===== 腾讯混元 Hy-MT2 1.8B（本机 llama-server） =====
+  const HYMT = {
+    url: "http://127.0.0.1:8991/v1/chat/completions",
+    model: "Hy-MT2-1.8B",
+    // 官方推荐：temperature 0.7、top_p 0.6、top_k 20、repetition_penalty 1.05、max_tokens 4096；模型没有默认 system 提示
+    sampling: { temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05 },
+    maxTokens: 4096,
+    backgroundChars: 2400,
+    backgroundItemChars: 600,
+    maxRefs: 8,
+  };
+// #include translation/idioms.js
+// #include translation/language-hints.js
+// #include translation/protected-tokens.js
+/* /BT_LOCAL_ACCURACY_V1 */
+// #include translation/hymt-request.js
+// #include translation/repetition.js
+  // 有的接口即使返回 200 和非空正文，仍会在整条响应或第一条候选上标记截断。
+// #include translation/completion.js
+
+// #include translation/hymt-response.js
+
+// #include translation/prompt-rules.js
+// #include translation/model-prompts.js
+
+// #include translation/model-parameters.js
+
+// #include translation/provider-requests.js
+
+// #include translation/clean-output.js
+
+  return {
+    VERSION, isCantoneseText,
+    HY_NAME_ZH, HY_NAME_EN, AI_NAME, aiTarget,
+    scriptStats, isChineseText, sourceHint,
+    HYMT, hymtPrompt, hymtBackground, hymtMaxTokens, hymtTimeout, hymtBody, hymtParse, hymtProblem, hymtTranslate, looksRepetitive, dialogueEcho, CHAT_IDIOMS, guessLanguages, idiomRefs, hymtRefs, protectedTokens, missingTokens,
+    modelFamily, aiPrompt, aiParams, paramRejected, paramsAllowed, rememberRejected,
+    DEEPL_TARGET, deeplBody,
+    EDGE_URL, EDGE_CODE, edgeQuery, edgeBody, edgeParse, googleQuery,
+    incompleteOutput, stripThinking, cleanOutput,
+  };
+});

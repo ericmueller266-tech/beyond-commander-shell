@@ -17,223 +17,19 @@ const PAGE_HOST = 'https://beyond-commander.invalid';
 const MANIFEST = globalThis.__btManifest || {};
 const TOP = (() => { try { return window.top === window; } catch { return false; } })();
 
-// ---------- 和指挥舱之间的队列 ----------
-// Keep delivery order across ordinary calls and id-less notifications.
-// A timed out request can be withdrawn in O(1) until the pump takes it.
-const queue = new Map(), pending = new Map();
-let wake = null, seq = 0;
-// 指挥舱最后一次来取请求的时间：超过 45 秒没来 = 指挥舱断开了（例如异常退出），聊天要锁住（输入锁会问这里）
-let lastPump = Date.now();
-function post(message) {
-  queue.set(message.id || message, message);
-  if (wake) { const w = wake; wake = null; w(); }
-}
-function takeBatch() {
-  const batch = Array.from(queue.values());
-  queue.clear();
-  return batch;
-}
-// #target web desktop
-let registration;
-// #endtarget
-globalThis.__btPump = reconnect => {
-  lastPump = Date.now();
-// #target web desktop
-  if (reconnect && TOP && registration && registration.data.url === location.origin) {
-    queue.delete(registration);
-    return Promise.resolve([registration, ...takeBatch()]);
-  }
-// #endtarget
-  return queue.size ? Promise.resolve(takeBatch()) : new Promise(resolve => {
-    const timer = setTimeout(() => { if (wake === go) wake = null; resolve([]); }, 20000);   // 心跳：指挥舱据此知道页面还在
-    const go = () => { clearTimeout(timer); resolve(takeBatch()); };
-    wake = go;
-  });
-};
-globalThis.__btReply = (id, ok, value) => {
-  const task = pending.get(id); if (!task) return;
-  pending.delete(id);
-  ok ? task.resolve(value) : task.reject(Object.assign(new Error(String(value || 'host error')), { fromHost: true }));
-};
-function host(op, data, timeout = 60000, signal) {
-  return new Promise((resolve, reject) => {
-    const id = ++seq;
-    function finish() {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-    }
-    function withdraw(error) {
-      if (!pending.delete(id)) return;
-      // A request already taken by the host cannot be recalled. Its late
-      // reply must not resolve another call after a reconnect.
-      queue.delete(id);
-      finish();
-      reject(error);
-    }
-    function abort() {
-      withdraw(signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
-    }
-    const timer = setTimeout(() => withdraw(new Error('指挥舱未响应（' + op + '）')), timeout);
-    pending.set(id, { resolve: v => { finish(); resolve(v); }, reject: e => { finish(); reject(e); } });
-    if (signal?.aborted) return abort();
-    signal?.addEventListener('abort', abort, {once:true});
-    post({ id, op, data });
-  });
-}
+// #include runtime/bridge.js
 
-// ---------- chrome.runtime.lastError ----------
-let lastError;
-function withCallback(promise, cb) {
-  if (typeof cb !== 'function') return promise;
-  promise.then(v => { lastError = undefined; try { cb(v); } finally { lastError = undefined; } },
-               e => { lastError = { message: String(e && e.message || e) }; try { cb(undefined); } finally { lastError = undefined; } });
-}
-const events = () => {
-  const list = new Set();
-  return { list, addListener: f => list.add(f), removeListener: f => list.delete(f), hasListener: f => list.has(f), hasListeners: () => list.size > 0 };
-};
-const clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+// #include runtime/callbacks.js
 
 // ---------- chrome.storage ----------
 // #include core/storage-events.js
-function normKeys(keys) {
-  if (keys == null) return { all: true, list: [], defaults: {} };
-  if (typeof keys === 'string') return { list: [keys], defaults: {} };
-  if (Array.isArray(keys)) return { list: keys.map(String), defaults: {} };
-  if (typeof keys === 'object') return { list: Object.keys(keys), defaults: keys };
-  return { list: [], defaults: {} };
-}
-const local = {
-  get(keys, cb) {
-    const k = typeof keys === 'function' ? (cb = keys, null) : keys, n = normKeys(k);
-    return withCallback(host('storage.get', { all: !!n.all, keys: n.list }).then(found => {
-      const out = {};
-      for (const key of n.all ? Object.keys(found || {}) : n.list) {
-        if (found && Object.prototype.hasOwnProperty.call(found, key)) out[key] = found[key];
-        else if (Object.prototype.hasOwnProperty.call(n.defaults, key)) out[key] = clone(n.defaults[key]);
-      }
-      return out;
-    }), cb);
-  },
-  set(items, cb) { return withCallback(host('storage.set', { items: clone(items) || {} }).then(() => undefined), cb); },
-  remove(keys, cb) { return withCallback(host('storage.remove', { keys: [].concat(keys).map(String) }).then(() => undefined), cb); },
-  clear(cb) { return withCallback(host('storage.clear', {}).then(() => undefined), cb); },
-  getKeys(cb) { return withCallback(host('storage.keys', {}), cb); },
-  getBytesInUse(keys, cb) { const k = typeof keys === 'function' ? (cb = keys, null) : keys; return withCallback(host('storage.bytes', { keys: k == null ? null : [].concat(k).map(String) }), cb); },
-  QUOTA_BYTES: 1e12
-};
-// 会话存储：只在本页有效（原扩展里是“浏览器开着就在”，这里用到的都是本页自己的状态）
-const sessionData = new Map();
-const session = {
-  async get(keys) { const n = normKeys(keys), out = {}; for (const key of n.all ? sessionData.keys() : n.list) { if (sessionData.has(key)) out[key] = clone(sessionData.get(key)); else if (key in n.defaults) out[key] = clone(n.defaults[key]); } return out; },
-  async set(items) { const changes = {}; for (const [k, v] of Object.entries(items || {})) { changes[k] = { oldValue: clone(sessionData.get(k)), newValue: clone(v) }; sessionData.set(k, clone(v)); } fire(changes, 'session'); },
-  async remove(keys) { const changes = {}; for (const k of [].concat(keys)) if (sessionData.has(k)) { changes[k] = { oldValue: sessionData.get(k) }; sessionData.delete(k); } if (Object.keys(changes).length) fire(changes, 'session'); },
-  async clear() { const keys = [...sessionData.keys()]; return session.remove(keys); }
-};
+// #include runtime/storage.js
 
-// ---------- chrome.runtime：消息和端口（发送方和接收方都在本页） ----------
-const onMessage = events(), onConnect = events();
-const tabId = Math.floor(Math.random() * 1e9) + 1;
-const documentId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).replace(/-/g, '').toUpperCase();
-const tabInfo = () => ({ id: tabId, index: 0, windowId: 1, active: !document.hidden, highlighted: true, pinned: false, incognito: false,
-  status: document.readyState === 'complete' ? 'complete' : 'loading', url: location.href, title: document.title, discarded: false, frozen: false });
-const sender = () => ({ id: EXT_ID, url: location.href, origin: location.origin, frameId: TOP ? 0 : 1, documentId, tab: tabInfo() });
+// #include runtime/messages.js
 
-function sendMessage(...args) {
-  let cb; if (typeof args[args.length - 1] === 'function') cb = args.pop();
-  const message = args.length > 1 && typeof args[0] === 'string' ? args[1] : args[0];
-  const p = new Promise((resolve, reject) => {
-    // 和浏览器一样异步投递
-    setTimeout(() => {
-      const msg = clone(message), from = sender();
-      let answered = false, waiting = false;
-      const reply = v => { if (answered) return; answered = true; resolve(clone(v)); };
-      for (const f of [...onMessage.list]) {
-        let r; try { r = f(msg, from, reply); } catch (e) { console.error('[bt] message listener', e); continue; }
-        if (answered) return;
-        if (r === true) waiting = true;
-        else if (r && typeof r.then === 'function') { waiting = true; r.then(reply, e => { if (!answered) { answered = true; reject(e); } }); }
-      }
-      if (!answered && !waiting) reject(new Error('Could not establish connection. Receiving end does not exist.'));
-    }, 0);
-  });
-  return withCallback(p, cb);
-}
-function makePortPair(name) {
-  const a = { name, sender: undefined, onMessage: events(), onDisconnect: events() }, b = { name, sender: sender(), onMessage: events(), onDisconnect: events() };
-  let open = true;
-  const link = (from, to) => {
-    from.postMessage = m => {
-      if (!open) throw new Error('Attempting to use a disconnected port object');
-      const copy = clone(m);
-      setTimeout(() => { if (open) for (const f of [...to.onMessage.list]) { try { f(copy, to); } catch (e) { console.error('[bt] port listener', e); } } }, 0);
-    };
-    from.disconnect = () => {
-      if (!open) return; open = false;
-      setTimeout(() => { for (const f of [...to.onDisconnect.list]) { try { f(to); } catch {} } }, 0);
-    };
-  };
-  link(a, b); link(b, a);
-  return [a, b];
-}
-function connect(...args) {
-  const info = args.find(x => x && typeof x === 'object') || {};
-  const [mine, theirs] = makePortPair(String(info.name || ''));
-  setTimeout(() => {
-    if (!onConnect.list.size) { mine.disconnect(); return; }
-    for (const f of [...onConnect.list]) { try { f(theirs); } catch (e) { console.error('[bt] connect listener', e); } }
-  }, 0);
-  return mine;
-}
+// #include runtime/fetch.js
 
-// ---------- 后台代码用的 fetch：跨站请求交给指挥舱发（本机网络），同站请求照旧在网页里发 ----------
-const b64ToBytes = b64 => { const s = atob(b64 || ''), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
-const bytesToB64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 24576) s += String.fromCharCode(...bytes.subarray(i, i + 24576)); return btoa(s); };
-async function bgFetch(input, init = {}) {
-  const req = input instanceof Request ? input : null;
-  const url = new URL(req ? req.url : String(input), location.href);
-  if (url.origin === EXT_ORIGIN) return new Response('', { status: 404 });
-  if (url.origin === PAGE_HOST) return fetch(url.href, init);   // 补丁自己的文件
-  if (url.protocol === 'blob:' || url.protocol === 'data:' || url.origin === location.origin) return fetch(input, init);
-  const signal = init.signal || req?.signal;
-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-  const headers = {};
-  new Headers(init.headers || req?.headers || {}).forEach((v, k) => { headers[k] = v; });
-  let body = init.body;
-  if (body != null && typeof body !== 'string') body = bytesToB64(new Uint8Array(await new Response(body).arrayBuffer()));
-  const result = await host('fetch', { url: url.href, method: String(init.method || req?.method || 'GET').toUpperCase(), headers,
-    body: body == null ? null : body, bodyB64: body != null && typeof init.body !== 'string', redirect: init.redirect || 'follow' }, 130000, signal);
-  const status = result.status >= 200 && result.status <= 599 ? result.status : 502;
-  const res = new Response([101, 204, 205, 304].includes(status) ? null : b64ToBytes(result.body), { status, statusText: result.statusText || '', headers: result.headers || {} });
-  Object.defineProperty(res, 'url', { value: result.url || url.href });
-  return res;
-}
-
-// ---------- chrome.scripting / chrome.debugger / chrome.tabs ----------
-const scripting = {
-  async executeScript(o) {
-    if (!o || !o.func) return [];                    // 补装脚本文件：注入版里脚本一开始就在，不需要
-    if (o.world === 'MAIN') {
-      const result = await host('execMain', { src: String(o.func), args: clone(o.args || []) });
-      return [{ frameId: 0, documentId, result }];
-    }
-    return [{ frameId: 0, documentId, result: await o.func(...(o.args || [])) }];
-  },
-  async registerContentScripts() {}, async updateContentScripts() {}, async unregisterContentScripts() {}, async getRegisteredContentScripts() { return []; }
-};
-const debuggerApi = {
-  attach(target, version, cb) { const p = Promise.resolve(); return withCallback(p, cb); },
-  detach(target, cb) { return withCallback(Promise.resolve(), cb); },
-  sendCommand(target, method, params, cb) { return withCallback(host('dbg', { method, params: clone(params || {}) }), cb); }
-};
-const tabs = {
-  get(id, cb) { return withCallback(Promise.resolve(tabInfo()), cb); },
-  getCurrent(cb) { return withCallback(Promise.resolve(tabInfo()), cb); },
-  query(q, cb) { return withCallback(Promise.resolve([tabInfo()]), cb); },
-  update(id, props, cb) { if (props && props.url) location.href = String(props.url); return withCallback(Promise.resolve(tabInfo()), cb); },
-  create(props, cb) { return withCallback(host('openUrl', { url: String(props && props.url || '') }).then(() => ({})), cb); },
-  onRemoved: events(), onActivated: events(), onUpdated: events()
-};
+// #include runtime/apis.js
 
 const chromeShim = {
   runtime: {
@@ -249,76 +45,9 @@ const chromeShim = {
 };
 globalThis.chrome = chromeShim;
 
-// 指挥舱自己的页面（工作台、翻译数据页）：页面脚本在网页环境里，没有扩展接口。
-// 网页环境里的小转接（bundle-main.js）用 DOM 事件把调用传过来，这里代为执行。只在这个地址上启用。
-if (location.origin === PAGE_HOST && TOP) {
-  document.addEventListener('bt-page-call', async e => {
-    let req; try { req = JSON.parse(e.detail); } catch { return; }
-    let ok = true, value;
-    try {
-      const a = req.args || [];
-      if (req.api === 'storage.get') value = await local.get(a[0] == null ? null : a[0]);
-      else if (req.api === 'storage.set') value = await local.set(a[0] || {});
-      else if (req.api === 'storage.remove') value = await local.remove(a[0]);
-      else if (req.api === 'sendMessage') value = await sendMessage(a[0]);
-      else throw new Error('不支持的调用');
-    } catch (err) { ok = false; value = String(err && err.message || err); }
-    document.dispatchEvent(new CustomEvent('bt-page-reply', { detail: JSON.stringify({ id: req.id, ok, value: value === undefined ? null : value }) }));
-  });
-  onChanged.addListener((changes, area) => document.dispatchEvent(new CustomEvent('bt-page-storage', { detail: JSON.stringify({ changes, area }) })));
-}
+// #include runtime/shell.js
 
-// 指挥舱推过来的事件：同一个浏览器环境里任何网页改了存储，所有网页都会收到
-globalThis.__btEvent = (type, data) => {
-// #target web desktop
-  if (type === 'storage') return fire(data || {}, 'local');
-// #endtarget
-// #target compat
-  if (type === 'storage') fire(data || {}, 'local');
-// #endtarget
-};
-
-// ---------- 补丁插入的 <style>：网站的内容安全策略（CSP）不允许内联样式时会被拦，还会把违规报告发给网站 ----------
-// 扩展的隔离环境不受网页 CSP 管，注入的隔离环境受管。办法：补丁建的 <style> 改成浏览器不当样式处理的类型（不触发 CSP），
-// 内容放进“可构造样式表”（document.adoptedStyleSheets，不受 CSP 管）；元素还在原处，补丁原来按 id 找它、改它的写法都照旧。
-const bridged = new Set();
-function rootFor(el) { const r = el.isConnected ? el.getRootNode() : null; return r && 'adoptedStyleSheets' in r ? r : null; }
-function syncStyles() {
-  for (const b of bridged) {
-    const el = b.element.deref();
-    const root = el ? rootFor(el) : null;
-    if (!el) bridged.delete(b);
-    if (root !== b.root) {
-      if (b.root) try { b.root.adoptedStyleSheets = b.root.adoptedStyleSheets.filter(x => x !== b.sheet); } catch {}
-      if (root) try { root.adoptedStyleSheets = [...root.adoptedStyleSheets, b.sheet]; } catch {}
-      b.root = root;
-    }
-  }
-}
-function bridgeStyle(el) {
-  if (el.ownerDocument !== document) return el;   // 别的文档（框架里）照旧
-  try { el.type = 'text/bt-css'; } catch { return el; }
-  // 弹窗关闭后允许回收临时样式。仍由组件持有的样式重新挂载时需要继续同步。
-  const element = typeof WeakRef === 'function' ? new WeakRef(el) : { deref: () => el };
-  const b = { element, sheet: new CSSStyleSheet(), root: null, text: null };
-  const sync = () => { const t = el.textContent || ''; if (t !== b.text) { b.text = t; try { b.sheet.replaceSync(t); } catch {} } };
-  sync();
-  new MutationObserver(() => { sync(); syncStyles(); }).observe(el, { childList: true, characterData: true, subtree: true });
-  bridged.add(b);
-  return el;
-}
-{
-  const create = Document.prototype.createElement;
-  Document.prototype.createElement = function (tag, options) {
-    const el = create.call(this, tag, options);
-    return String(tag).toLowerCase() === 'style' ? bridgeStyle(el) : el;
-  };
-  // 插进 / 移出页面时跟着挂上 / 摘下样式表（插入时不触发元素自身的变化，这里定时对一下，元素很少）
-  const watch = new MutationObserver(syncStyles);
-  const start = () => { if (document.documentElement) watch.observe(document.documentElement, { childList: true, subtree: true }); };
-  document.documentElement ? start() : document.addEventListener('readystatechange', start, { once: true });
-  setInterval(syncStyles, 1000);
-}
+// #include runtime/styles.js
 
 // ---------- 网址匹配（manifest 的 matches 写法） ----------
 // 和 Chrome 一样：写法里没写端口的，任何端口都算。例如 http://127.0.0.1/* 也要匹配 Signal 页面 http://127.0.0.1:7790/…
@@ -351,34 +80,7 @@ function runMatching() {
     if (g.needsBackground && !backgroundRan && background && TOP) { backgroundRan = true; runFiles(background); }
     runFiles(g.files);
   }
-  if(any && TOP && !globalThis.__btImeStateInstalled){
-    globalThis.__btImeStateInstalled=true;
-    // Only the IME busy flag crosses the bridge. Never send composition text.
-    let imeBusy=false,imeLast=0;
-    function imeState(active){
-      const now=performance.now();
-      if(active===imeBusy&&(!active||now-imeLast<1000))return;
-      imeBusy=active;imeLast=now;
-      post({id:0,op:'imeState',data:{active}});
-    }
-    for(const name of ['compositionstart','compositionupdate','compositionend']){
-      document.addEventListener(name,e=>{
-        // Chromium may mark the final compositionend untrusted after a trusted start.
-        if(name==='compositionend'){if(imeBusy)imeState(false);}
-        else if(e.isTrusted&&document.hasFocus())imeState(true);
-      },true);
-    }
-    window.addEventListener('blur',()=>imeState(false));
-    window.addEventListener('pagehide',()=>imeState(false));
-  }
-// #target web desktop
-  registration = any ? { id: 0, op: 'hello', data: { url: location.origin } } : null;
-  if (registration) post(registration);
-// #endtarget
-// #target compat
-  if (any) post({ id: 0, op: 'hello', data: { url: location.origin } });
-// #endtarget
-}
+// #include runtime/ime.js
 let lastHref = '';
 function watchUrl() {
   if (location.href === lastHref) return;

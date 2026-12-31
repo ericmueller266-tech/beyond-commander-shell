@@ -1,0 +1,48 @@
+(()=>{
+ 'use strict';
+ let dismiss,clearAttachment;
+ globalThis.closeBeyondMediaDraft=()=>dismiss?.();
+ function node(tag,text,parent){const el=document.createElement(tag);if(text!==null)el.textContent=text;parent?.append(el);return el;}
+ // 照片式片段选择（和 Signal 的同一份，见 tools/signal-media-clip.cjs）
+// #media-trimmer
+ function button(parent,label,fn){const b=node('button',label,parent);b.type='button';b.onclick=fn;return b;}
+// #include media/draft-target.js
+// #include media/whatsapp-attachment.js
+ // 所有接入的网站（WhatsApp 另有专门流程）：把文件交给网页自己的附件入口，像手动选了文件一样出现在输入框上方的附件预览里。
+ // 预览可能是画布或来自服务器。文件已经交给页面，或页面接管了粘贴时，不能因没看到 blob 又添加一遍。
+ const blobMedia=()=>new Set(document.querySelectorAll('img[src^="blob:"],video[src^="blob:"],video source[src^="blob:"],[style*="blob:"]'));
+// #include media/attachment.js
+ globalThis.openBeyondMediaDraft=function(options){
+   if(dismiss){dismiss();return;}
+   if(location.hostname==='web.whatsapp.com'){
+     const resolveEditor=bindWhatsAppDraft();
+     options={...options,resolveEditor,current:()=>!!resolveEditor()&&options.guardReady()};
+   }
+   const {ui,onClose}=options,root=node('section',null,ui);root.id='bt-media-drawer';root.dataset.trOwned='1';root.ariaLabel='18禁媒体';
+   const header=node('header',null,root);node('strong','18禁',header);const close=button(header,'关闭',()=>dismiss?.());close.ariaLabel='关闭媒体栏';
+   const form=node('form',null,root),input=node('input',null,form);input.type='search';input.placeholder='搜索视频或 GIF';input.ariaLabel='搜索媒体';const search=button(form,'搜索',()=>list());form.onsubmit=e=>{e.preventDefault();void list();};
+   const sources=node('div',null,root);sources.className='bt-media-sources';
+   const pick=node('select',null,root);pick.ariaLabel='媒体库账号';pick.hidden=true;
+   const info=node('p','正在连接媒体库…',root);info.setAttribute('role','status');
+   const grid=node('div',null,root);grid.className='bt-media-grid';
+   const preview=node('div',null,root);preview.className='bt-media-preview';preview.hidden=true;
+   const more=button(root,'加载更多',()=>list(true));more.hidden=true;
+   let account=0,src='rg',offset=0,revision=0,view=0,closed=false,loading=false,connected=false,formatBusy=false;
+   const urls=[],buttons=new Map();let playerUrl=null;
+// #include media/connection.js
+   function resetPreview(){view++;formatBusy=false;preview.querySelector('video')?.pause();preview.replaceChildren();preview.hidden=true;if(playerUrl){URL.revokeObjectURL(playerUrl);playerUrl=null;}grid.hidden=false;}
+   function releaseGrid(){for(const u of urls.splice(0))URL.revokeObjectURL(u);grid.replaceChildren();}
+   function cleanup(){if(closed)return;closed=true;revision++;disconnect();resetPreview();releaseGrid();document.removeEventListener('keydown',escape,true);root.remove();dismiss=null;onClose();}
+   function escape(e){if(e.key==='Escape'&&root.contains(document.activeElement)){e.preventDefault();e.stopPropagation();if(!preview.hidden)back();else cleanup();}}
+   dismiss=cleanup;document.addEventListener('keydown',escape,true);
+   function back(){resetPreview();info.textContent=grid.children.length?'选择素材预览':'';more.hidden=!more.dataset.next;}
+// #include media/selection.js
+// #include media/grid.js
+// #include media/connect.js
+   for(const [id,label] of [['rg','RedGIFs'],['ph','Pornhub'],['gp','GIPHY'],['recent','常用']]){
+     const b=button(sources,label,()=>{src=id;for(const [k,tab] of buttons)tab.setAttribute('aria-pressed',String(k===src));input.disabled=src==='recent';search.disabled=input.disabled;void list();});
+     b.setAttribute('aria-pressed',String(id===src));buttons.set(id,b);}
+   pick.onchange=()=>{if(pick.value==='')return;account=Number(pick.value);void list();};
+   input.focus();void connect();
+ };
+})();

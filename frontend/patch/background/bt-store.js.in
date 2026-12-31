@@ -1,0 +1,87 @@
+/* Beyond storage coordinator v4.1: one queue for acknowledged, conflict-aware writes. */
+(() => {
+'use strict';
+const CRM = 'gm:crm:wa-crm-data';
+const fields = ['name','phone','job','platformId','email','notes','timezone','city','siteLabel'];
+const safe = key => typeof key === 'string' && key.length > 0 && key.length < 100000 && !['__proto__','prototype','constructor'].includes(key);
+const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const copy = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+// #include storage/contacts.js
+// #include storage/settings.js
+// #include storage/history.js
+function create(area) {
+  let tail=Promise.resolve(), pending=0;
+// #include storage/crm.js
+  async function execute(m, origin, storage=area) {
+    if (!object(m) || JSON.stringify(m).length > 50*1024*1024) throw Error('保存内容无效或过大');
+// #include storage/aliases.js
+// #include storage/mutations.js
+    if(['bubble-read','bubble-save','bubble-seed'].includes(m.op)){
+      if(!safe(m.key)||m.op!=='bubble-read'&&(typeof m.text!=='string'||m.text.length>200000))throw Error('气泡记录无效');
+      const ek='bt:cache:epoch:'+origin;
+      if((Number((await storage.get(ek))[ek])||0)!==m.epoch)return {};
+      if(m.op==='bubble-read')return {text:await bubbleHistory(origin,'read',m.key)};
+      if(m.op==='bubble-seed'&&await bubbleHistory(origin,'read',m.key))return {};
+      await bubbleHistory(origin,'save',m.key,m.text);return {};
+    }
+    if(m.op==='cache-clear'&&typeof indexedDB!=='undefined')await bubbleHistory(origin,'clear');
+    if (m.op === 'cache-merge' || m.op === 'cache-clear') {
+      const key='gm:translate:chat-tr-bubble-cache:'+origin, epochKey='bt:cache:epoch:'+origin;
+      const state=await storage.get([key,epochKey]), epoch=Number(state[epochKey])||0;
+      if (m.op==='cache-clear') {await storage.set({[key]:{},[epochKey]:epoch+1});return {value:{},epoch:epoch+1};}
+      if (m.epoch!==epoch) return {value:state[key]||{},epoch,stale:true};
+      if (!object(m.entries)) throw Error('缓存格式错误');
+      const all=object(state[key])?copy(state[key]):{};
+      for (const [k,v] of Object.entries(m.entries)) {
+        if (!safe(k) || !object(v) || typeof v.text!=='string' || v.text.length>200000 || !Number.isFinite(v.t)) throw Error('缓存条目无效');
+        if (!Object.hasOwn(all,k) || (!m.preferExisting && (Number(all[k].t)||0)<=v.t)) all[k]=v;
+      }
+      const keys=Object.keys(all).sort((a,b)=>(Number(all[b].t)||0)-(Number(all[a].t)||0));
+      for (const k of keys.slice(800)) delete all[k];
+      await storage.set({[key]:all});return {value:all,epoch};
+    }
+    if (m.op === 'settings') {
+      const key='gm:translate:chat-tr-all-v3:'+origin,state=await storage.get(key);
+      if (!object(m.base) || !object(m.next)) throw Error('设置格式错误');
+      const value=patchSettings(state[key],m.base,m.next);await storage.set({[key]:value});return {value};
+    }
+    // Data page import: replace whole translation-settings objects for the given sites.
+    if (m.op === 'settings-replace') {
+      if (!object(m.sites)) throw Error('设置格式错误');
+      const out={};
+      for (const [site,v] of Object.entries(m.sites)) {
+        if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(site) || !object(v)) throw Error('设置包含无效站点');
+        out['gm:translate:chat-tr-all-v3:'+site]=copy(v);
+      }
+      await storage.set(out);return {sites:Object.keys(m.sites)};
+    }
+    if (m.op==='theme' && ['dark','light','auto'].includes(m.value)) {await storage.set({'gm:crm:wa-crm-theme':m.value});return {value:m.value};}
+    throw Error('未知保存操作');
+  }
+  function enqueue(run) {
+    if (pending>=128) return Promise.reject(Error('保存队列繁忙，请稍后重试'));
+    pending++;
+    const work=tail.then(run);tail=work.catch(()=>{});
+    return work.finally(()=>{pending--;});
+  }
+  // 一次读取的快照同时用于合并、撤销和回填本机设置。所有校验成功后只提交一次。
+  async function applyPack(prepare) {
+    const {state:all,save}=await readCrm(area,null),changes={},remove=[];
+    const pendingArea={
+      get:key=>({[key]:all[key]}),
+      set:items=>Object.assign(changes,items)
+    };
+    const stage=request=>execute(request,'beyond-data-page',pendingArea);
+    const result=await prepare({all,changes,remove,stage,importContact});
+    // 空列表也需传递，宿主据此校验整包版本，包含翻译设置在内。
+    await save(changes,remove);
+    return result;
+  }
+  return {
+    request:(m,origin)=>enqueue(()=>execute(m,origin)),
+    applyPack:prepare=>enqueue(()=>applyPack(prepare))
+  };
+}
+globalThis.BTStorage={create,contact,applyContactDelta,patchSettings};
+})();

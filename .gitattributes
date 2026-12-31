@@ -17,3 +17,4 @@ installer/signal-isolated-context.patch text eol=lf
 installer/SignalUpdateWatch.ps1 text eol=lf
 installer/SignalImport.ps1 text eol=lf
 frontend/** text=auto eol=lf
+tools/media-trimmer.cjs text eol=lf

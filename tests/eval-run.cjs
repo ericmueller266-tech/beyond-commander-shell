@@ -10,12 +10,14 @@ const path = require('node:path');
 test('evaluation preserves raw rows, checks resume identity and rejects invalid shards offline', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evaluation-'));
   t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const core = path.join(root, 'bt-translate-core.js');
+  fs.writeFileSync(core, require('../tools/frontend-source.cjs').read('contentscript/bt-translate-core.js'));
   const mock = path.join(root, 'offline.cjs');
   fs.writeFileSync(mock, "globalThis.fetch=async()=>new Response(JSON.stringify([[['fixture']]]));");
   const file = path.join(root, 'raw.data');
   const run = (...args) => spawnSync(process.execPath, [
     '--require', mock, 'eval/run.mjs', '--channel', 'google', '--version', 'before',
-    '--out', file, '--core', 'frontend/patch/contentscript/bt-translate-core.js',
+    '--out', file, '--core', core,
     '--limit', '1', '--pace', '0', ...args
   ], {encoding:'utf8', cwd:path.resolve(__dirname,'..')});
   const first = run();

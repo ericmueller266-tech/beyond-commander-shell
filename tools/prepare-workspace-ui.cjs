@@ -134,7 +134,7 @@ function installChatClocks() {
    if(start<0||mark<start||!s.includes('var(--sa-adult)'))throw Error('Signal media icon changed');
    return s.slice(0,start)+s.slice(mark).replaceAll('var(--sa-adult)','currentColor');
  });
- const phoneShot=fs.readFileSync(path.join(__dirname,'../frontend/core/phone-shot.js'),'utf8');
+ const phoneShot=require('./frontend-source.cjs').staticSource('core/phone-shot.js')+'\n';
  edit(signal+'image-editor.js',s=>{
    const insert='    // option rows';
    const done='finish(new File([blob], name, { type, lastModified: Date.now() }));';
