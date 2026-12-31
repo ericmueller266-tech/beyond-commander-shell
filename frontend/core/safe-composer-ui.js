@@ -64,15 +64,25 @@ function needsPictographs(value){
     }catch{return true;}
 }
 function composerGlyphCheck(field,layout){
-    let pending;
+    let pending,expires;
     function load(){
         pictographsRequested=true;
         void loadComposerPictographs(layout);
     }
-    function check(){
+    function check(deadline){
         pending=undefined;
         // Read the current field only. No old draft is retained by an idle task.
-        if(!pictographsRequested && field.isConnected && needsPictographs(field.value))load();
+        if(pictographsRequested || !field.isConnected || !/[\ud83c-\ud83e]/.test(field.value))return;
+        // Cold fallback lookup can consume most of a frame. Skip short idle
+        // slices without extending the first request's deadline on each edit.
+        if(deadline && !deadline.didTimeout && deadline.timeRemaining()<12){
+            const left=Math.ceil(expires-performance.now());
+            if(left>0){
+                pending=requestIdleCallback(check,{timeout:left});
+                return;
+            }
+        }
+        if(needsPictographs(field.value))load();
     }
     function cancel(){
         if(pending!==undefined)cancelIdleCallback(pending);
@@ -88,7 +98,10 @@ function composerGlyphCheck(field,layout){
             // rapid edits and bound the wait even during continuous scrolling.
             if(pending===undefined){
                 if(typeof requestIdleCallback!=='function' || typeof cancelIdleCallback!=='function')check();
-                else pending=requestIdleCallback(check,{timeout:80});
+                else {
+                    expires=performance.now()+80;
+                    pending=requestIdleCallback(check,{timeout:80});
+                }
             }
             return;
         }
