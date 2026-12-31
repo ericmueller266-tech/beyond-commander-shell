@@ -82,7 +82,7 @@
                     // No deletion or intervening edit means the exact empty read
                     // above still describes the replacement target. Never reuse it
                     // across an IME wait, a recovered draft or a changed surface.
-                    const empty=reuseEmpty && !read(el).occupied ? s : await clearWebDraft(el,s,current,handoff);
+                    const empty=reuseEmpty ? s : await clearWebDraft(el,s,current,handoff);
                     if(ime)await waitForInput();
                     if(!current())throw Error();
                     const afterClear=read(el);
@@ -111,10 +111,8 @@
                 writeTarget=text;
                 failure='网页正文核对失败';
                 if(!writeChecked && !await gate.verify(el,text,cfg.lang))throw Error();
-                if(!current() || readSendEditor(el,'visible')!==text)throw Error();
-                observed=value(el);
-                editRev++;
-                translated={...snapshot(el,true,s.safe),verified:true,original:source,approvedBody:text,
+                if(!current())throw Error();
+                translated={...captureWritten(el,text,s.safe),verified:true,original:source,approvedBody:text,
                     safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,
                     commitProof:committed && commitProof,waitForComposition:waitForInput,
                     onDispatch:button=>{
