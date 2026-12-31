@@ -22,7 +22,11 @@ const UI = path.resolve(process.argv[2]);
     window.__ls = {}; window.__S = S; window.__menus = []; window.__picks = [];
     const fn = (name) => (...args) => {
       if (name === 'nav') window.__navCall=args;
-      if (name === 'popupMenu') { window.__menus.push(args[0]); return Promise.resolve(window.__picks.shift() ?? null); }
+      if (name === 'popupMenu') {
+        window.__menus.push(args[0]);
+        window.__point = args.slice(1,3);
+        return Promise.resolve(window.__picks.shift() ?? null);
+      }
       return Promise.resolve(name === 'state' ? S : null);
     };
     window.bt = new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : k === 'on' ? (ch, f) => { window.__ls[ch] = f; } : fn(k)) });
@@ -93,6 +97,12 @@ const UI = path.resolve(process.argv[2]);
   await page.evaluate(() => window.__picks.push('add:America/New_York'));
   await clock.click(); await page.waitForTimeout(100);
   const menu = await page.evaluate(() => window.__menus.at(-1));
+  assert.deepEqual(await page.evaluate(() => window.__point), await clock.evaluate(button => {
+    const r = button.getBoundingClientRect();
+    return [Math.round(r.right - 8), Math.round(r.bottom + 4)];
+  }), 'the clock anchors its own popup');
+  await page.evaluate(() => ctxMenu([{id:'other',label:'Other'}]));
+  assert.deepEqual(await page.evaluate(() => window.__point), [40,80], 'the clock cannot move another menu');
   assert.ok(menu.some(i => i.id === 'add' && i.sub.some(g => g.sub && g.sub.some(z => z.label === '纽约'))), '菜单里能添加纽约');
   await shows('America/New_York', '换成纽约时间');
   assert.match(await clock.getAttribute('title'), /^纽约 /);

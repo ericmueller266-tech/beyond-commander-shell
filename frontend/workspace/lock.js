@@ -32,7 +32,7 @@ function renderLock(s) {
   if (on === lockShown) return;
   lockShown = on;
   $('lock').hidden = !on;
-  if (on) { menuClose?.(null); lockReset(); setTimeout(() => { if (lockShown) lockPin.focus(); }, 30); }
+  if (on) { closeMenu(); lockReset(); setTimeout(() => { if (lockShown) lockPin.focus(); }, 30); }
   else lockReset();
 }
 async function tryUnlock(pin) {

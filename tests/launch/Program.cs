@@ -1546,8 +1546,31 @@ internal static partial class Core
         finally { File.Delete(file); }
     }
 
+    static void CheckNavIconCache()
+    {
+        var icons = new NavIconCache();
+        const string url = "https://tabs.invalid/a";
+        string host = NavIconCache.Host(url);
+        if (icons.NeedsIcon(NavIconCache.Host("about:blank"), 0) || !icons.NeedsIcon(host, 0))
+            throw new Exception("navbar icon origin");
+        icons.Remember(host, "", 10);
+        if (icons.NeedsIcon(host, 600009) || !icons.NeedsIcon(host, 600010))
+            throw new Exception("navbar icon retry window");
+        icons.Remember(host, "icon", 600011);
+        if (icons.ForUrl("https://tabs.invalid/b") != "icon" || icons.ForUrl("https://tabs.invalid:8443/b") != "" ||
+            icons.NeedsIcon(host, 1200011) || new NavIconCache().ForUrl(url) != "")
+            throw new Exception("navbar icon isolation");
+        for (int i = 0; i < 200; ++i) icons.Remember($"host{i}.invalid", "value", 600012);
+        if (icons.ForUrl(url) != "" || icons.ForUrl("https://host0.invalid") != "value")
+            throw new Exception("navbar icon eviction");
+        icons.Remember("later.invalid", "new", 2400013);
+        if (icons.ForUrl("https://host199.invalid") != "" || icons.ForUrl("https://later.invalid") != "new")
+            throw new Exception("navbar icon expiry");
+    }
+
     static void CheckDownloadList(MainForm owner)
     {
+        CheckNavIconCache();
         CheckDownloadBubble();
         var dir=Directory.CreateTempSubdirectory("download-list-");
         var conn=new Cdp(_=>{}){downloadFolder=dir.FullName};
@@ -1607,11 +1630,11 @@ internal static partial class Core
             if(!CanShowDownloads(conn)||DownloadRows(conn).AsArray().Count!=2)
                 throw new Exception("missing files after unlock");
             var selected=conn.recentDownloads[0];
-            if(selected.Id!=second || DownloadLocation(selected.Path).Arguments!="/select,\""+Path.Combine(dir.FullName,"fixture (1).txt")+"\""
+            if(selected.Id!=second || DownloadFiles.DownloadLocation(selected.Path).Arguments!="/select,\""+Path.Combine(dir.FullName,"fixture (1).txt")+"\""
                 || downloadMenu!=null || menuDone!=null || !W.IsWindowEnabled(owner.Handle))
                 throw new Exception("manual selection must use the final filename only");
             File.Move(selected.Path,Path.Combine(dir.FullName,"moved.txt"));
-            try { DownloadLocation(selected.Path);throw new Exception("missing item opened an unrelated path"); }
+            try { DownloadFiles.DownloadLocation(selected.Path);throw new Exception("missing item opened an unrelated path"); }
             catch(FileNotFoundException) {}
             string live=Begin();
             for(int i=0;i<32;i++)Progress(Begin(),"canceled");
@@ -1772,17 +1795,17 @@ internal static partial class Core
             var files=Enumerable.Range(1,4).AsParallel().Select(i=>{
                 var id=Guid.NewGuid().ToString("D");
                 File.WriteAllText(Path.Combine(work,id),i.ToString());
-                return FinishDownload(work,id,"同名 文件.txt");
+                return DownloadFiles.FinishDownload(work,id,"同名 文件.txt");
             }).ToArray();
             if(files.Distinct().Count()!=4||files.Select(File.ReadAllText).Distinct().Count()!=4)throw new Exception("download collision");
             foreach(var completed in files){
-                var locate=DownloadLocation(completed);
+                var locate=DownloadFiles.DownloadLocation(completed);
                 if(locate.UseShellExecute || Path.GetFileName(locate.FileName)!="explorer.exe" ||
                    locate.Arguments!="/select,\""+completed+"\"")throw new Exception("must select the final file without running it");
             }
-            try{DownloadLocation(Path.Combine(work,"missing"));throw new Exception("selected missing file");}
+            try{DownloadFiles.DownloadLocation(Path.Combine(work,"missing"));throw new Exception("selected missing file");}
             catch(FileNotFoundException){}
-            try{FinishDownload(work,Guid.NewGuid().ToString("D"),@"..\bad.txt");throw new Exception("download path escaped");}
+            try{DownloadFiles.FinishDownload(work,Guid.NewGuid().ToString("D"),@"..\bad.txt");throw new Exception("download path escaped");}
             catch(InvalidDataException){}
             var path=Path.Combine(work,"config.json");
             File.WriteAllText(path,new Config{downloadFolder=work}.Serialize());
@@ -1810,7 +1833,7 @@ internal static partial class Core
         string tag=$"https://github.com/{PublicRepo}/releases/tag/build-571";
         if(ReleaseTag(new Uri(tag))!=571||ReleaseTag(new Uri(tag+"?tag=5"))!=0||ReleaseTag(new Uri(tag.Replace("github.com","example.com")))!=0)
             throw new Exception("untrusted release tag");
-        if(!Path.IsPathFullyQualified(WindowsDownloads()))throw new Exception("Downloads path missing");
+        if(!Path.IsPathFullyQualified(DownloadFiles.WindowsDownloads()))throw new Exception("Downloads path missing");
         var resumed=new SdLaunchIntent(1,true,false);
         resumed.Select(2);resumed.Select(4);
         if(resumed.Background||resumed.Quiet||resumed.Epoch!=4)throw new Exception("Signal click lost");

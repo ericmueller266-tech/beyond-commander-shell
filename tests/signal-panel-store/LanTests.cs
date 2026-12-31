@@ -24,10 +24,10 @@ static class LanTests
         response.Content = new StringContent("data: ok\n\n", Encoding.UTF8, "text/event-stream");
         using var output = new MemoryStream();
         events.CancelAfter(500);
-        await BridgeLan.WriteHttpResponseAsync(output,"GET",response,events,events.Token);
+        await LanHttp.WriteHttpResponseAsync(output,"GET",response,events,events.Token);
         using var normal = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
         plain.CancelAfter(500);
-        await BridgeLan.WriteHttpResponseAsync(Stream.Null,"GET",normal,plain,plain.Token);
+        await LanHttp.WriteHttpResponseAsync(Stream.Null,"GET",normal,plain,plain.Token);
         try { await Task.Delay(3000,plain.Token); } catch (OperationCanceledException) { }
         if (!plain.IsCancellationRequested || events.IsCancellationRequested ||
             !Encoding.UTF8.GetString(output.ToArray()).Contains("data: ok"))

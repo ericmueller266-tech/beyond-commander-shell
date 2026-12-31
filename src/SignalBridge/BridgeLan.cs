@@ -651,7 +651,7 @@ internal sealed partial class BridgeLan : IDisposable
             reqTimeout.CancelAfter(TimeSpan.FromSeconds(120));
             using var hdrTimeout = CancellationTokenSource.CreateLinkedTokenSource(reqTimeout.Token);
             hdrTimeout.CancelAfter(TimeSpan.FromSeconds(15));
-            var parsed = await ReadHttpRequestAsync(ssl, hdrTimeout.Token, reqTimeout.Token);
+            var parsed = await LanHttp.ReadHttpRequestAsync(ssl, hdrTimeout.Token, reqTimeout.Token);
             if (parsed == null) return;
             using var body = parsed.Value.Body;
             await HandleRequestAsync(client, peer, parsed.Value.Method, parsed.Value.RawUrl, parsed.Value.Headers, parsed.Value.Body, ssl, reqTimeout, reqTimeout.Token);
@@ -666,115 +666,6 @@ internal sealed partial class BridgeLan : IDisposable
             }
             try { client.Dispose(); } catch { }
         }
-    }
-
-    static async Task<(string Method, string RawUrl, Dictionary<string, string> Headers, MemoryStream Body)?> ReadHttpRequestAsync(Stream stream, CancellationToken headerCt, CancellationToken bodyCt)
-    {
-        using var headerBuf = new MemoryStream();
-        byte[] b = new byte[4096];
-        int end = -1;
-        while (headerBuf.Length < 16384)
-        {
-            int n = await stream.ReadAsync(b, headerCt);
-            if (n == 0) return null;
-            int start = Math.Max(0, (int)headerBuf.Length - 3);
-            headerBuf.Write(b, 0, n);
-            int offset = headerBuf.GetBuffer().AsSpan(start, (int)headerBuf.Length - start).IndexOf("\r\n\r\n"u8);
-            if (offset < 0) continue;
-            end = start + offset + 4;
-            break;
-        }
-        if (end < 0 || end > 16384) return null;
-        string headerText = Encoding.ASCII.GetString(headerBuf.GetBuffer(), 0, end - 4);
-        string[] lines = headerText.Split("\r\n");
-        if (lines.Length == 0) return null;
-        string[] reqLine = lines[0].Split(' ');
-        if (reqLine.Length < 3) return null;
-        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 1; i < lines.Length; i++)
-        {
-            int idx = lines[i].IndexOf(':');
-            if (idx <= 0) continue;
-            string k = lines[i][..idx].Trim();
-            string v = lines[i][(idx + 1)..].Trim();
-            if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) && headers.TryGetValue(k, out var prior) && prior == v) continue;
-            headers[k] = headers.TryGetValue(k, out var existing) ? existing + "; " + v : v;
-        }
-        using var body = new MemoryStream();
-        if (headers.ContainsKey("Transfer-Encoding"))
-        {
-            await WriteJsonAsync(stream, 501, new JsonObject { ["error"]="unsupported-transfer-encoding" }, null, bodyCt);
-            return null;
-        }
-        if (headers.TryGetValue("Content-Length", out var clStr))
-        {
-            if (!long.TryParse(clStr, System.Globalization.NumberStyles.None, null, out long cl))
-            {
-                await WriteJsonAsync(stream, 400, new JsonObject { ["error"]="invalid-content-length" }, null, bodyCt);
-                return null;
-            }
-            if (cl > BridgeSendApi.SendLimit)
-            {
-                await WriteJsonAsync(stream, 413, new JsonObject { ["error"]="body-too-large", ["message"]="请求内容过大" }, null, bodyCt);
-                return null;
-            }
-            body.Capacity = (int)Math.Min(cl, 65536);
-            byte[] buf = new byte[16384];
-            int buffered = (int)Math.Min(headerBuf.Length - end, cl);
-            body.Write(headerBuf.GetBuffer(), end, buffered);
-            long remaining = cl - buffered;
-            while (remaining > 0)
-            {
-                int n = await stream.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, remaining)), bodyCt);
-                if (n == 0) return null;
-                body.Write(buf, 0, n);
-                remaining -= n;
-            }
-            body.Position = 0;
-        }
-        return (reqLine[0], reqLine[1], headers, new MemoryStream(body.GetBuffer(), 0, (int)body.Length, false, true));
-    }
-
-    static string GetCookie(string cookieHeader, string name)
-    {
-        if (string.IsNullOrEmpty(cookieHeader)) return null;
-        foreach (string part in cookieHeader.Split(';'))
-        {
-            string trimmed = part.Trim();
-            int eq = trimmed.IndexOf('=');
-            if (eq > 0 && trimmed[..eq] == name) return trimmed[(eq + 1)..];
-        }
-        return null;
-    }
-
-    static async Task WriteJsonAsync(Stream stream, int status, JsonObject body, string setCookie = null, CancellationToken ct = default)
-    {
-        byte[] bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
-        var sb = new StringBuilder();
-        sb.Append($"HTTP/1.1 {status} {(HttpStatusCode)status}\r\n");
-        sb.Append("Content-Type: application/json; charset=utf-8\r\n");
-        sb.Append($"Content-Length: {bytes.Length}\r\n");
-        sb.Append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n");
-        if (!string.IsNullOrEmpty(setCookie)) sb.Append($"Set-Cookie: {setCookie}\r\n");
-        sb.Append("\r\n");
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(sb.ToString()), ct);
-        await stream.WriteAsync(bytes, ct);
-        await stream.FlushAsync(ct);
-    }
-
-    static async Task WriteHtmlAsync(Stream stream, string html, CancellationToken ct)
-    {
-        byte[] bytes = Encoding.UTF8.GetBytes(html);
-        var sb = new StringBuilder();
-        sb.Append("HTTP/1.1 200 OK\r\n");
-        sb.Append("Content-Type: text/html; charset=utf-8\r\n");
-        sb.Append($"Content-Length: {bytes.Length}\r\n");
-        sb.Append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n");
-        sb.Append("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'\r\n");
-        sb.Append("Connection: close\r\n\r\n");
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(sb.ToString()), ct);
-        await stream.WriteAsync(bytes, ct);
-        await stream.FlushAsync(ct);
     }
 
     internal static (JsonObject Data, string Error) ParseLogin(MemoryStream body)
@@ -837,19 +728,19 @@ internal sealed partial class BridgeLan : IDisposable
         var nets = interfaces();
         if (!JsCompat.Truthy(config["enabled"]) || !LocalPeer(peer, nets))
         {
-            await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "仅允许同一局域网访问" }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 403, new JsonObject { ["error"] = "仅允许同一局域网访问" }, null, ct);
             return;
         }
         var hosts = new HashSet<string>(nets.Select(n => n.Address + ":" + port), StringComparer.OrdinalIgnoreCase) { "127.0.0.1:" + port };
         string host = H("Host") ?? "";
         if (!hosts.Contains(host))
         {
-            await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "局域网地址无效" }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 403, new JsonObject { ["error"] = "局域网地址无效" }, null, ct);
             return;
         }
         if (!ValidTarget(rawUrl) || !Uri.TryCreate("https://" + host + rawUrl, UriKind.Absolute, out var uri))
         {
-            await WriteJsonAsync(output, 400, new JsonObject { ["error"] = "请求无法处理" }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 400, new JsonObject { ["error"] = "请求无法处理" }, null, ct);
             return;
         }
         string pathname = uri.AbsolutePath;
@@ -859,12 +750,12 @@ internal sealed partial class BridgeLan : IDisposable
         bool entry = method == "GET" && pathname is "/" or "/index.html" or "/lan/login" && (string.IsNullOrEmpty(fetchDest) || fetchDest == "document");
         if (!entry && (fetchSite is "cross-site" or "same-site" || (!string.IsNullOrEmpty(origin) && !string.Equals(origin, "https://" + host, StringComparison.OrdinalIgnoreCase))))
         {
-            await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "拒绝跨站访问" }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 403, new JsonObject { ["error"] = "拒绝跨站访问" }, null, ct);
             return;
         }
         if (method is not ("GET" or "HEAD") && !string.Equals(origin, "https://" + host, StringComparison.OrdinalIgnoreCase))
         {
-            await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "请从当前聊天网页操作" }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 403, new JsonObject { ["error"] = "请从当前聊天网页操作" }, null, ct);
             return;
         }
 
@@ -872,7 +763,7 @@ internal sealed partial class BridgeLan : IDisposable
         {
             if (H("X-Signal-LAN") != "1")
             {
-                await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "请求无效" }, null, ct);
+                await LanHttp.WriteJsonAsync(output, 403, new JsonObject { ["error"] = "请求无效" }, null, ct);
                 return;
             }
             string ip = NormalizeIPv4(peer);
@@ -880,7 +771,7 @@ internal sealed partial class BridgeLan : IDisposable
             bool failed = false;
             if (!TryBeginLogin(ip, t))
             {
-                await WriteJsonAsync(output, 429, new JsonObject { ["error"] = "尝试过于频繁，请稍后再试（连续失败需等待 15 分钟）" }, null, ct);
+                await LanHttp.WriteJsonAsync(output, 429, new JsonObject { ["error"] = "尝试过于频繁，请稍后再试（连续失败需等待 15 分钟）" }, null, ct);
                 return;
             }
             try
@@ -888,23 +779,23 @@ internal sealed partial class BridgeLan : IDisposable
                 var (data, error) = ParseLogin(body);
                 if (error != null)
                 {
-                    await WriteJsonAsync(output, 400, new JsonObject { ["error"] = error }, null, ct);
+                    await LanHttp.WriteJsonAsync(output, 400, new JsonObject { ["error"] = error }, null, ct);
                     return;
                 }
                 var cfg = config;
                 bool matches = data != null && await PasswordMatchesAsync(data["password"]?.ToString(), cfg["password"] as JsonObject);
                 if (!ReferenceEquals(cfg, config) || !JsCompat.Truthy(config["enabled"]))
                 {
-                    await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "共享设置已更新，请重新登录" }, null, ct);
+                    await LanHttp.WriteJsonAsync(output, 401, new JsonObject { ["error"] = "共享设置已更新，请重新登录" }, null, ct);
                     return;
                 }
                 if (!matches || data?["username"]?.ToString() != cfg["username"]?.ToString())
                 {
                     failed = true;
-                    await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录名或密码错误" }, null, ct);
+                    await LanHttp.WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录名或密码错误" }, null, ct);
                     return;
                 }
-                string previous = GetCookie(H("Cookie"), cookieName);
+                string previous = LanHttp.GetCookie(H("Cookie"), cookieName);
                 if (!string.IsNullOrEmpty(previous)) Revoke(previous, client);
                 string newToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
                 bool full;
@@ -916,17 +807,17 @@ internal sealed partial class BridgeLan : IDisposable
                 }
                 if (full)
                 {
-                    await WriteJsonAsync(output, 429, new JsonObject { ["error"] = "登录数量已满，请稍后再试" }, null, ct);
+                    await LanHttp.WriteJsonAsync(output, 429, new JsonObject { ["error"] = "登录数量已满，请稍后再试" }, null, ct);
                     return;
                 }
-                await WriteJsonAsync(output, 200, new JsonObject { ["ok"] = true },
+                await LanHttp.WriteJsonAsync(output, 200, new JsonObject { ["ok"] = true },
                     $"{cookieName}={newToken}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={SessionMs / 1000}", ct);
                 return;
             }
             finally { EndLogin(ip, failed); }
         }
 
-        string token = GetCookie(H("Cookie"), cookieName);
+        string token = LanHttp.GetCookie(H("Cookie"), cookieName);
         SessionEntry session = null;
         long nowTs = now();
         if (!string.IsNullOrEmpty(token))
@@ -936,59 +827,35 @@ internal sealed partial class BridgeLan : IDisposable
         if (session == null || session.Until <= nowTs)
         {
             if (!string.IsNullOrEmpty(token)) Revoke(token);
-            if (entry) { await WriteHtmlAsync(output, LoginHtml, ct); return; }
-            await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录已失效，请重新登录" }, null, ct);
+            if (entry) { await LanHttp.WriteHtmlAsync(output, LoginHtml, ct); return; }
+            await LanHttp.WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录已失效，请重新登录" }, null, ct);
             return;
         }
         if (pathname == "/lan/logout" && method == "POST")
         {
             Revoke(token, client);
-            await WriteJsonAsync(output, 200, new JsonObject { ["ok"] = true },
+            await LanHttp.WriteJsonAsync(output, 200, new JsonObject { ["ok"] = true },
                 $"{cookieName}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0", ct);
             return;
         }
         if (pathname == "/lan/session")
         {
-            await WriteJsonAsync(output, 200, new JsonObject { ["username"] = config["username"]?.ToString() ?? "", ["expires"] = session.Until }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 200, new JsonObject { ["username"] = config["username"]?.ToString() ?? "", ["expires"] = session.Until }, null, ct);
             return;
         }
         if (pathname == "/api/lan" || pathname.StartsWith("/api/lan/", StringComparison.Ordinal) ||
             pathname is "/api/transcription/install" or "/api/gif/key" or "/api/link-device" or "/api/translation-diagnostic" ||
             (pathname == "/api/adult-gif/recent" && method == "DELETE"))
         {
-            await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "此设置只能在主人电脑上操作" }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 403, new JsonObject { ["error"] = "此设置只能在主人电脑上操作" }, null, ct);
             return;
         }
         if (!TryAttach(token, session, client))
         {
-            await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录已失效，请重新登录" }, null, ct);
+            await LanHttp.WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录已失效，请重新登录" }, null, ct);
             return;
         }
         using var reply = await handler(new LanRequest(peer, method, rawUrl, H, body), ct);
-        await WriteHttpResponseAsync(output, method, reply, reqTimeout, ct);
-    }
-
-    internal static async Task WriteHttpResponseAsync(Stream output, string method, HttpResponseMessage reply, CancellationTokenSource reqTimeout, CancellationToken ct)
-    {
-        var sb = new StringBuilder();
-        sb.Append($"HTTP/1.1 {(int)reply.StatusCode} {reply.ReasonPhrase ?? reply.StatusCode.ToString()}\r\n");
-        bool isSse = string.Equals(reply.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase);
-        if (isSse) reqTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
-        foreach (var h in reply.Headers)
-            if (h.Key is not ("Connection" or "Transfer-Encoding" or "Keep-Alive"))
-                sb.Append($"{h.Key}: {string.Join(", ", h.Value)}\r\n");
-        if (reply.Content.Headers.ContentType != null)
-            sb.Append($"Content-Type: {reply.Content.Headers.ContentType}\r\n");
-        foreach (var h in reply.Content.Headers)
-            if (h.Key is not ("Content-Type" or "Content-Length"))
-                sb.Append($"{h.Key}: {string.Join(", ", h.Value)}\r\n");
-        sb.Append("Referrer-Policy: no-referrer\r\nConnection: close\r\n");
-        if (reply.Content.Headers.ContentLength is long len && !isSse)
-            sb.Append($"Content-Length: {len}\r\n");
-        sb.Append("\r\n");
-        await output.WriteAsync(Encoding.ASCII.GetBytes(sb.ToString()), ct);
-        if (method != "HEAD" && (int)reply.StatusCode is not (204 or 304))
-            await reply.Content.CopyToAsync(output, ct);
-        await output.FlushAsync(ct);
+        await LanHttp.WriteHttpResponseAsync(output, method, reply, reqTimeout, ct);
     }
 }

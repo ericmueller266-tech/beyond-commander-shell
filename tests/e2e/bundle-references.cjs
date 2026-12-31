@@ -42,7 +42,7 @@ for(const file of [
   'core/prompt-signature','core/diagnostic-log',
   'crm/contact-model','crm/contact-session','crm/customer-time','crm/city-info',
   'workspace/input-focus','workspace/host-layout','workspace/dialogs',
-  'workspace/scope','workspace/nav-clock'
+  'workspace/scope','workspace/nav-clock','workspace/context-menu'
 ]){
   const source=fs.readFileSync(path.join(__dirname,'../../frontend',file+'.js'),'utf8');
   assert.deepEqual([...unknown(source).keys()],[],file+' must receive its dependencies explicitly');

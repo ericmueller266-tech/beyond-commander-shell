@@ -406,6 +406,7 @@ api.on('unreadTotal', n => { api.setBadge(drawBadge(n), n); });
 
 
 // #include workspace/context-menu.js
+const {ctxMenu, closeMenu} = bindContextMenu({api, el, svg, I});
 
 // #include workspace/navigation.js
 

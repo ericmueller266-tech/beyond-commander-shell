@@ -75,8 +75,7 @@ function bindNavClock({ $, store, svg, ctxMenu, browserKey }) {
     if (c.zones.length > 1) items.push({ id: 'del', label: '移除时区', sub: c.zones.map(z => ({ id: 'del:' + z, label: zoneName(z) })) });
     items.push({ id: 'hide', label: c.hidden ? '在顶栏显示时间' : '隐藏顶栏时间' });
     const r = b.getBoundingClientRect();
-    ctxPoint = { x: Math.round(r.right - 8), y: Math.round(r.bottom + 4) };
-    const v = await ctxMenu(items);
+    const v = await ctxMenu(items, { x: Math.round(r.right - 8), y: Math.round(r.bottom + 4) });
     if (!v || browserKey() !== key) return;
     const n = conf(key);
     if (v.startsWith('show:')) { n.shown = v.slice(5); n.hidden = false; }

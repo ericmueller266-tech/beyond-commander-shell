@@ -198,7 +198,7 @@ namespace BeyondShell.SignalBridge
                 using var stream = new MemoryStream();
                 stream.Write(System.Text.Encoding.ASCII.GetBytes("POST / HTTP/1.1\r\n"+header+"\r\n\r\n"));
                 stream.Position = 0;
-                if (await ReadHttpRequestAsync(stream,default,default) != null ||
+                if (await LanHttp.ReadHttpRequestAsync(stream,default,default) != null ||
                     !System.Text.Encoding.ASCII.GetString(stream.ToArray()).Contains("HTTP/1.1 "+status)) throw new Exception("LAN framing");
             }
             using var key = RSA.Create(2048);

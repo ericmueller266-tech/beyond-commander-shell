@@ -106,6 +106,7 @@ async function checkConcurrentWindows(browser, theme, scale) {
       if (name === 'setLockPin' || name === 'aiKeySave') return new Promise((resolve, reject) => {
         (window.__pendingSaves ||= []).push({ resolve, reject });
       });
+      if (name === 'popupMenu' && window.__holdMenu) return new Promise(resolve => { window.__replyMenu = resolve; });
       if (name === 'popupMenu' && window.__forceInline) return Promise.resolve({ fallback:true });
       if (name === 'selectStarting') window.__selections.push(args);
       if (name === 'select' || name === 'openWs') window.__calls.push([name, ...args]);
@@ -365,6 +366,26 @@ async function checkConcurrentWindows(browser, theme, scale) {
     }
   });
   assert.deepEqual(menuListeners, [null, 1, 'new', 0], '连续回退到页面菜单时只监听当前菜单，选择后全部移除');
+  const staleMenus = await page.evaluate(async () => {
+    window.__holdMenu = true;
+    try {
+      const old = ctxMenu([{label:'原菜单',id:'old'}]);
+      const reply = window.__replyMenu;
+      const next = ctxMenu([{label:'下一项',id:'next'}]);
+      reply('old');
+      window.__ls.state({...window.__S, locked:true});
+      window.__replyMenu({fallback:true});
+      await Promise.resolve();
+      const leaked = !!document.querySelector('.cm');
+      if (leaked) document.querySelector('.cm .cm-item').click();
+      return [await old, await next, leaked];
+    } finally {
+      delete window.__holdMenu;
+      delete window.__replyMenu;
+      window.__ls.state({...window.__S, locked:false});
+    }
+  });
+  assert.deepEqual(staleMenus, [null, null, false], '旧菜单回执和锁屏前发起的回退都应失效');
   const delayedSaves = await page.evaluate(async () => {
     const submit = () => document.querySelector('#modalActions .primary').click();
     const fillPin = () => document.querySelectorAll('#modalBody .pin-input').forEach(input => {
