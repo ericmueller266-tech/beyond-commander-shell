@@ -36,7 +36,7 @@
         setInterval(() => {
             if(!globalThis.document || document.hidden)return;
             ensureUI();
-                updateToggleVisibility();
+            updateToggleVisibility();
             onDomChange();
         }, 2000);
     }

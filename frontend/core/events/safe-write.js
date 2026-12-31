@@ -1,8 +1,10 @@
-  function safeTarget(draft){
+  function approvedBody(draft){
     // A safe write binds the exact approved body to this dispatch. It has no
     // native typing history or single-message override to authorize again.
-    return draft===translated && draft?.safeWriteCurrent?.() &&
-      draft.text===draft.approvedBody && (!draft.targetHan || hanOk(draft.text));
+    return draft===translated && draft.text===draft.approvedBody && (!draft.targetHan || hanOk(draft.text));
+  }
+  function safeTarget(draft){
+    return draft?.safeWriteCurrent?.() && approvedBody(draft);
   }
   // Enter-only routes ask MAIN about Han before the final event check. The
   // overlay has no native translation history, so bind its answer to the
@@ -19,7 +21,9 @@
     } else if (yueDraftOk(value(el))) e.preventDefault();
   }, true);
   async function sendSafe(el,draft) {
-    if (!draft?.verified || draft.el!==el || !safeTarget(draft) || !usable(draft) || needsReview()) return false;
+    // usable already checks the live safe-write scope. Later checks after
+    // a host call or a button lookup still need a fresh safeTarget.
+    if (!draft?.safeWriteCurrent || draft.el!==el || !usable(draft) || !approvedBody(draft) || needsReview()) return false;
     if (cfg.sendMode==='strict' && (!pending || !valid(pending))) {
       askConfirm();
       return false;

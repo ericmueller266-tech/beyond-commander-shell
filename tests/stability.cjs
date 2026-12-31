@@ -175,6 +175,39 @@ test('a pending write checks a fresh recipient once and rejects deferred navigat
     assert.equal(sync(),editor);
     assert.equal(checks,4);
 });
+test('each exact gate check traverses once and never reuses a previous body or scope',()=>{
+    const code=extract(web,'function validReason(s)', 'function translationIssue(s)')+
+        extract(web,'function usable(s)', 'function confirmDraft(');
+    const el={text:'Hello',raw:'Hello '};
+    let visits=0,owner=true,scopes=0;
+    const env={editor:el,choose:n=>n,visible:()=>true,epoch:1,editRev:2,configRev:3,
+        btSite:{},strictGuardReady:()=>true,document:{hidden:false},offline:()=>false,
+        composing:false,machine:{ime:false},writing:false,outgoing:false,
+        value:n=>n.text.trim(),exact:(n,v)=>n.text===v,
+        readSendEditor(n,mode){
+            visits++;
+            if(mode==='raw')return n.raw;
+            assert.equal(mode,'draftPair');
+            return n.unreadable?null:{text:n.text,raw:n.raw};
+        }};
+    const usable=vm.runInNewContext(code+';usable',env);
+    const s={el,epoch:1,rev:2,config:3,verified:true,exactText:true,text:el.text,raw:el.raw,
+        safeWriteCurrent:()=>{scopes++;return owner;},safe:{body:()=>true}};
+    assert.equal(usable(s),true);
+    el.raw='Hello';
+    assert.equal(usable(s),false);
+    el.raw=s.raw;el.text='原稿';
+    assert.equal(usable(s),false);
+    el.text=s.text;el.unreadable=true;
+    assert.equal(usable(s),false);
+    owner=false;el.unreadable=false;
+    assert.equal(usable(s),false);
+    assert.equal(visits,4);
+    assert.equal(scopes,5);
+    // Only the non-exact snapshot uses a trimmed text comparison.
+    el.text=el.raw;
+    assert.equal(usable({...s,exactText:false,safeWriteCurrent:null}),false);
+});
 test('one composer scope per draft snapshot, original scope survives the native write',()=>{
     const code=extract(web,'function snapshot(el','function valid(s)')+
         extract(web,'function captureWebDraft(el)','async function translate(background');

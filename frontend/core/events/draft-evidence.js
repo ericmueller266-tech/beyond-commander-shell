@@ -6,8 +6,14 @@
     if (s.epoch !== epoch) return 'epoch';
     if (s.rev !== editRev) return 'rev';
     if (s.config !== configRev) return 'config';
-    const curText = s.exactText ? readSendEditor(s.el, 'visible') : value(s.el);
-    if (s.text !== curText) return 'text';
+    // Read both representations from the same DOM walk. A new invocation
+    // (including final event capture) always starts from the live editor.
+    if (s.exactText) {
+      const pair = readSendEditor(s.el, 'draftPair');
+      if (!pair || pair.text !== s.text) return 'text';
+      return pair.raw !== s.raw ? 'raw' : '';
+    }
+    if (s.text !== value(s.el)) return 'text';
     if (s.raw !== readSendEditor(s.el, 'raw')) return 'raw';
     return '';
   }
@@ -64,7 +70,9 @@
       (!btSite.requiresInline?.(s.el) || !!s.safeWriteCurrent) &&
       (!s.safeWriteCurrent || s.safeWriteCurrent()) &&
       !validReason(s) &&
-      exact(s.el, s.text) &&
+      // Only non-exact snapshots used a trimmed value above. The separate
+      // submitter/form and model checks in send-gate still run for both.
+      (s.exactText || exact(s.el, s.text)) &&
       strictGuardReady() &&
       !document.hidden &&
       !offline() &&

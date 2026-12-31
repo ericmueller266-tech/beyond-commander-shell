@@ -7,8 +7,8 @@
             rafPending = false;
             drawBriefs();
             applyMessageTimes();
-            updateToggleVisibility();
             const name = getCurrentName();
+            updateToggleVisibility(name);
             if (name !== currentChat) {
                 flushSession();
                 currentChat = name;
