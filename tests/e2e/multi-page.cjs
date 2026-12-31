@@ -239,8 +239,30 @@ async function run(browser,seed,count,rounds){
          const key=(det>=0&&h.nodes[i+det]===2?'detached ':'')+name;
          const data=sizes.get(key)||[key,0,0]; data[1]++; data[2]+=h.nodes[i+3]; sizes.set(key,data);
        }
-       console.log('MEM_SUMMARY',String(site),JSON.stringify([...sizes.values()].filter(x=>x[1]>15||x[2]>5000).sort((a,b)=>b[2]-a[2])));
+       const from=new Map([[0,null]]), order=[0], paths=new Map(), origin=[];
+       const e=m.edge_fields.length,step=m.node_fields.indexOf('edge_count');
+       let pos=0;
+       for(let i=0;i<h.nodes.length;i+=stride){origin[i/stride]=pos;pos+=h.nodes[i+step]*e;}
+       const name=i=>h.strings[h.nodes[i+1]].slice(0,50);
+       for(let u=0;u<order.length;u++){
+         const i=order[u];
+         if(m.node_types[0][h.nodes[i]]==='native'&&/^(Text|<p>|<span data-lexical|<br>)/.test(name(i))){
+           const path=[];
+           for(let r=i;r!=null&&path.length<18;r=from.get(r))path.push(name(r));
+           const key=path.join(' < ');paths.set(key,(paths.get(key)||0)+1);
+         }
+         const first=origin[i/stride];
+         for(let j=first;j<first+h.nodes[i+step]*e;j+=e){
+           const target=h.edges[j+2];
+           if(m.edge_types[0][h.edges[j]]==='weak'||from.has(target))continue;
+           from.set(target,i);order.push(target);
+         }
+       }
+       for(const [path,n] of [...paths].sort((a,b)=>b[1]-a[1]).slice(0,13))console.log('MEM_PATH',site,n,path);
      }
+     await Promise.all(tabs.map(t=>t.session.send('DOM.disable')));
+     await retainedHeap(tabs);
+     console.log("MEM_NO_DOM",JSON.stringify(await Promise.all(tabs.map(({session})=>session.send("Memory.getDOMCounters")))));
    }
    console.log('SOAK_RETAINED',JSON.stringify(retained));
    await releasePages(browser,tabs);
