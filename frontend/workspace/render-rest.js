@@ -25,7 +25,7 @@ function renderRest(s, e) {
 
   applyTheme(s.theme);
   const showing = s.activeId != null;
-  $('home').hidden = showing;
+  if($('home').hidden!==showing)$('home').hidden=showing;
   host.classList.toggle('busy', showing);
   host.classList.toggle('signal-embedded',showing && curType==='signalDesktop');
   // 浏览器已经露出来了：撤掉垫在下面的“窗口载入中”（点进网页、最小化再还原时浏览器换窗口的那一两帧，不再闪出加载动画）

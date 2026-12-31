@@ -355,6 +355,8 @@ async function checkConcurrentWindows(browser, theme, scale) {
     const emit=active=>__ls.navbar({tabId:2,supported:true,active,tabs:structuredClone(tabs)});
     const changes=new MutationObserver(()=>{});
     changes.observe(box,{childList:true});
+    for(const id of ['nav','navRow','home'])
+      changes.observe(document.getElementById(id),{attributes:true,attributeFilter:['hidden']});
     for(const id of ['navBack','navFwd','navReload','navDownloads','navNative'])
       changes.observe(document.getElementById(id),{attributes:true,attributeFilter:['disabled','data-state','aria-pressed','title','aria-label']});
     for(let i=0;i<100;i++)emit('page'+i%20);
@@ -375,6 +377,24 @@ async function checkConcurrentWindows(browser, theme, scale) {
     tabs.pop();
     emit('page0');
     const restored=box.childElementCount===20 && box.firstElementChild.classList.contains('active') && box.children[1]===original[1];
+    const buttons=[...box.children];
+    buttons[10].focus({preventScroll:true});
+    changes.observe(box,{childList:true});
+    tabs.unshift({id:'first',title:'First'});
+    emit('first');
+    const shifted=buttons.every((b,i)=>box.children[i+1]===b) && document.activeElement===buttons[10] &&
+      box.firstElementChild.ariaSelected==='true' && buttons[0].ariaSelected==='false';
+    tabs.shift();
+    emit('page10');
+    const unchanged=buttons.every((b,i)=>box.children[i]===b) && document.activeElement===buttons[10] &&
+      buttons[10].ariaSelected==='true';
+    const changesAtFront=changes.takeRecords().map(r=>[r.addedNodes.length,r.removedNodes.length]);
+    changes.disconnect();
+    tabs.splice(5,0,{id:'a',title:'A'},{id:'b',title:'B'});
+    emit('page0');
+    tabs.splice(5,2);
+    emit('page0');
+    const middle=buttons.every((b,i)=>box.children[i]===b) && document.activeElement===buttons[10];
     const second=box.firstElementChild;
     __ls.navbar({tabId:1,supported:true,active:'page0',tabs});
     __ls.selection({activeId:1,shownId:null,layoutEpoch:5,navMode:true});
@@ -382,9 +402,10 @@ async function checkConcurrentWindows(browser, theme, scale) {
     window.__tabActions.length=0;
     box.querySelector('.active .x').click();
     __ls.selection({activeId:2,shownId:2,layoutEpoch:6,navMode:true});
-    return {rebuilt,stable,fresh,kept,added,restored,differentOwner};
+    return {rebuilt,stable,fresh,kept,added,restored,differentOwner,shifted,unchanged,changesAtFront,middle};
   });
-  assert.deepEqual(switching,{rebuilt:0,stable:true,fresh:true,kept:19,added:true,restored:true,differentOwner:true},
+  assert.deepEqual(switching,{rebuilt:0,stable:true,fresh:true,kept:19,added:true,restored:true,differentOwner:true,
+    shifted:true,unchanged:true,changesAtFront:[[1,0],[0,1]],middle:true},
     'tab-only switches keep buttons and reveal selection, metadata and window changes replace them');
   const activeClose=page.locator('#navTabs .active .x');
   await activeClose.locator('svg').waitFor({state:'visible'});

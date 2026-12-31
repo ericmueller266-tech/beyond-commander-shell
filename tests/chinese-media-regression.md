@@ -4,7 +4,7 @@
 
 - 站点输入框和会话标识看 `frontend/adapters/`。手动发送、译文及最终核验看 `frontend/core/send-events.js` 和 `frontend/core/send-gate.js`。宿主核验见 `src/Core/Core.R2_Inject.cs`。
 - Signal 桌面端还要核对 `frontend/inject/signal-desktop-guard.js`，网页桥核对 `tools/send-safety.cjs`。网页桥依赖由安装脚本准备。
-- `payload/resources/app/patch/` 是生成目录。修改源码后用 `node tools/build-patch-bundle.cjs payload/resources/app/patch` 生成测试包。在临时工作区操作，避免覆盖在用的文件。
+- `payload/resources/app/patch/` 是生成目录。在临时工作区安装构建依赖 `npm install --no-save --ignore-scripts acorn@8.14.1`，再用 `node tools/build-patch-bundle.cjs payload/resources/app/patch` 生成测试包，避免覆盖在用的文件。
 
 - 在资源允许的隔离机上运行 `node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --load` 可分别验证 1、5、10、20、25 个页面。记录就绪、操作、输入响应、主线程任务耗时、长任务数、布局次数、JS 堆、节点和监听数量。只比较相同机器、浏览器和并发条件下的结果。此测试不包含原生窗口、真实网络或 GPU 占用。
 - 运行 `node tests/e2e/composer-render.cjs payload/resources/app/patch/inject` 核对明暗两套主题在五档设备像素比下的编辑区和发送按钮几何关系。Windows 的系统缩放和跨屏移动另在专用桌面验证。

@@ -370,7 +370,7 @@ test('network errors allow only known host messages and release abort listeners'
     const label='代理连接失败，请检查该通道的代理设置。';
     assert.equal(sanitize({fromHost:true,message:label}),label);
     for(const e of [{message:label},{fromHost:true,message:'secret'}])assert.equal(sanitize(e),'request rejected or failed');
-    const code=extract(runtime,'const queue = new Map(), pending = new Map();','// ---------- chrome.runtime.lastError');
+    const code=extract(runtime,'const queue = new Map(), pending = new Map();','let lastError;');
     const rt=vm.runInNewContext(code+'\n;({host,pump:__btPump,reply:__btReply,pending,queue})',
         {DOMException,setTimeout,clearTimeout,TOP:true,location:{origin:'https://example.org'}});
     const ctl=new AbortController();

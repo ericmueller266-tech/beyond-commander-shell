@@ -57,6 +57,8 @@ jobs:
           ref: ${{ github.event.pull_request.base.sha || steps.release.outputs.ref }}
           path: comparison
           persist-credentials: false
+      - name: Install replay and build dependencies
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1 acorn@8.14.1
       - name: Compare shipped browser files with the same release notes
         if: inputs.compare_bundle
         run: |
@@ -64,13 +66,12 @@ jobs:
           # Isolate both builds, including the release notes embedded in the workspace.
           cp -R comparison "$RUNNER_TEMP/base"
           cp tools/assets/update-notes.txt "$RUNNER_TEMP/base/tools/assets/update-notes.txt"
-          node "$RUNNER_TEMP/base/tools/build-patch-bundle.cjs" "$RUNNER_TEMP/reference/patch"
+          NODE_PATH="$GITHUB_WORKSPACE/node_modules" node "$RUNNER_TEMP/base/tools/build-patch-bundle.cjs" "$RUNNER_TEMP/reference/patch"
           node tools/build-patch-bundle.cjs "$RUNNER_TEMP/candidate/patch"
           diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/candidate"
           echo "Identical files: $(find "$RUNNER_TEMP/reference" -type f | wc -l)"
       - name: Prepare disposable browser and injection bundle
         run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Verify test plan and replay

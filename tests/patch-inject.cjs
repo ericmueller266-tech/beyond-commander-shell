@@ -5,6 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
+const { compactScript } = require('../tools/compact-script.cjs');
+const { read } = require('../tools/frontend-source.cjs');
 
 // R80：补丁由指挥舱直接注入网页。这里用和打包时同一个脚本生成注入包，检查它完整、能编译、没有带回被检测的痕迹。
 const patch = path.join(__dirname, '../payload/resources/app/patch');
@@ -23,7 +25,12 @@ test('a clean build supplies the migration extension, desktop bundles and worksp
     'inject/signal-desktop.js', 'inject/signal-desktop-green.js', '../send-guard/wbx-input-lock.js', '../ui/index.html'])
     assert.ok(fs.statSync(path.join(tmp, file)).size, file);
   const reader = cs.match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1].trim().replaceAll('\r\n', '\n');
-  for (const bundle of [iso, main]) assert.ok(bundle.includes(reader), 'host and page must read the same draft');
+  for (const file of ['contentscript/wbx-translate.js','contentscript/wbx-main-send-guard.js'])
+    assert.ok(read(file).includes(reader), 'host and page must read the same draft in '+file);
+  for (const bundle of [iso, main]) {
+    assert.ok(bundle.includes(compactScript(reader)), 'draft reader must be present in both worlds');
+    assert.equal(bundle.search(/[^\x00-\xff]/),-1,'page script must fit one-byte storage');
+  }
   assert.doesNotMatch(main, /sourceURL/);
   assert.match(main, /f\[1\]\.call\(window, priv\)/);
 });
@@ -62,7 +69,7 @@ test('inject bundles compile', () => {
 });
 
 test('every manifest content script is in the right bundle', () => {
-  const src = f => fs.readFileSync(path.join(patch, f), 'utf8');
+  const src = f => compactScript(fs.readFileSync(path.join(patch, f), 'utf8'));
   for (const g of manifest.content_scripts) for (const f of g.js) {
     if (g.world === 'MAIN') assert.ok(main.includes(src(f)), f + ' missing from main bundle');
     else assert.ok(iso.includes('//# sourceURL=beyond-patch/' + f), f + ' missing from isolated bundle');
