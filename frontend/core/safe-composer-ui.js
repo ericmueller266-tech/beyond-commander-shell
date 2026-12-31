@@ -45,26 +45,55 @@ function needsPictographs(value){
             if(!ctx){
                 ctx=new OffscreenCanvas(1,1).getContext('2d');
                 ctx.font='32px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
-                // Keep only numbers. A TextMetrics object can retain its drawing context.
-                missingMetrics ??= ['\u0378','\u{10ffff}'].map(c=>{
-                    const {width,actualBoundingBoxAscent,actualBoundingBoxDescent}=ctx.measureText(c);
-                    return {width,actualBoundingBoxAscent,actualBoundingBoxDescent};
-                });
             }
             const glyph=ctx.measureText(match[0]);
-            if(!(glyph.width>=28 && glyph.actualBoundingBoxAscent>0) ||
-                missingMetrics.some(box=>box.width===glyph.width &&
-                    box.actualBoundingBoxAscent===glyph.actualBoundingBoxAscent &&
-                    box.actualBoundingBoxDescent===glyph.actualBoundingBoxDescent))return true;
+            // Looking up unassigned characters can search every fallback font.
+            // Only plausible full-sized glyphs need the missing-box comparison.
+            if(!(glyph.width>=28 && glyph.actualBoundingBoxAscent>0))return true;
+            // Keep only numbers. A TextMetrics object can retain its drawing context.
+            missingMetrics ??= ['\u0378','\u{10ffff}'].map(c=>{
+                const {width,actualBoundingBoxAscent,actualBoundingBoxDescent}=ctx.measureText(c);
+                return {width,actualBoundingBoxAscent,actualBoundingBoxDescent};
+            });
+            if(missingMetrics.some(box=>box.width===glyph.width &&
+                box.actualBoundingBoxAscent===glyph.actualBoundingBoxAscent &&
+                box.actualBoundingBoxDescent===glyph.actualBoundingBoxDescent))return true;
             coveredEmoji.add(code);
         }
         return false;
     }catch{return true;}
 }
-function ensureComposerPictographs(value,layout){
-    if(pictographsRequested || !/[\ud83c-\ud83e]/.test(value) || !needsPictographs(value))return;
-    pictographsRequested=true;
-    void loadComposerPictographs(layout);
+function composerGlyphCheck(field,layout){
+    let pending;
+    function load(){
+        pictographsRequested=true;
+        void loadComposerPictographs(layout);
+    }
+    function check(){
+        pending=undefined;
+        // Read the current field only. No old draft is retained by an idle task.
+        if(!pictographsRequested && field.isConnected && needsPictographs(field.value))load();
+    }
+    function cancel(){
+        if(pending!==undefined)cancelIdleCallback(pending);
+        pending=undefined;
+    }
+    function update(){
+        if(pictographsRequested || !/[\ud83c-\ud83e]/.test(field.value))return;
+        for(const match of field.value.matchAll(/[\u{1f000}-\u{1fbff}]/gu)){
+            const code=match[0].codePointAt(0);
+            if(code<0x1f300 || code>0x1f6d5){cancel();load();return;}
+            if(coveredEmoji.has(code))continue;
+            // Probing fallback fonts can block an entire input frame. Coalesce
+            // rapid edits and bound the wait even during continuous scrolling.
+            if(pending===undefined){
+                if(typeof requestIdleCallback!=='function' || typeof cancelIdleCallback!=='function')check();
+                else pending=requestIdleCallback(check,{timeout:80});
+            }
+            return;
+        }
+    }
+    return {update,cancel};
 }
 async function loadComposerPictographs(layout){
     try{

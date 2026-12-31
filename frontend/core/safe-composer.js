@@ -10,9 +10,12 @@ function attachmentPaste(files){
 function createSafeComposer(parent) {
     const ui=buildSafeComposer(parent);
     const {host,field,status,send,tray}=ui;
+    const statusText=document.createTextNode('');
+    status.append(statusText);
     const events=new AbortController();
     let watching,area,frame;
     const placement=createComposerPlacement(ui);
+    const glyphs=composerGlyphCheck(field,layout);
     const restoreHeight=()=>placement.restoreHeight(watching);
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
     let returnFocus=false,borrowing=false,finishComposition,sentFocus;
@@ -312,7 +315,7 @@ function createSafeComposer(parent) {
         theme('--composer-bg',bg);
         theme('--composer-fg',dark?'#f7f8f8':'#111b21');
         theme('--composer-font',style.fontFamily);
-        ensureComposerPictographs(field.value,layout);
+        glyphs.update();
         theme('--accent',dark?'#5bc993':'#087456');
         theme('--warning',dark?'#ffb4a8':'#ae2920');
         reflect(host,'hidden',false);
@@ -338,7 +341,7 @@ function createSafeComposer(parent) {
         reflect(ui.back,'hidden',!reviewMode || busy || !notice);
         const mention=/(?:^|\s)@/u.test(field.value);
         const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
-        if(status.textContent!==message)status.textContent=message;
+        if(statusText.data!==message)statusText.data=message;
         reflect(status,'hidden',!message);reflect(status.dataset,'error',String(error));
         reflect(tray,'hidden',!message && ui.back.hidden && ui.swap.hidden);
         const control=()=>parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
@@ -352,6 +355,7 @@ function createSafeComposer(parent) {
 // #include core/composer-handoff.js
 // #include core/composer-delivery.js
     function dispose(){
+        glyphs.cancel();
         threadObserver.disconnect();
         portalObserver.disconnect();
         drafts.clear();parked=null;

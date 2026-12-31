@@ -34,9 +34,11 @@ function createComposerPlacement({host,field,send,tray}){
             }
         }
         {
-            field.style.height='21px';
-            const lines=Math.min(147,Math.max(21,field.scrollHeight));
-            field.style.height=lines+'px';
+            if(field.style.height!=='21px')field.style.height='21px';
+            // Empty drafts always use one row. A nonempty draft may wrap
+            // after a change in width, zoom or font, even without a keystroke.
+            const lines=field.value ? Math.min(147,Math.max(21,field.scrollHeight)) : 21;
+            if(lines>21)field.style.height=lines+'px';
             // Measure the original row again after collapse. Short native rows
             // need room for one full line, while taller rows keep their own CSS.
             if(lines===21 && expanded){

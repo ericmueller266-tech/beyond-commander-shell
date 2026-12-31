@@ -166,6 +166,30 @@ function isMessageText(el, keep = false) {
 
   return /[\p{L}\p{N}]/u.test(txt);
 }
+const messageSelector = '.msg-text, span.selectable-text, div[dir="auto"], .message-text, .msg-body' +
+  (messageRules.extraSelector || '') + (EXTRA ? ',' + EXTRA_TEXT : '');
+// Scrolling does not change selector membership. Keep no message text,
+// visibility, warning decisions or sender identity in this index.
+let messageGroups, messageChanges;
+function messageElements(root) {
+  // Site-specific selectors can depend on other attributes or pseudo-classes.
+  if (messageRules.extraSelector || typeof MutationObserver !== 'function' || root.getRootNode()!==document)
+    return $$(messageSelector,root);
+  if (!messageChanges) {
+    messageChanges = new MutationObserver(() => { messageGroups=null; });
+    // An ancestor outside the scan root can also qualify a descendant.
+    messageChanges.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['class','role','dir']});
+  }
+  // A virtual list may be recycled synchronously before the callback.
+  if (messageChanges.takeRecords().length) messageGroups=null;
+  messageGroups ??= new WeakMap();
+  let elements=messageGroups.get(root);
+  if (!elements) {
+    elements=root.querySelectorAll(messageSelector);
+    messageGroups.set(root,elements);
+  }
+  return elements;
+}
 function scanMessages(warningsOnly = false) {
   const result = new Set();
   messageRules.seed?.(result);
@@ -184,13 +208,8 @@ function scanMessages(warningsOnly = false) {
     const list = document.querySelector(messageRules.list);
     if (list) roots.push(list);
   }
-  const selector =
-    '.msg-text, span.selectable-text, div[dir="auto"], .message-text, .msg-body' +
-    (messageRules.extraSelector || '') +
-    (EXTRA ? ',' + EXTRA_TEXT : '');
-
   for (const root of roots.length ? roots : [document]) {
-    for (const el of $$(selector, root)) {
+    for (const el of messageElements(root)) {
       if (nearScreen(el) && isMessageText(el)) result.add(el);
     }
   }

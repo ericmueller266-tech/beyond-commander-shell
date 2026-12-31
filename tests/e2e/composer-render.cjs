@@ -6,6 +6,35 @@ const panel=require('../fixtures/safe-panel.cjs');
 const {attach,store,hooks}=require('./inject-host.cjs');
 const path=require('node:path');
 
+// Control the idle deadline without stalling a real renderer or relying on a timer race.
+{
+  const source=require('node:fs').readFileSync(path.join(process.argv[2],'../contentscript/wbx-translate.js'),'utf8');
+  const start=source.indexOf('let pictographsRequested=false;');
+  const end=source.indexOf('async function loadComposerPictographs',start);
+  assert(start>=0 && end>start);
+  let probes=0,loads=0,seq=0;
+  const tasks=new Map();
+  const create=new Function('requestIdleCallback','cancelIdleCallback','OffscreenCanvas','loadComposerPictographs',
+    source.slice(start,end)+'\nreturn composerGlyphCheck;')(
+    (fn,opts)=>{assert.equal(opts.timeout,80);tasks.set(++seq,fn);return seq;},id=>tasks.delete(id),
+    class { constructor(){probes++;throw Error('no canvas');} },()=>loads++);
+  const field={isConnected:true,value:'😁'};
+  const check=create(field,()=>{});
+  check.update();check.update();
+  assert.equal(seq,1);
+  assert.equal(probes,0);
+  field.value='';
+  const first=tasks.get(1);tasks.delete(1);first();
+  assert.equal(probes,0,'never measure a cleared draft');
+  field.value='😁';
+  check.update();check.cancel();
+  assert.equal(tasks.size,0,'dispose releases scheduled work');
+  check.update();
+  field.value='🫨';check.update();
+  assert.equal(loads,1);
+  assert.equal(tasks.size,0,'new emoji immediately supersedes pending coverage checks');
+}
+
 // Only count changes to the stable attributes inside the closed composer.
 async function stableAttributes(session){
   const {root}=await session.send('DOM.getDocument');
@@ -27,8 +56,16 @@ async function stableAttributes(session){
           observer.observe(this,{subtree:true,attributes:true,
             attributeFilter:['title','aria-label','placeholder','data-error','hidden','readonly','disabled']});
           await paint();
-          return changes;
         }finally{observer.disconnect();}
+        const field=this.querySelector('[data-safe=field]');
+        const hint=this.querySelector('[data-safe=status]');
+        const text=hint.firstChild;
+        field.value='@test';
+        await paint();
+        const shown=!hint.hidden && hint.textContent.includes('@');
+        field.value='';
+        await paint();
+        return {changes,shown,cleared:hint.hidden && hint.textContent==='',stable:!!text && hint.firstChild===text};
       }`
     });
     assert(!exceptionDetails);
@@ -132,7 +169,8 @@ async function fontFallback(browser,mode,errors){
         assert.ok(state.old);
         assert.equal(state.restored,state.old);
         assert.equal(state.changes,0,'a stable repaint must leave the overlay style and visibility alone');
-        const writes=await stableAttributes(cdp);
+        const {changes:writes,...hint}=await stableAttributes(cdp);
+        assert.deepEqual(hint,{shown:true,cleared:true,stable:true},'reuse the status node without retaining earlier text');
         console.log('::notice::repeated composer attributes='+writes);
         assert.equal(writes,0,'stable layout must not rewrite composer labels, visibility or input state');
       }
@@ -146,7 +184,8 @@ async function fontFallback(browser,mode,errors){
       }
       // Real fonts vary by image. Exercise both normal coverage and a
       // full-width missing glyph in a fresh, isolated renderer for each case.
-      const probe=scale===1.25 ? (colorScheme==='light'?'covered':'missing') : scale===1.5 && colorScheme==='dark'?'unavailable':null;
+      const probe=scale===1.25 ? (colorScheme==='light'?'covered':'missing') :
+        scale===1.5 ? (colorScheme==='dark'?'unavailable':'narrow') : null;
       if(probe){
         const {frameTree}=await cdp.send('Page.getFrameTree');
         const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
@@ -158,8 +197,9 @@ async function fontFallback(browser,mode,errors){
               if(mode==='unavailable')throw Error('No metrics');
               return {measureText(c){
                 if(c.codePointAt(0)===0x378||c.codePointAt(0)===0x10ffff)globalThis.missingProbes++;
+                if(globalThis.missingProbes===2)document.documentElement.dataset.fontProbed='yes';
                 const missing=mode==='missing'||c.codePointAt(0)===0x378||c.codePointAt(0)===0x10ffff;
-                return {width:32,actualBoundingBoxAscent:missing?20:25,actualBoundingBoxDescent:5};
+                return {width:mode==='narrow'?18:32,actualBoundingBoxAscent:missing?20:25,actualBoundingBoxDescent:5};
               }};
             }
           };
@@ -174,14 +214,17 @@ async function fontFallback(browser,mode,errors){
         await ui.until(s=>s.field.value===text&&s.send.clickable);
         await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
         if(probe!=='covered')await page.waitForFunction(()=>[...document.fonts].some(f=>f.family.includes('Commander Pictographs')));
+        else await page.waitForFunction(()=>document.documentElement.dataset.fontProbed==='yes');
         assert.equal(operations.filter(op=>op==='composerFont').length,probe==='covered'?0:1,probe);
-        if(probe==='covered'){
-          await ui.fill('field','😁😄');
-          await ui.until(s=>s.field.value==='😁😄'&&s.send.clickable);
+        if(probe==='covered'||probe==='narrow'){
+          if(probe==='covered'){
+            await ui.fill('field','😁😄');
+            await ui.until(s=>s.field.value==='😁😄'&&s.send.clickable);
+          }
           const {frameTree}=await cdp.send('Page.getFrameTree');
           const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
           const checks=await cdp.send('Runtime.evaluate',{contextId,expression:'globalThis.missingProbes'});
-          assert.equal(checks.result.value,2,'no repeat measurement of missing glyphs');
+          assert.equal(checks.result.value,probe==='narrow'?0:2,'only measure reference glyphs once and only for plausible full-width emoji');
         }
         assert.deepEqual(await page.evaluate(()=>[bodyText(),sent]),['',[]]);
       }

@@ -42,12 +42,11 @@ function createBTComposerAdapter(messages) {
   const active = btSite.active;
   const extraSite = !!btSite.extra;
   const text = (el) => (readSendEditor(el, 'visible') ?? el?.value ?? el?.innerText ?? '').trim();
-  const visible = (el) =>
-    !!el?.isConnected &&
-    el.getClientRects().length > 0 &&
-    !el.closest('[hidden],[aria-hidden="true"],[inert]') &&
-    getComputedStyle(el).visibility !== 'hidden' &&
-    getComputedStyle(el).display !== 'none';
+  const visible = (el) => {
+    if (!el?.isConnected || el.closest('[hidden],[aria-hidden="true"],[inert]') || !el.getClientRects().length) return false;
+    const style=getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  };
   const hint = (el) =>
     ['aria-label', 'title', 'data-placeholder', 'placeholder', 'data-testid']
       .map((k) => el.getAttribute(k) || '')
@@ -57,31 +56,32 @@ function createBTComposerAdapter(messages) {
     if (btSite.editors) return btSite.editors({ visible, owned });
     return fields().filter((el) => {
       if (
-        !visible(el) ||
-        owned(el) ||
-        nonChat(el) ||
-        contactControl(el) ||
         el.disabled ||
         el.readOnly ||
-        el.parentElement?.closest(editSelector)
+        el.parentElement?.closest(editSelector) ||
+        owned(el) ||
+        !visible(el) ||
+        nonChat(el) ||
+        contactControl(el)
       )
         return false;
+      const description=hint(el);
       if (
         el.matches('input') &&
-        !/message|caption|消息|訊息|说明|說明/i.test(hint(el)) &&
+        !/message|caption|消息|訊息|说明|說明/i.test(description) &&
         !el.closest('[data-testid*="caption"],[data-testid*="compose"]')
       )
         return false;
       if (el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"]'))
         return false;
-      if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人/i.test(hint(el)))
+      if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人/i.test(description))
         return false;
       // Do not include profile fields, file inputs, filename labels or page navigation.
       return (
         !!el.closest(scopeSelector + ',footer,[data-testid*="compose"]') ||
-        /message|caption|消息|訊息|说明|說明/i.test(hint(el)) ||
+        /message|caption|消息|訊息|说明|說明/i.test(description) ||
         (extraSite &&
-          (/chat|text|聊天|短信/i.test(hint(el)) ||
+          (/chat|text|聊天|短信/i.test(description) ||
             !!el.closest(
               'gv-message-entry,[class*="composer" i],[class*="message-input" i],[class*="chat-input" i]',
             ))) ||
@@ -233,8 +233,9 @@ function createBTComposerAdapter(messages) {
       {button,editor:area} : false;
   }
   function sendButton(target) {
-    if (!active()) return null;
-    const special = specialButton(target);
+    return active() ? resolveButton(target,specialButton(target)) : null;
+  }
+  function resolveButton(target,special) {
     if (special) return visible(special.button) ? special.button : null;
     const b = node(target)?.closest(buttonSelector) || btSite.captionControl?.(node(target));
     if (
@@ -249,21 +250,22 @@ function createBTComposerAdapter(messages) {
     if (btSite.isSend) return btSite.isSend(b) ? b : null;
     if (b.closest('.message-in,.message-out,[data-message-id]')) return null;
     if (btSite.isCaptionSend?.(b)) return b;
+    // Only read rendered text if the button's own attributes don't identify it.
+    const labels = [b.getAttribute('aria-label'),controlDescription(b),b.getAttribute('title')];
+    if (labels.some(s=>sendLabel.test((s || '').trim())) ||
+        sendIcon.test(b.getAttribute('data-icon') || '') ||
+        sendIcon.test(b.getAttribute('data-testid') || '')) return b;
     // 按钮上显示的文字。不能用 text()：<button> 也有 value 属性（默认空字符串），text() 会读到空，
     // 认不出只写着“Send”、没有 aria-label 的发送按钮 —— 点它时中文保护就拦不住。
-    const labels = [
-      b.getAttribute('aria-label'),
-      controlDescription(b),
-      b.getAttribute('title'),
-      String(b.innerText || b.textContent || '').trim(),
-    ];
+    const rendered = String(b.innerText || b.textContent || '').trim();
+    if (sendLabel.test(rendered)) return b;
+    labels.push(rendered);
     // IG commonly labels the nested SVG instead of its role=button parent.
     for (const child of b.querySelectorAll('svg[aria-label],svg title,[data-icon],[data-testid]')) {
-      labels.push(
-        child.getAttribute('aria-label'),
-        child.tagName.toLowerCase() === 'title' ? text(child) : '',
-      );
+      const label=child.getAttribute('aria-label'),title=child.tagName.toLowerCase()==='title' ? text(child) : '';
+      labels.push(label,title);
       if (
+        sendLabel.test((label || '').trim()) || sendLabel.test(title.trim()) ||
         sendIcon.test(child.getAttribute('data-icon') || '') ||
         sendIcon.test(child.getAttribute('data-testid') || '')
       )
@@ -275,12 +277,6 @@ function createBTComposerAdapter(messages) {
         /(?:^|[-_ ])send(?:[-_ ]?(?:button|btn|message))?(?:$|[-_ ])/i.test(
           String(b.getAttribute('class') || ''),
         ))
-    )
-      return b;
-    if (
-      labels.some((s) => sendLabel.test((s || '').trim())) ||
-      sendIcon.test(b.getAttribute('data-icon') || '') ||
-      sendIcon.test(b.getAttribute('data-testid') || '')
     )
       return b;
     // Any integrated platform may label the send control "按 Enter 键发送" / "Press Enter to send"
@@ -306,9 +302,15 @@ function createBTComposerAdapter(messages) {
     );
   }
   function route(target) {
-    const b = sendButton(target);
+    return active() ? resolveRoute(target,specialButton(target)) : null;
+  }
+  // Reuse the label scan only within this synchronous lookup. A site can
+  // replace the button or repurpose it between pointer down and release.
+  function resolveRoute(target,special) {
+    const b = resolveButton(target,special);
     if (!b) return null;
-    if (['card','like'].includes(specialButton(b)?.kind) || voiceButton(b)) return { kind: 'media', button: b, editors: [] };
+    const kind = (b===node(target) ? special : specialButton(b))?.kind;
+    if (kind==='card' || kind==='like' || voiceButton(b)) return { kind: 'media', button: b, editors: [] };
     const preview = btSite.captionBoundary?.(b);
     const dialog = independentDialog(b,b.closest(dialogScope) || preview);
     const list = editors().filter((el) => independentDialog(el) === dialog);
@@ -367,9 +369,9 @@ function createBTComposerAdapter(messages) {
       root = root.parentElement, depth++
     ) {
       const buttons = [...root.querySelectorAll(buttonSelector)].filter((b) => {
-        const kind = specialButton(b)?.kind;
-        if (kind && kind!=='save') return false;
-        const r = route(b);
+        const special = specialButton(b);
+        if (special && special.kind!=='save') return false;
+        const r = active() && resolveRoute(b,special);
         return r?.kind === 'text' && r.editor === el;
       });
       if (buttons.length === 1) return buttons[0];

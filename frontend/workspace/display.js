@@ -30,22 +30,28 @@ function status(text, kind = 'info') {
     prev.disabled=box.scrollLeft<=0.5;
     next.disabled=box.scrollLeft+box.clientWidth>=box.scrollWidth-1;
   }
-  let frame, resize=false, lastSelection;
-  function update(reveal){
+  let frame, resize=false, measure=false, lastSelection;
+  function update(reveal,structure=true){
     resize ||= reveal;
+    measure ||= structure;
     if(frame)return;
     frame=requestAnimationFrame(()=>{
       frame=0;
       // The paging arrows take space. Reveal the last selected tab only
       // after measuring the final strip, outside the host-rectangle report.
       const selected=box.dataset.selected;
-      const left=box.scrollLeft;
-      prev.style.display=next.style.display='none';
-      if(box.clientWidth && box.scrollWidth>box.clientWidth){
-        prev.style.display=next.style.display='grid';
-        box.scrollLeft=left;
-        if(resize || selected!==lastSelection)box.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+      // Changing only the selected tab does not alter tab widths.
+      if(measure){
+        measure=false;
+        const left=box.scrollLeft;
+        prev.style.display=next.style.display='none';
+        if(box.clientWidth && box.scrollWidth>box.clientWidth){
+          prev.style.display=next.style.display='grid';
+          box.scrollLeft=left;
+        }
       }
+      if(prev.style.display==='grid' && (resize || selected!==lastSelection))
+        box.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
       lastSelection=selected;
       resize=false;
       state();
@@ -53,7 +59,8 @@ function status(text, kind = 'info') {
   }
   box.addEventListener('scroll',state,{passive:true});
   new ResizeObserver(()=>update(true)).observe(box.parentElement);
-  new MutationObserver(()=>update(false)).observe(box,{childList:true});
+  new MutationObserver(records=>update(false,records.some(r=>r.type==='childList')))
+    .observe(box,{childList:true,attributes:true,attributeFilter:['data-selected']});
 })();
 
 const comfortKey='commander:comfort:v1';

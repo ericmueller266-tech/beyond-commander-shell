@@ -55,16 +55,17 @@ function nonChat(target) {
     if (buttonOnlyDialog(el)) return true;
     if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
     const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
-    if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(hint(el)) && !/message|caption|消息|配文/i.test(hint(el))) return true;
+    const description=hint(el);
+    if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(description) && !/message|caption|消息|配文/i.test(description)) return true;
     const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
-    if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(hint(el))) return false;
-    if (safe.test(hint(el)) || el.matches('input[inputmode=numeric]')) return true;
-    if (/message|caption|消息|訊息|说明|說明/i.test(hint(el))) return false;
+    if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(description)) return false;
+    if (safe.test(description) || el.matches('input[inputmode=numeric]')) return true;
+    if (/message|caption|消息|訊息|说明|說明/i.test(description)) return false;
     // A search input only identifies itself. In particular it cannot exempt
     // a forward button, a caption or a submit belonging to another form.
     const action=el.matches('button,[role=button],form,input[type=submit]');
     const sends=n=>{
-        const name=[hint(n),n.matches('form')?'':n.textContent,n.value,controlDescription(n)].join(' ');
+        const name=[n===el?description:hint(n),n.matches('form')?'':n.textContent,n.value,controlDescription(n)].join(' ');
         return /send|forward|发送|傳送|转发|轉發|送信|enviar/i.test(name) &&
             !/verification code|one.time.code|login code|验证码|驗證碼/i.test(name);
     };

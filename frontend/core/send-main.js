@@ -85,13 +85,13 @@ window.addEventListener('keyup', e => {
     candidateKey = justCommitted = null;
 }, true);
 function guardExtraEvents(e) {
-    const target=eventTarget(e);
-    if (acceptedEvents.has(e) || adapter.owned(target) || nonChat(target) || contactControl(target) ||
-        !adapter.active() && !popupSurface()) return;
     const key=e.type.startsWith('key'), paragraph=e.type==='beforeinput';
     if (paragraph && !/^insert(Paragraph|LineBreak)$/.test(e.inputType)) return;
     const enter=e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter';
     if (key && !enter && e.key!==' ') return;
+    const target=eventTarget(e);
+    if (acceptedEvents.has(e) || adapter.owned(target) || nonChat(target) || contactControl(target) ||
+        !adapter.active() && !popupSurface()) return;
     if (choosingMention(e)) { block(e); return; }
     if (e.type==='click' && !e.isTrusted && target.matches?.('[role=option]') &&
         !adapter.sendButton(target) && !unknownSend(target) && adapter.editors().some(el=>activeMention(el)===target) &&

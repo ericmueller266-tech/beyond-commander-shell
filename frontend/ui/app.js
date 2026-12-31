@@ -121,9 +121,11 @@ function render(s, selectionOnly = false) {
 // #include workspace/sidebar-list.js
 function renderRest(s, e) {
   // Signal
-  $('signalRow').classList.toggle('on', signalState(e).ready);
-  $('sigState').textContent = signalState(e).label;
-  $('signalRow').title = '在设置中打开 Signal 账号管理 · ' + signalState(e).label;
+  const signal=signalState(e), row=$('signalRow'), label=$('sigState');
+  row.classList.toggle('on', signal.ready);
+  if(label.textContent!==signal.label)label.textContent=signal.label;
+  const tip='在设置中打开 Signal 账号管理 · ' + signal.label;
+  if(row.title!==tip)row.title=tip;
 
   // 标题栏：当前窗口
   const cur = s.workspaces.find(w => w.tabId != null && w.tabId === s.activeId) || s.external.find(x => x.id === s.activeId);
