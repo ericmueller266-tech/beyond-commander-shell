@@ -94,7 +94,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  const quill=await b.newPage();
  try{
    await quill.setContent('<div class="ql-container"><div class="ql-editor" contenteditable="true"><p>Hello <img alt="😊"></p><p>there</p></div></div>');
-   const reader=fs.readFileSync('src/Core/Core.R2_Inject.cs','utf8').match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
+   const reader=fs.readFileSync('src/Core/Core.DraftVerification.cs','utf8').match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
    await quill.evaluate(()=>{
      const root=document.querySelector('.ql-editor');
      root.parentElement.__quill={root,getText:()=>'Hello \nthere\n',

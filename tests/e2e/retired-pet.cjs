@@ -18,7 +18,8 @@ for(const name of ['bt-runtime.js','bundle-isolated.js','signal-desktop.js']){
   const source=read(path.join(ui,'../patch/inject',name));
   assert.doesNotMatch(source,/petTyping|__petCountInstalled|compositionFilter/);
 }
-const host=['Host/Bridge.cs','Core/Core.S_Maint.cs','Core/Core.SignalDesktop.cs','Core/Core.R2_Inject.cs','Modules/AiKeys.cs']
+const host=['Host/Bridge.cs','Core/Core.S_Maint.cs','Core/Core.SignalDesktop.cs','Core/Core.R2_Inject.cs','Modules/AiKeys.cs',
+  ...fs.readdirSync(path.join(__dirname,'../../src/Core')).filter(name=>/^Core\.(?:DraftVerification|Patch\w+)\.cs$/.test(name)).map(name=>'Core/'+name)]
   .map(name=>read(path.join(__dirname,'../../src',name))).join('\n');
 assert.doesNotMatch(host,/petModels|generatePetPortrait|PetPortrait|OpenAiKey\(/,'no portrait account or model access');
 assert.doesNotMatch(host,/generatePetAction|configurePet|openPetGallery|petNoticeAt|petOff|petTyping|desktopPet|pets\.ydb/,'no companion action or typing routes');

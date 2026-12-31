@@ -48,6 +48,19 @@ function translationScope(target) {
 function moduleSource(file) {
   return fs.readFileSync(path.join(frontend, file), 'utf8').trimEnd();
 }
+// The trusted shell has one script entry point. Keep the workspace sources
+// outside the served UI directory and preserve synchronous initialization.
+function workspaceSource() {
+  const used = new Set();
+  return moduleSource('ui/app.js').replace(/^\/\/ #include (.+)$/gm, (_, file) => {
+    if (!/^workspace\/[a-z0-9-]+\.js$/.test(file) || used.has(file))
+      throw Error('Unexpected workspace source: ' + file);
+    used.add(file);
+    const source = moduleSource(file);
+    if (/^\/\/ #include /m.test(source)) throw Error('Only app.js may compose workspace modules');
+    return source;
+  });
+}
 function adapterFactories(target, translator) {
   // MAIN 和启动锁只拿输入及发送规则，桌面端规则只进入受宿主验证的桌面脚本。
   return registry.filter(entry => !!entry.desktop === (target === 'desktop' && translator)).map(entry => {
@@ -119,7 +132,7 @@ if (path.basename(patchDir) === 'patch') {
     // 同一份图片用于网站入口和可保存为 PNG 的分身图标。
     return [site.id,site.launchName,icon?'data:image/'+icon[1]+';base64,'+fs.readFileSync(path.join(frontend,'ui',icon[0])).toString('base64'):''];
   });
-  const parts = moduleSource('ui/app.js').replace('/* registered-sites */ []', JSON.stringify(sites)).split(/^\/\/ #update-notes\r?$/m);
+  const parts = workspaceSource().replace('/* registered-sites */ []', JSON.stringify(sites)).split(/^\/\/ #update-notes\r?$/m);
   if (parts.length !== 2 || rows.some(row => !/^[^　]+　[^　]+$/.test(row)))
     throw Error('检查工作台更新说明入口和 tools/assets/update-notes.txt 的格式');
   fs.writeFileSync(path.join(app, 'ui/app.js'), parts.join('const UPDATE_NOTES=' + JSON.stringify(rows) + ';') + '\n');

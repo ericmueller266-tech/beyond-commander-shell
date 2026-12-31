@@ -1,0 +1,234 @@
+// ---------- R42：自己的浏览器顶栏（标签页、后退、前进、刷新、地址栏、显示原生顶栏）
+// 数据由主进程每秒推一次（只在变了的时候）。地址栏正在输入时不覆盖。
+let navState = null, navEditing = null, pinDrag = null;
+const navViews = new Map();
+function movePinned(tabId, pinId, anchor, after) {
+  if (S.activeId === tabId && anchor && anchor !== pinId)
+    return api.nav('movePin', {tabId, pinId, anchor, after});
+}
+function endPinDrag(commit) {
+  const d = pinDrag;
+  if (!d) return;
+  pinDrag = null;
+  d.button.classList.remove('pin-moving');
+  d.marker?.classList.remove('pin-before','pin-after');
+  if (d.button.hasPointerCapture(d.pointer)) d.button.releasePointerCapture(d.pointer);
+  if (commit && d.moved && d.marker) movePinned(d.owner,d.id,d.marker.dataset.pin,d.after);
+  if (navState) renderNav(navState);
+}
+function bindPinnedButton(button, owner, id) {
+  button.dataset.pin = id;
+  let blockClick = false;
+  button.addEventListener('dragstart', e => e.preventDefault());
+  button.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || pinDrag) return;
+    blockClick = false;
+    pinDrag = {button, owner, id, pointer:e.pointerId, start:e.clientX, startY:e.clientY};
+    button.setPointerCapture(e.pointerId);
+  });
+  const track = e => {
+    const d = pinDrag;
+    if (!d || d.button !== button || e.pointerId !== d.pointer) return;
+    if (!d.moved && Math.max(Math.abs(e.clientX-d.start),Math.abs(e.clientY-d.startY)) < 5) return;
+    d.moved = blockClick = true;
+    button.classList.add('pin-moving');
+    const strip = $('navTabs'), bounds = strip.getBoundingClientRect();
+    if (e.clientY >= bounds.top && e.clientY <= bounds.bottom) {
+      if (e.clientX < bounds.left+14) strip.scrollLeft -= 18;
+      else if (e.clientX > bounds.right-14) strip.scrollLeft += 18;
+    }
+    const hit = document.elementFromPoint(e.clientX,e.clientY)?.closest('.nav-tab.pinned');
+    const anchor = hit && hit !== button && strip.contains(hit) ? hit : null;
+    const r = anchor?.getBoundingClientRect();
+    const after = !!r && e.clientX >= r.left + r.width/2;
+    d.marker?.classList.remove('pin-before','pin-after');
+    d.marker = anchor; d.after = after;
+    if (anchor) anchor.classList.add(after ? 'pin-after' : 'pin-before');
+  };
+  button.addEventListener('pointermove', track);
+  button.addEventListener('pointerup', e => {
+    if (pinDrag?.button === button && pinDrag.pointer === e.pointerId) { track(e); endPinDrag(true); }
+  });
+  for (const name of ['lostpointercapture','pointercancel']) button.addEventListener(name, e => {
+    if (pinDrag?.button === button && pinDrag.pointer === e.pointerId) endPinDrag(false);
+  });
+  button.addEventListener('click', e => {
+    if (blockClick && e.detail !== 0) { blockClick = false; return; }
+    if (S.activeId === owner) api.nav('openPin',{tabId:owner,pinId:id});
+  });
+}
+
+const navSvgX = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 1l8 8M9 1L1 9"/></svg>';
+async function navTabMenu(e, owner, tab) {
+  e.preventDefault(); e.stopPropagation();
+  const request = (kind,value) => api.nav(kind,{tabId:owner,target:tab.id,pinId:tab.pinId,value});
+  const pins = (navState?.tabs || []).filter(t=>t.pinId);
+  const index = pins.findIndex(t=>t.pinId === tab.pinId);
+  const left = pins[index-1]?.pinId, right = pins[index+1]?.pinId;
+  const structure={id:'structure',label:'导出当前页面结构（不含正文）',enabled:tab.id===navState?.active};
+  const action = await ctxMenu(tab.pinId ? [structure,
+    {id:'manageTab',label:'标签管理',sub:[{id:'moveLeft',label:'向左移动',enabled:!!left}, {id:'moveRight',label:'向右移动',enabled:!!right},
+    {id:'pinName',label:'重命名…',icon:I.rename}, {id:'pinIcon',label:'更改图标…',icon:I.image}]},
+    {sep:true}, {id:'unpin',label:'取消固定标签页'}
+  ] : [structure,{id:'pin',label:'固定标签页'}]);
+  if (!action || S.activeId!==owner) return;
+  if(action==='structure'){
+    const data=await request('structure');
+    if(typeof data!=='string'||!data.startsWith('{'))return status('无法导出，请选中已加载的网页重试');
+    const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+    const a=document.createElement('a');a.download='页面结构.json';a.href=url;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);return;
+  }
+  if (action==='moveLeft') return movePinned(owner,tab.pinId,left,false);
+  if (action==='moveRight') return movePinned(owner,tab.pinId,right,true);
+  if (action==='pinIcon') return editIcon({type:'chrome',name:tab.title,icon:tab.customIcon},icon=>request(action,icon));
+  if (action==='pinName') {
+    const f=field('标签名称',tab.name || '',tab.title || '网页标题');
+    f.input.maxLength=80;
+    f.input.addEventListener('keydown',ev=>{if(ev.key==='Enter' && !ev.isComposing && ev.keyCode!==229)closeModal(f.input.value.trim());});
+    const name=await openModal('重命名固定标签页',[f.node],[
+      btn('恢复网页标题',()=>closeModal(''),'ghost'),btn('取消',()=>closeModal(null)),btn('保存',()=>closeModal(f.input.value.trim()),'primary')]);
+    if (name!==null && name!==undefined) await request(action,name);
+  } else await request(action);
+}
+// Standard connectivity events keep offline feedback without polling each tab.
+window.addEventListener('offline',()=>status('网络已断开，请检查网络连接。','warn'));
+window.addEventListener('online',()=>status('网络连接已恢复。','ok'));
+let commanderIcon=CommanderAppearance.icon?.()||'';
+window.addEventListener('commander-icon',e=>{
+  commanderIcon=e.detail;
+  if(navState){$('navTabs').dataset.sig='';renderNav(navState);}
+});
+function renderNav(v) {
+  navState = v;
+  const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
+  if (!on) { navPlaceholder(!!(S && S.navMode)); return; }
+  n.hidden = false; $('navRow').hidden = false;
+  document.body.classList.toggle('browser-native',!!v.nativeBar);
+  // 单标签 Signal 保留标签栏，避免与其他网页切换时改变可用高度。
+  document.body.classList.toggle('single-signal',v.tabs?.length===1 &&
+    /^http:\/\/127\.0\.0\.1:\d+\/\?/.test(v.url||'') &&
+    new URLSearchParams(v.url.split('?')[1]).get('chat')==='1');
+  if(!$('signalPlus')){
+    const plus=$('navNew').cloneNode(true);plus.id='signalPlus';
+    plus.onclick=()=>$('navNew').click();$('navNative').before(plus);
+  }
+  $('signalPlus').disabled=!v.supported;
+  $('navBack').disabled = !v.canBack; $('navFwd').disabled = !v.canFwd; $('navReload').disabled = !v.active;
+  $('navDownloads').disabled = !v.supported;
+  $('navDownloads').dataset.state = v.downloadStatus || '';
+  if (navEditing && (navEditing.tabId !== v.tabId || (v.supported && navEditing.target !== v.active))) $('navAddr').blur();
+  $('navAddr').disabled = !navEditing && !(v.supported && v.active);
+  $('navNew').disabled = !v.supported;
+  const nat = $('navNative'); nat.setAttribute('aria-pressed', v.nativeBar ? 'true' : 'false');
+  const tip = v.nativeBar ? '藏起原生顶栏' : '显示原生顶栏'; nat.title = tip; nat.setAttribute('aria-label', tip);
+  const addr = $('navAddr');
+  if (!navEditing && document.activeElement !== addr) addr.value = v.url && !/^chrome:\/\/newtab|^chrome-search:|^about:blank$/i.test(v.url) ? v.url : '';
+  if (pinDrag) return;
+  const box = $('navTabs'), sig = JSON.stringify([v.tabId,v.tabs,v.active]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig; box.classList.toggle('single', (v.tabs || []).length <= 1);
+  box.replaceChildren(...(v.tabs || []).map(t => {
+    const selected = !!t.id && t.id===v.active;
+    const b = el('button', { class: 'nav-tab' + (t.pinId ? ' pinned' : '') + (selected ? ' active' : ''), role: 'tab', title: t.title + (t.url ? '\n' + t.url : '') });
+    b.setAttribute('aria-selected', String(selected));
+    b.setAttribute('aria-label', (t.title || '新标签页') + (t.pinId ? '，已固定' : ''));
+    b.addEventListener('contextmenu',e=>navTabMenu(e,v.tabId,t));
+    const letter = () => el('span', { class: 'ico letter', 'aria-hidden': 'true', text: ((t.title || t.url || '?').replace(/^\(\d+\+?\)\s*/, '').trim()[0] || '?').toUpperCase() });
+    const ownPage=t.url==='https://beyond-commander.invalid/home.html'||/^http:\/\/127\.0\.0\.1:\d+\/\?chat=1(?:&|$)/.test(t.url);
+    const icon=t.customIcon||(ownPage&&commanderIcon?{img:commanderIcon}:null);
+    if (icon && !icon.img) {
+      const mark=letter();
+      if (icon.text) mark.textContent=icon.text;
+      if (icon.bg) { mark.style.background=icon.bg; mark.style.color='white'; }
+      b.append(mark);
+    } else if (icon?.img || t.icon) { const img = el('img', { class: 'ico', src: icon?.img || t.icon, alt: '' }); img.addEventListener('error', () => img.replaceWith(letter())); b.append(img); } else b.append(letter());
+    if (t.pinId) {
+      bindPinnedButton(b,v.tabId,t.pinId);
+      b.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
+      return b;
+    }
+    b.append(el('span', { class: 't', text: t.title || t.url || '新标签页' }));
+    const x = el('span', { class: 'x', title: '关闭标签页', 'aria-label': '关闭标签页' }); x.innerHTML = navSvgX;
+    x.addEventListener('click', e => { e.stopPropagation(); api.nav('close', {tabId:v.tabId,value:t.id}); });
+    b.append(x);
+    b.addEventListener('click', () => api.nav('tab', {tabId:v.tabId,value:t.id}));
+    b.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); api.nav('close', {tabId:v.tabId,value:t.id}); } });   // 鼠标中键关闭
+    return b;
+  }));
+  box.dataset.selected = JSON.stringify([v.tabId,v.active]);
+}
+api.on('navbar', v => {
+  if (S?.locked) return;
+  if (v) {
+    navViews.set(v.tabId,v);
+    if (v.tabId === S?.activeId) renderNav(v);
+  } else if (!S?.navMode) renderNav(null);
+});
+function navButton(kind, value) {
+  if (navState && S.activeId === navState.tabId)
+    return api.nav(kind,{tabId:navState.tabId,target:navState.active,value});
+}
+$('navBack').onclick = () => navButton('back');
+$('navFwd').onclick = () => navButton('fwd');
+$('navReload').onclick = e => navButton('reload', e.shiftKey);
+const downloadsButton = $('navDownloads');
+downloadsButton.onclick = async () => {
+  if (!navState || navState.tabId !== S.activeId || S.locked) return;
+  const {right, bottom} = downloadsButton.getBoundingClientRect();
+  downloadsButton.setAttribute('aria-expanded', 'true');
+  try {
+    await api.nav('downloads', {tabId:S.activeId, epoch:S.layoutEpoch, x:right, y:bottom+6});
+  } finally { downloadsButton.setAttribute('aria-expanded', 'false'); }
+};
+$('navNew').onclick = () => navButton('new');
+$('navNative').onclick = () => api.nav('native',{tabId:S.activeId});
+function beginAddressEdit() {
+  if (navEditing || !navState?.active || navState.tabId !== S.activeId) return;
+  navEditing = {tabId:S.activeId,target:navState.active,epoch:S.layoutEpoch};
+  api.nav('addressFocus',{tabId:S.activeId,epoch:S.layoutEpoch,editing:true});
+}
+const address = $('navAddr');
+address.addEventListener('pointerdown', e => { if (e.button === 0) beginAddressEdit(); });
+address.addEventListener('focus', () => {
+  beginAddressEdit();
+  const edit = navEditing;
+  requestAnimationFrame(() => { if (edit && navEditing === edit && document.activeElement === address) address.select(); });
+});
+address.addEventListener('blur', () => {
+  const edit = navEditing; navEditing = null;
+  if (edit) api.nav('addressFocus',{tabId:edit.tabId,epoch:edit.epoch,editing:false});
+  if (navState) renderNav(navState);
+});
+address.addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') { e.preventDefault(); address.blur(); }
+});
+$('navAddrForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const edit = navEditing, value = address.value.trim();
+  if (!edit || edit.sending || !value || edit.tabId !== S.activeId) return;
+  edit.sending = true;
+  try {
+    const ok = await api.nav('go',{tabId:edit.tabId,target:edit.target,epoch:edit.epoch,value});
+    if (navEditing !== edit) return;
+    if (ok && value === address.value.trim()) address.blur();
+    else if (!ok) status('地址未打开。请确认当前标签和网址后再试。','warn');
+  } finally { edit.sending = false; }
+});
+$('navTabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.currentTarget.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });   // 标签多了：滚轮横向翻
+
+// R47：顶栏数据还没到：先把两排摆出来（按钮灰着、标签行空着），高度和有数据时一样
+function navPlaceholder(on) {
+  document.body.classList.remove('browser-native');
+  document.body.classList.remove('single-signal');
+  $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;
+  for (const id of ['navBack', 'navFwd', 'navReload', 'navNew', 'navDownloads']) $(id).disabled = true;
+  $('navDownloads').dataset.state = '';
+  $('navAddr').disabled = true;
+  if (!navEditing) $('navAddr').value = '';
+  const box = $('navTabs'); if (box.dataset.sig !== 'none') { box.dataset.sig = 'none'; delete box.dataset.selected; box.replaceChildren(); }
+}
+// R47：整页永远不卷动（聚焦、滚到可见之类偶尔会把整页卷上去，浏览器嵌入的位置就跟着错了）
+window.addEventListener('scroll', () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); }, { passive: true });
+for (const n of [document.querySelector('.app'), document.querySelector('.side'), document.querySelector('.main')]) n?.addEventListener('scroll', e => { if (e.target.scrollTop || e.target.scrollLeft) { e.target.scrollTop = 0; e.target.scrollLeft = 0; } }, { passive: true });

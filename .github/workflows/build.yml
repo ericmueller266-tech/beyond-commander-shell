@@ -180,7 +180,7 @@ jobs:
           set -euxo pipefail
           case "$SUITE" in
             regression)
-              node --test tests/stability-registry.cjs tests/write-checks.cjs
+              node --test tests/stability-registry.cjs tests/write-checks.cjs tests/module-boundaries.cjs
               node tests/e2e/composer-lifetime.cjs payload/resources/app/patch/inject
               node tests/e2e/pof-membership.cjs payload/resources/app/patch/inject
               node tests/e2e/runtime-queue.cjs payload/resources/app/patch/inject

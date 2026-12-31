@@ -233,9 +233,9 @@ internal static partial class Core
         if(old.IsCancellationRequested) throw new Exception("same context interrupted");
         page.ctx=18;
         if(!old.IsCancellationRequested || page.Lifetime.IsCancellationRequested ||
-            !TranslationRequest("https://api-free.deepl.com/v2/translate") ||
-            !TranslationRequest("https://example.test/v1/chat/completions") ||
-            TranslationRequest("https://example.test/v1/images/generations")) throw new Exception("translation lifetime");
+            !PatchTransport.TranslationRequest("https://api-free.deepl.com/v2/translate") ||
+            !PatchTransport.TranslationRequest("https://example.test/v1/chat/completions") ||
+            PatchTransport.TranslationRequest("https://example.test/v1/images/generations")) throw new Exception("translation lifetime");
         page.ctx=0;
         Console.WriteLine("PASS 20 shared reads => 1, invalidation, retry, context cancellation and media exclusion");
 

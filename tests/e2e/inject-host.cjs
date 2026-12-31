@@ -16,7 +16,8 @@ const sibling=path.resolve(inj,'../../../../../src/Core');
 const core=fs.existsSync(path.join(sibling,'Core.R2_Inject.cs'))?sibling:path.resolve(__dirname,'../../src/Core');
 const launcher=path.join(core,'Core.EditorReader.cs');
 const invoke=fs.existsSync(launcher) && fs.readFileSync(launcher,'utf8').match(/const string InvokeEditorReader = "([^"]+)";/)[1];
-const readEditor=fs.readFileSync(path.join(core,'Core.R2_Inject.cs'),'utf8')
+const readerFile=path.join(core,'Core.DraftVerification.cs');
+const readEditor=fs.readFileSync(fs.existsSync(readerFile)?readerFile:path.join(core,'Core.R2_Inject.cs'),'utf8')
   .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
 async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false,editorContext,openChat=false}={}){
   await s.send('Page.enable');

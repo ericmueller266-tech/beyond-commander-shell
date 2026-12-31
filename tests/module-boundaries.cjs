@@ -1,0 +1,119 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const path=require('node:path');
+function moduleFactory(file,name,environment={}){
+  const source=fs.readFileSync(path.join(__dirname,'../frontend',file+'.js'),'utf8');
+  return vm.runInNewContext(source+'\n;'+name,environment,{filename:file});
+}
+
+test('only the original composer can restore its pair of drafts',()=>{
+  const create=moduleFactory('core/composer-drafts','createComposerDrafts');
+  const a=create(),b=create(),draft={value:'中文\n🥹'},held={value:'review'};
+  a.rememberChat({key:'chat',draft,held,el:{},issued:true});
+  assert.equal(b.get('chat'),undefined);
+  assert.equal(a.get('chat').draft,draft);
+  assert.equal(a.get('chat').held,held);
+  assert.deepEqual(Object.keys(a.get('chat')),['draft','held']);
+  b.rememberChat({key:'chat',draft:{value:''},held});
+  a.clear();
+  assert.equal(a.size,0);
+  assert.equal(b.get('chat').held,held);
+  b.rememberChat({key:'chat',draft:{value:''}});
+  assert.equal(b.size,0);
+  for(let i=0;i<101;i++)a.rememberChat({key:'k'+i,draft});
+  assert.equal(a.size,100);
+  assert.equal(a.get('k0'),undefined);
+});
+
+test('cancellation and late completion cannot consume a promoted preview or its successor',()=>{
+  const create=moduleFactory('core/preview-job','createPreviewJob',{clearTimeout,setTimeout});
+  const tasks=create(),other=create(),events=[];
+  const first={matchesEdit:key=>key==='A',promote(){events.push('promoted');tasks.clear();},cancel(){events.push('wrong');}};
+  const next={cancel(){events.push('cancelled');}};
+  tasks.attach(first);
+  assert.equal(other.take('A'),null);
+  assert.equal(tasks.take('B'),null);
+  assert.equal(tasks.take('A'),first);
+  assert.equal(tasks.take('A'),null);
+  tasks.attach(next);
+  tasks.release(first);
+  assert(tasks.owns(next));
+  tasks.clear();tasks.clear();
+  assert.deepEqual(events,['promoted','cancelled']);
+});
+
+test('a contact receipt cannot mark newer edits or unshown fields as saved',async()=>{
+  const timers=new Set();
+  const create=moduleFactory('crm/contact-session','createContactEdits',{
+    setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)
+  });
+  const sent=[];
+  let done;
+  const edits=create({str:String,reportStatus(){},mutateContact(key,update,base){
+    const next={...base};update(next);sent.push([key,next]);
+    return new Promise(resolve=>{done=resolve;});
+  }});
+  const a={key:'one',contact:{name:'new'},base:{name:'old',notes:'before'},dirtyFields:new Set()};
+  edits.touchField(a,'name');
+  const first=edits.saveSession(a);
+  a.contact.name='latest';
+  edits.touchField(a,'name');
+  done({name:'new',notes:'another update'});
+  assert.equal(await first,true);
+  assert.equal(a.dirty,true);
+  assert.equal(a.base.notes,'before');
+  assert.equal(a.base.name,'new');
+  assert.equal(a.contact.name,'latest');
+  assert.equal(timers.size,1,'one debounce timer per contact even across a late receipt');
+  const retry=edits.saveSession(a);
+  assert.equal(timers.size,0,'immediate write consumes the pending timer');
+  done(null);
+  assert.equal(await retry,false);
+  assert(a.dirtyFields.has('name'));
+  assert.equal(a.base.name,'new');
+  const b={key:'two',dirtyFields:new Set()};
+  edits.touchField(b,'name');
+  edits.touchField(a,'name');
+  edits.cancelSave(a);
+  assert.equal(timers.size,1,'reloading one contact leaves the other timer intact');
+  assert.deepEqual(sent.map(([key,item])=>[key,item.name]),[['one','new'],['one','latest']]);
+});
+
+test('independent translation queues skip cancelled work and release only once',()=>{
+  const create=moduleFactory('core/hymt-queue','createHymtQueue');
+  const a=create(),b=create(),order=[];
+  let release,second;
+  a.hyRun({},finish=>{release=finish;});
+  const cancelled={priority:0};
+  a.hyRun(cancelled,()=>order.push('wrong'));
+  a.hyRun({priority:3},()=>order.push('background'));
+  const foreground={priority:5};
+  a.hyRun(foreground,finish=>{order.push('draft');second=finish;});
+  b.hyRun({},()=>order.push('other'));
+  cancelled.done=true;foreground.priority=1;a.sortHyQueue();
+  release();release();
+  assert.deepEqual(order,['other','draft']);
+  second();
+  assert.deepEqual(order,['other','draft','background']);
+});
+
+test('a delayed resize reports the current window, never the previously scheduled page',()=>{
+  let state={activeId:11,layoutEpoch:1},scheduled;
+  const reports=[];
+  const bind=moduleFactory('workspace/host-layout','bindHostLayout',{
+    window:{addEventListener(){}},ResizeObserver:class{observe(){}},getComputedStyle:()=>({}),
+    requestAnimationFrame:cb=>{scheduled=cb;return 1;},cancelAnimationFrame(){}
+  });
+  const layout=bind({getBoundingClientRect:()=>({left:5,top:7,width:800,height:600})},
+    {hostRect:r=>reports.push([r.activeId,r.epoch])},()=>state);
+  layout.update(state);
+  layout.update(state);
+  state={activeId:22,layoutEpoch:2};
+  layout.update(state);
+  assert.deepEqual(reports,[[11,1],[22,2]]);
+  scheduled();
+  assert.deepEqual(reports.at(-1),[22,2]);
+});

@@ -1479,7 +1479,7 @@ internal static partial class Core
             if(!ExpiredScratch(name,now.AddDays(-3),now)||ExpiredScratch(name,now,now)||
                 ExpiredScratch("icon-"+new string('a',64)+".ico",now.AddDays(-7),now)||ExpiredScratch("my.tmp",now.AddDays(-3),now))
                 throw new Exception("scratch scope");
-            if(PatchNetworkError(System.Net.Http.HttpRequestError.ProxyTunnelError)==PatchNetworkError(System.Net.Http.HttpRequestError.NameResolutionError))
+            if(PatchTransport.DescribeError(System.Net.Http.HttpRequestError.ProxyTunnelError)==PatchTransport.DescribeError(System.Net.Http.HttpRequestError.NameResolutionError))
                 throw new Exception("ambiguous transport error");
             Console.WriteLine("PASS page confirmations, stale contexts, file scope and network classes");
         }finally{sdLinks.Remove(key);Js.UiSched=previous;}
