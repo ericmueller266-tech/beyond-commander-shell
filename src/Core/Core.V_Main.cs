@@ -322,7 +322,7 @@ internal static partial class Core
         }
         log("path check", "root " + (Paths.NON_ASCII.IsMatch(ROOT) ? "cn" : "ascii"), "temp " + (Paths.NON_ASCII.IsMatch(Environment.GetEnvironmentVariable("TEMP") ?? "") ? "cn" : "ascii"));
         // R25：主线程卡住检测（只记日志）：每秒醒一次，醒晚了 2 秒以上记一笔（电脑睡眠醒来也会晚，旁边会有 power suspend / resume）
-        // Offline activation and the pre-start review intentionally wait for user input.
+        // 启动前的恢复提示可能等待用户确认，从消息循环就绪时开始计时。
         stallTick=Now;
         setInterval(() =>
         {
