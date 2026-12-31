@@ -972,6 +972,7 @@ body.navmode .titlebar .pill { display: none; }   /* 省地方：环境类型的
 .nav-tab .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .nav-tab .x { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-left: 2px; border-radius: 5px; color: var(--ink-3); visibility: hidden; }
 .nav-tab .x svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.nav-tab:not(.active):not(:hover) .x svg { display: none; }
 .nav-tab:hover .x, .nav-tab.active .x { visibility: visible; }
 .nav-tab .x:hover { background: var(--press); color: var(--ink); }
 .nav-tabs.single .nav-tab .x { display: none; }
