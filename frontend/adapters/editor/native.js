@@ -1,4 +1,7 @@
         // Recheck the committed model in the dispatch task. An inspection without a submitter needs no event listeners.
+        // A single local snapshot may need both forms. Never reuse it across
+        // events or for host verification, model checks or submission.
+        if (mode==='draftPair' && (typeof tag==='string' || control!==undefined)) invalid('unavailable');
         const commitProof=mode==='committed';
         if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
@@ -37,6 +40,7 @@
         if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
           const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
+          if (mode==='draftPair') return {raw:value,text:value};
           if (mode==='raw' || mode==='visible') return checked(value);
           if (value!==el.value) invalid('mismatch');
           const controlled=probe(()=>reactProps()?.value);

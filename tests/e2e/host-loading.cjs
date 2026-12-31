@@ -367,7 +367,14 @@ async function checkConcurrentWindows(browser, theme, scale) {
       original[19].ariaSelected==='false' && box.scrollLeft===0;
     tabs[0].title='Updated';
     emit('page0');
-    const fresh=box.firstElementChild.title.startsWith('Updated');
+    const fresh=box.firstElementChild.title.startsWith('Updated') && box.firstElementChild!==original[0];
+    const kept=original.slice(1).filter((button,i)=>button===box.children[i+1]).length;
+    tabs.push({id:'extra',title:'Extra',url:'https://example.test/extra'});
+    emit('extra');
+    const added=box.lastElementChild.classList.contains('active') && !box.firstElementChild.classList.contains('active');
+    tabs.pop();
+    emit('page0');
+    const restored=box.childElementCount===20 && box.firstElementChild.classList.contains('active') && box.children[1]===original[1];
     const second=box.firstElementChild;
     __ls.navbar({tabId:1,supported:true,active:'page0',tabs});
     __ls.selection({activeId:1,shownId:null,layoutEpoch:5,navMode:true});
@@ -375,9 +382,9 @@ async function checkConcurrentWindows(browser, theme, scale) {
     window.__tabActions.length=0;
     box.querySelector('.active .x').click();
     __ls.selection({activeId:2,shownId:2,layoutEpoch:6,navMode:true});
-    return {rebuilt,stable,fresh,differentOwner};
+    return {rebuilt,stable,fresh,kept,added,restored,differentOwner};
   });
-  assert.deepEqual(switching,{rebuilt:0,stable:true,fresh:true,differentOwner:true},
+  assert.deepEqual(switching,{rebuilt:0,stable:true,fresh:true,kept:19,added:true,restored:true,differentOwner:true},
     'tab-only switches keep buttons and reveal selection, metadata and window changes replace them');
   const activeClose=page.locator('#navTabs .active .x');
   await activeClose.locator('svg').waitFor({state:'visible'});

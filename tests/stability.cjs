@@ -180,7 +180,10 @@ test('one composer scope per draft snapshot, original scope survives the native 
         extract(web,'function captureWebDraft(el)','async function translate(background');
     const checks=[];
     const env={epoch:1,chatRevision:1,editRev:1,configRev:1,location:{href:'fixture'},stamp:()=>1,
-        changed(){env.editRev++;},readSendEditor:el=>el.value,
+        changed(){env.editRev++;},readSendEditor(el,mode){
+            assert.equal(mode,'draftPair');
+            return {raw:el.value,text:el.value};
+        },
         watchComposer(el,allowIdleMenu){
             checks.push([el.value,allowIdleMenu]);
             const owner=el.owner;

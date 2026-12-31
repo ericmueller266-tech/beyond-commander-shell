@@ -1,5 +1,5 @@
     function read(el){
-        const raw=readSendEditor(el,'raw'),text=readSendEditor(el,'visible');
+        const {raw,text}=readSendEditor(el,'draftPair') ?? {raw:null,text:null};
         const known=raw!=null && text!=null;
         return {known,text,raw,occupied:!known || !!(clean(raw) || clean(text))};
     }

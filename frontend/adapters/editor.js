@@ -30,6 +30,7 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
         const display = dom(el);
         if (mode === 'raw') return display;
         const visible = normalize(display);
+        if (mode==='draftPair') return {raw:display,text:visible};
         if (mode === 'visible') return checked(visible);
         // A readable model is independent evidence. Never discard a
         // mismatch because a different binding is absent or throws.

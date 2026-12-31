@@ -1,19 +1,53 @@
 // Each page owns its city caches. The only data the caller supplies
 // for a lookup is the city, independent of the contact record.
 function createCityInfo(request,make){
-    const weatherCache = new Map(); // 城市 -> { t, w }
+    // 只缓存可重新获取的公开资讯。每个缓存最多保留一个定时器，
+    // 即使不再切换客户，也会释放已经过期的新闻、天气和预警。
+    function recentCities(minutes,limit) {
+        const entries = new Map(), ttl = minutes * 60000;
+        let timer;
+        function sweep() {
+            timer = null;
+            const now = Date.now();
+            let delay = ttl;
+            for (const [key, row] of entries) {
+                const left = row.expires - now;
+                if (left <= 0 || left > ttl) entries.delete(key);
+                else delay = Math.min(delay, left);
+            }
+            if (entries.size) timer = setTimeout(sweep, delay);
+        }
+        return {
+            get(key) {
+                const row = entries.get(key);
+                if (!row) return;
+                entries.delete(key);
+                const left = row.expires - Date.now();
+                if (left <= 0 || left > ttl) return;
+                entries.set(key,row);
+                return row.value;
+            },
+            set(key,value) {
+                entries.delete(key);
+                if (entries.size >= limit) entries.delete(entries.keys().next().value);
+                entries.set(key,{value,expires:Date.now()+ttl});
+                if (timer == null) timer = setTimeout(sweep,ttl);
+            }
+        };
+    }
+    const weatherCache = recentCities(20,64);
     // ===== 天气（带缓存、超时、状态码校验）=====
     function fetchWeather(city, callback) {
         if (!city) return callback(null);
         const cacheKey = city.toLowerCase();
         const hit = weatherCache.get(cacheKey);
-        if (hit && Date.now() - hit.t < 20 * 60 * 1000) return callback(hit.w);
+        if (hit) return callback(hit);
 
         let settled = false;
         const finish = w => {
             if (settled) return;
             settled = true;
-            if (w) weatherCache.set(cacheKey, { t: Date.now(), w });
+            if (w) weatherCache.set(cacheKey, w);
             callback(w);
         };
         const fail = () => finish(null);
@@ -110,7 +144,7 @@ function cityViews(host,lat,lon){
 }
 
     // ===== 客户所在地：时间、天气、预警、地震、新闻（点了才查，30 分钟缓存）=====
-    const crmCityCache = new Map();
+    const crmCityCache = recentCities(30,32);
     function crmGet(url, headers) {
         return new Promise(resolve => request({ method: 'GET', url, timeout: 12000, headers: headers || {},
             onload(r) { resolve(r.status >= 200 && r.status < 300 ? r.responseText : null); }, onerror() { resolve(null); }, ontimeout() { resolve(null); } }));
@@ -119,7 +153,7 @@ function cityViews(host,lat,lon){
     function crmKm(a, b, c, d) { const r = Math.PI / 180, x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(x)); }
     async function crmCityInfo(city) {
         const k = city.toLowerCase(), hit = crmCityCache.get(k);
-        if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.v;
+        if (hit) return hit;
         // 中文地名用来显示，英文地名用来搜新闻（以前拿“麻薩諸塞州”这种中文名去搜英文新闻，总是“没有找到”）
         const [zh, en] = await Promise.all([
             crmJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=zh'),
@@ -169,7 +203,7 @@ function cityViews(host,lat,lon){
             const lines=Array.isArray(res?.[0])?res[0].map(r=>r?.[0]||'').join('').trim().split('\n'):[];
             if(lines.length===foreign.length)foreign.forEach((n,i)=>{if(/[一-龥]/.test(lines[i]))n.zh=lines[i];});
         }
-        crmCityCache.set(k, { at: Date.now(), v });
+        crmCityCache.set(k,v);
         return v;
     }
     function crmRenderCity(box, v, tz) {

@@ -151,6 +151,35 @@ function mountEditor(box,kind) {
 async function editorBoundaries(page){
   await page.setContent('<div id="composer" data-bt-read="example" contenteditable="true" data-lexical-editor="true"><p><span data-lexical-text="true">Very,&nbsp;very good.</span></p><p>😊</p></div>');
   await page.addScriptTag({content:'window.readEditor='+readEditor});
+  const pairs=await page.evaluate(()=>{
+    const el=document.querySelector('#composer'), original=window.getComputedStyle;
+    let reads=0;
+    window.getComputedStyle=function(node,...args){if(node===el)reads++;return original.call(window,node,...args);};
+    try {
+      const before=[readEditor(el,'raw'),readEditor(el,'visible')], separate=reads;
+      reads=0;
+      const pair=readEditor(el,'draftPair'), together=reads;
+      const added=document.createElement('span');
+      added.textContent='中文';el.append(added);
+      const changed=readEditor(el,'draftPair');
+      added.hidden=true;
+      const blocked=readEditor(el,'draftPair');
+      added.remove();
+      const native=document.createElement('textarea');
+      native.value='One\n🥹\n';document.body.append(native);
+      const plain=readEditor(native,'draftPair');
+      native.remove();
+      return {before,separate,together,pair,changed,blocked,plain,
+        tagged:readEditor('example','draftPair'),withButton:readEditor(el,'draftPair',el)};
+    } finally {window.getComputedStyle=original;}
+  });
+  assert.deepEqual([pairs.pair.raw,pairs.pair.text],pairs.before);
+  assert.notEqual(pairs.pair.raw,pairs.pair.text);
+  assert.equal(pairs.separate,2);assert.equal(pairs.together,1);
+  assert.match(pairs.changed.text,/中文$/);
+  assert.deepEqual(pairs.plain,{raw:'One\n🥹\n',text:'One\n🥹\n'});
+  assert.deepEqual([pairs.blocked,pairs.tagged,pairs.withButton],[null,null,null]);
+  console.log('PASS raw and visible draft share one traversal, reread on every change, never used as host proof');
   const results=await page.evaluate(()=>{
     const el=document.querySelector('#composer');
     const read=()=>window.readEditor('example','host');

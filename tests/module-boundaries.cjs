@@ -25,6 +25,40 @@ test('entry points keep workspace metadata and message readers out of the early 
     assert.doesNotMatch(text,/^\/\/ #(?:include|target|messages)/m);
 });
 
+test('long sessions release city and weather responses even without another contact switch',async()=>{
+  let now=0, calls=0;
+  const timers=[], maps=[];
+  class Clock extends Date { static now(){return now;} }
+  class TrackedMap extends Map { constructor(...args){super(...args);maps.push(this);} }
+  const create=moduleFactory('crm/city-info','createCityInfo',{Date:Clock,Map:TrackedMap,
+    setTimeout(fn,ms){timers.push({fn,at:now+ms});return timers.length;}});
+  const {fetchWeather,crmCityInfo}=create(({url,onload,onerror})=>{
+    calls++;
+    if(url.includes('geocoding-api'))onload({status:200,responseText:JSON.stringify({results:[{name:'City',latitude:1,longitude:2}]})});
+    else if(url.includes('forecast'))onload({status:200,responseText:JSON.stringify({current:{temperature_2m:18,weather_code:1}})});
+    else onerror();
+  });
+  const weather=key=>new Promise(resolve=>fetchWeather(key,resolve));
+  for(let i=0;i<100;i++){
+    assert.equal((await weather('city'+i)).temp,18);
+    assert.equal((await crmCityInfo('city'+i)).lat,1);
+  }
+  assert.deepEqual(maps.map(m=>m.size),[64,32]);
+  const before=calls;
+  await weather('CITY99'); await crmCityInfo('CITY99');
+  assert.equal(calls,before);
+  await weather('city0'); await crmCityInfo('city0');
+  assert.ok(calls>before);
+  assert.equal(timers.length,2);
+  now=20*60000;
+  timers.shift().fn();
+  assert.deepEqual(maps.map(m=>m.size),[0,32]);
+  now=30*60000;
+  timers.shift().fn();
+  assert.deepEqual(maps.map(m=>m.size),[0,0]);
+  assert.equal(timers.length,0);
+});
+
 test('standalone response and token checks work without an editor or any chat state',()=>{
   const incomplete=moduleFactory('translation/completion','incompleteOutput');
   assert.ok(incomplete({candidates:[{finishReason:'MAX_TOKENS'}]}));
