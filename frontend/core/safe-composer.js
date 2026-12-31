@@ -15,6 +15,7 @@ function createSafeComposer(parent) {
     const events=new AbortController();
     let watching,area,frame;
     const placement=createComposerPlacement(ui);
+    const glyphs=composerGlyphCheck(field,layout);
     const restoreHeight=()=>placement.restoreHeight(watching);
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
     let returnFocus=false,borrowing=false,finishComposition,sentFocus;
@@ -314,7 +315,7 @@ function createSafeComposer(parent) {
         theme('--composer-bg',bg);
         theme('--composer-fg',dark?'#f7f8f8':'#111b21');
         theme('--composer-font',style.fontFamily);
-        ensureComposerPictographs(field.value,layout);
+        glyphs.update();
         theme('--accent',dark?'#5bc993':'#087456');
         theme('--warning',dark?'#ffb4a8':'#ae2920');
         reflect(host,'hidden',false);
@@ -354,6 +355,7 @@ function createSafeComposer(parent) {
 // #include core/composer-handoff.js
 // #include core/composer-delivery.js
     function dispose(){
+        glyphs.cancel();
         threadObserver.disconnect();
         portalObserver.disconnect();
         drafts.clear();parked=null;
