@@ -51,7 +51,10 @@ function staticSource(entry) {
       throw Error('Unexpected module for ' + entry + ': ' + file);
     used.add(file);
     const source = moduleSource(file);
-    if (/^\/\/ #/m.test(source)) throw Error('Unexpected directive in ' + file);
+    // The notes placeholder belongs to the shell, never to injected scripts.
+    const notes = entry === 'ui/app.js' && file === 'workspace/updates.js';
+    const body = notes ? source.replace(/^\/\/ #update-notes$/m, '') : source;
+    if (/^\/\/ #/m.test(body)) throw Error('Unexpected directive in ' + file);
     return source;
   });
 }

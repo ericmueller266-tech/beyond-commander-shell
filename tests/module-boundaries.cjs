@@ -9,6 +9,39 @@ function moduleFactory(file,name,environment={}){
   return vm.runInNewContext(source+'\n;'+name,environment,{filename:file});
 }
 
+test('entry points keep workspace metadata and message readers out of the early send lock',()=>{
+  const {compile,workspaceSource,staticSource,moduleSource}=require('../tools/frontend-source.cjs');
+  assert.equal(workspaceSource().match(/^\/\/ #update-notes$/gm)?.length,1);
+  assert.doesNotMatch(workspaceSource('personalize.js'),/^\/\/ #/m);
+  assert.throws(()=>moduleSource('../tools/build-patch-bundle.cjs'),/Unexpected source/);
+  assert.throws(()=>moduleSource('workspace/../adapters/editor.js'),/Unexpected source/);
+  assert.throws(()=>compile('// #include core/send-events.js','web',false,['core/send-events.js']),/Circular include/);
+  const early=compile('// #factories','web'),chat=compile('// #factories','web',true);
+  for(const name of ['waHeaderLabel','gvText']){
+    assert.ok(chat.includes('function '+name+'('));
+    assert.ok(!early.includes('function '+name+'('));
+  }
+  for(const text of [early,chat,staticSource('inject/signal-desktop-guard.js')])
+    assert.doesNotMatch(text,/^\/\/ #(?:include|target|messages)/m);
+});
+
+test('standalone response and token checks work without an editor or any chat state',()=>{
+  const incomplete=moduleFactory('translation/completion','incompleteOutput');
+  assert.ok(incomplete({candidates:[{finishReason:'MAX_TOKENS'}]}));
+  assert.equal(incomplete({choices:[{finish_reason:'stop'}]}),false);
+  const missing=moduleFactory('translation/protected-tokens','missingTokens');
+  const draft='26.80 26.80 a@EXAMPLE.org';
+  assert.deepEqual([...missing(draft,'a@example.org 26.80')],['26.80']);
+  assert.deepEqual([...missing(draft,'a@example.org 26.80 26.80')],[]);
+});
+
+test('Signal and the web media picker embed the same trimmer',()=>{
+  const trimmer=require('../tools/media-trimmer.cjs');
+  assert.equal(require('../tools/signal-media-clip.cjs').trimmer,trimmer);
+  const media=require('../tools/frontend-source.cjs').read('contentscript/wbx-media-draft.js');
+  assert.equal(media.split(trimmer.toString()).length,2);
+});
+
 test('only the original composer can restore its pair of drafts',()=>{
   const create=moduleFactory('core/composer-drafts','createComposerDrafts');
   const a=create(),b=create(),draft={value:'中文\n🥹'},held={value:'review'};

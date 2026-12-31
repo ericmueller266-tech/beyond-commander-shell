@@ -40,12 +40,19 @@ for(const file of [
   'core/composer-drafts','core/composer-focus','core/composer-placement',
   'core/preview-job','core/hymt-queue','core/translation-backoff',
   'core/prompt-signature','core/diagnostic-log',
+  'core/translate/venice','core/translate/selection','core/translate/scroll',
+  'translation/idioms','translation/languages','translation/protected-tokens',
+  'translation/repetition','translation/completion',
   'crm/contact-model','crm/contact-session','crm/customer-time','crm/city-info',
   'workspace/input-focus','workspace/host-layout','workspace/dialogs',
   'workspace/scope','workspace/nav-clock','workspace/context-menu'
 ]){
   const source=fs.readFileSync(path.join(__dirname,'../../frontend',file+'.js'),'utf8');
   assert.deepEqual([...unknown(source).keys()],[],file+' must receive its dependencies explicitly');
+}
+for(const file of ['status-icons','network','battery']){
+  const source=fs.readFileSync(path.join(__dirname,'../../frontend/core/phone-shot',file+'.js'),'utf8');
+  assert.deepEqual([...unknown(source).keys()],['roundRectPath'],file+' may only consume the canvas shape primitive');
 }
 for(const [file,provided] of Object.entries(entries)){
   const source=fs.readFileSync(path.join(process.argv[2],file),'utf8');
