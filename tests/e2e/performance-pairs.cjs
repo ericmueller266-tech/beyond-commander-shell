@@ -104,7 +104,9 @@ if(require.main===module){
     pairs.push(entry);
     fs.writeFileSync(evidence,JSON.stringify({base:process.env.BASE_SHA,head:process.env.GITHUB_SHA,pairs},null,2));
   }
-  compare(pairs);
+  // Keep the measurements visible even if a failed assertion exits before
+  // the runner drains the asynchronous console pipe.
+  compare(pairs,line=>fs.writeSync(1,line+'\n'));
   console.log('PASS paired performance budget');
 }
 module.exports={compare,measurements};

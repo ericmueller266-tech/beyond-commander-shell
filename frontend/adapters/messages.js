@@ -171,17 +171,32 @@ const messageSelector = '.msg-text, span.selectable-text, div[dir="auto"], .mess
 // Scrolling does not change selector membership. Keep no message text,
 // visibility, warning decisions or sender identity in this index.
 let messageGroups, messageChanges;
+function invalidateGroups(changes) {
+  // None of the indexed selectors test text or :empty. Replacing the text of
+  // an existing row changes its live body but not the set of matching nodes.
+  if (!messageGroups) return;
+  const element = n => n.nodeType === 1;
+  for (const m of changes) {
+    if (m.type !== 'childList' || Array.prototype.some.call(m.addedNodes, element) ||
+        Array.prototype.some.call(m.removedNodes, element)) {
+      messageGroups = null;
+      return;
+    }
+  }
+}
 function messageElements(root) {
-  // Site-specific selectors can depend on other attributes or pseudo-classes.
-  if (messageRules.extraSelector || typeof MutationObserver !== 'function' || root.getRootNode()!==document)
+  // Only static selectors with a complete list of attribute dependencies can opt in.
+  if ((messageRules.extraSelector && !messageRules.selectorAttributes) ||
+      typeof MutationObserver !== 'function' || root.getRootNode()!==document)
     return $$(messageSelector,root);
   if (!messageChanges) {
-    messageChanges = new MutationObserver(() => { messageGroups=null; });
+    messageChanges = new MutationObserver(invalidateGroups);
     // An ancestor outside the scan root can also qualify a descendant.
-    messageChanges.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['class','role','dir']});
+    const attributeFilter = ['class','role','dir',...(messageRules.selectorAttributes || [])];
+    messageChanges.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter});
   }
   // A virtual list may be recycled synchronously before the callback.
-  if (messageChanges.takeRecords().length) messageGroups=null;
+  invalidateGroups(messageChanges.takeRecords());
   messageGroups ??= new WeakMap();
   let elements=messageGroups.get(root);
   if (!elements) {
@@ -189,6 +204,28 @@ function messageElements(root) {
     messageGroups.set(root,elements);
   }
   return elements;
+}
+// A warning needs Han text. Only adapters whose custom readers stay inside
+// the row may use this negative result, never for translating or sending.
+const warningSources = new WeakMap();
+function mayNeedWarning(list) {
+  if (typeof MutationObserver !== 'function' || list.childElementCount < 100) return true;
+  const existing = warningSources.get(list);
+  if (existing) {
+    if (!existing.observer.takeRecords().length) return existing.possible;
+    existing.observer.disconnect();
+    warningSources.delete(list);
+  }
+  // Emoji alt text and slotted content need the real reader. Fragments of
+  // astral Han can also be joined by the reader after it skips a hidden node.
+  const possible = !!list.querySelector('img[alt],slot') || /[\p{Script=Han}\uD800-\uDFFF]/u.test(list.textContent);
+  const observer = new MutationObserver(() => {
+    observer.disconnect();
+    warningSources.delete(list);
+  });
+  observer.observe(list,{subtree:true,childList:true,characterData:true,attributeFilter:['alt']});
+  warningSources.set(list,{observer,possible});
+  return possible;
 }
 function scanMessages(warningsOnly = false) {
   const result = new Set();
@@ -213,12 +250,13 @@ function scanMessages(warningsOnly = false) {
       if (nearScreen(el) && isMessageText(el)) result.add(el);
     }
   }
-  messageRules.collect?.(result);
+  const checkRows = warningsOnly && messageRules.localWarningText ? mayNeedWarning : null;
+  messageRules.collect?.(result,checkRows);
   if (!result.size && (messageRules.fallback || EXTRA)) {
     const list = genericList();
     // A custom reader may obtain text outside the list. In that case DOM
     // text alone cannot prove the absence of an outgoing warning.
-    if (list) for (const el of genericTexts(list, false, warningsOnly && !messageRules.readText))
+    if (list && (!checkRows || checkRows(list))) for (const el of genericTexts(list, false, warningsOnly && !messageRules.readText))
       if (nearScreen(el) && isMessageText(el)) result.add(el);
   }
   messageRules.finish?.(result);

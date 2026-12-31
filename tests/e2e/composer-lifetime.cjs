@@ -108,6 +108,38 @@ async function membership(page){
   },code.slice(start,end));
   assert.deepEqual(history,[[],['before'],true,['中文'],[''],['replacement'],[]],
     'scroll reuses selector results, never text or rows from a recycled history');
+  const reused=await page.evaluate(async source=>{
+    const {select,check}=new Function('location',source+'\nreturn {select:messageElements,check:mayNeedWarning};')(
+      new URL('https://www.instagram.com/direct/t/123/'));
+    const box=document.createElement('section');
+    box.innerHTML='<span dir="auto">Hi</span>'+'<div>History</div>'.repeat(700);
+    document.body.append(box);
+    const first=box.firstElementChild;
+    const values=[select(box).length,check(box)];
+    box.dataset.pagelet='IGDMessagesList';
+    const index=select(box);
+    first.textContent='新';
+    values.push(index.length,index===select(box),check(box));
+    first.firstChild.data='Hi';
+    values.push(check(box));
+    delete box.dataset.pagelet;
+    values.push(select(box).length);
+    box.dataset.messageId='42';
+    values.push(select(box).length);
+    const img=document.createElement('img');
+    first.append(img);
+    values.push(check(box));
+    img.alt='表情';
+    values.push(check(box));
+    img.remove();
+    values.push(check(box));
+    first.textContent='𠀀';
+    await Promise.resolve();
+    values.push(check(box));
+    return values;
+  },code.slice(start,end));
+  assert.deepEqual(reused,[0,false,1,true,true,false,0,1,false,true,false,true],
+    'history selector dependencies and same-turn Han, emoji and recycled rows');
 }
 
 async function history(browser){

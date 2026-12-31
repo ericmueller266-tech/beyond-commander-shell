@@ -2,6 +2,7 @@
           if (el.closest('gv-message-item .message-row.outgoing')) return '我';
           if (el.closest('gv-message-item .message-row.incoming')) return '对方';
         },
+        localWarningText: true,
         readText: (el) =>
           el?.closest?.('gv-text-message-item,gv-message-item') ? clean(voiceBody(el)) : undefined,
         classify(el) {

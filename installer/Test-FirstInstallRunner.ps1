@@ -28,12 +28,14 @@ try {
     & icacls $root /grant ("*" + $user.SID.Value + ':(OI)(CI)M') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Test folder ACL failed' }
     $script = "try { & '$root\Test-FirstInstall.ps1' -Installer '$root\BeyondCommander-Setup.exe' -DisposableSid '$($user.SID.Value)' | Out-File '$root\result.txt'; exit 0 } catch { `$_ | Out-File '$root\error.txt'; exit 1 }"
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    # 备用登录的命令行有长度限制。把路径和临时用户 SID 留在测试目录内。
+    $entry = Join-Path $root 'Invoke-FirstInstall.ps1'
+    Set-Content -LiteralPath $entry -Value $script -Encoding utf8
     $service = Get-Service seclogon
     if ($service.StartType -eq 'Disabled') { Set-Service seclogon -StartupType Manual }
     if ($service.Status -ne 'Running') { Start-Service seclogon }
     $credential = [pscredential]::new("$env:COMPUTERNAME\$name", $password)
-    $args = @('-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',$encoded)
+    $args = @('-NoLogo','-NoProfile','-NonInteractive','-File',('"' + $entry + '"'))
     $child = Start-Process -FilePath (Get-Command pwsh.exe).Source -Credential $credential -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -ArgumentList $args -PassThru
     if (!$child.WaitForExit(360000)) { throw 'Timed out waiting for standard user installer test' }
     if (Test-Path "$root\error.txt") { Get-Content "$root\error.txt"; throw 'Fresh profile smoke test failed' }

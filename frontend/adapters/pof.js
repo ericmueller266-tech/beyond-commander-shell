@@ -134,17 +134,20 @@ function pof() {
         rows: '[data-testid="conversation-message-list-item"]',
         sender: pofSide,
         readText: (el) => (pofWhole.has(el) ? pofText(el) : undefined),
+        localWarningText: true,
         whole: (el) => pofWhole.has(el),
         skipBounds: (el) => el.closest(POF_LIST),
         allowButton: (el) => pofWhole.has(el) && !!el.closest(POF_LIST),
         accepts: (el) => !el.closest('[id*="first-contact" i]'),
-        collect(result) {
+        collect(result,checkRows) {
           const lists = $$(POF_LIST);
           // 有消息列表时只认列表里的（不再靠位置挡掉左边的会话列表）
           if (lists.length)
             for (const el of [...result]) if (!lists.some((l) => l.contains(el))) result.delete(el);
-          for (const list of lists)
+          for (const list of lists) {
+            if (checkRows && !checkRows(list)) continue;
             for (const el of pofTexts(list)) if (nearScreen(el) && isMessageText(el)) result.add(el);
+          }
         },
       };
     },
