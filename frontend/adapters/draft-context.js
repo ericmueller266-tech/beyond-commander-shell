@@ -51,9 +51,9 @@
   const edit=messageRules.watchEdit?.(input);
   const header=messageRules.fallbackHeader(input);
   function plainSurface(nativePlain) {
-    // sameQuote has already checked identity, content and intervening mutations.
+    // hasPreview also reads the current FileList, including a file without a thumbnail.
     return (!original || nativePlain && !input.contains(original)) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
-      !composerAdapter.hasPreview(area) && ![...area.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
+      !!area && !composerAdapter.hasPreview(area);
   }
   // 原生输入区可在宿主核验期间被新会话复用。即使正文相同，也不能把授权交给新收件人。
   const recipient=messageRules.sendRecipient(input);

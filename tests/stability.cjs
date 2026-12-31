@@ -212,9 +212,12 @@ test('one composer scope per draft snapshot, original scope survives the native 
     const code=extract(web,'function snapshot(el','function valid(s)')+
         extract(web,'function captureWebDraft(el)','async function translate(background');
     const checks=[];
-    const env={epoch:1,chatRevision:1,editRev:1,configRev:1,location:{href:'fixture'},stamp:()=>1,
+    let reads=0;
+    const env={epoch:1,chatRevision:1,editRev:1,observed:'old',clean:text=>text.trim(),configRev:1,location:{href:'fixture'},stamp:()=>1,
         changed(){env.editRev++;},readSendEditor(el,mode){
             assert.equal(mode,'draftPair');
+            reads++;
+            if(el.unreadable)return null;
             return {raw:el.value,text:el.value};
         },
         watchComposer(el,allowIdleMenu){
@@ -222,13 +225,24 @@ test('one composer scope per draft snapshot, original scope survives the native 
             const owner=el.owner;
             return ()=>owner===el.owner;
         }};
-    const {snapshot,captureWebDraft}=vm.runInNewContext(code+';({snapshot,captureWebDraft})',env);
+    const {snapshot,captureWebDraft,captureWritten}=vm.runInNewContext(code+';({snapshot,captureWebDraft,captureWritten})',env);
     const el={value:'old',owner:'A'};
     const before=captureWebDraft(el);
     assert.deepEqual(checks,[['old',true]]);
     assert.equal(before.rev,2);
     el.value='new';
-    const after=snapshot(el,true,before.safe);
+    assert.throws(()=>captureWritten(el,'another',before.safe));
+    el.unreadable=true;
+    assert.throws(()=>captureWritten(el,'new',before.safe));
+    el.unreadable=false;
+    assert.equal(env.editRev,2);
+    assert.equal(env.observed,'old');
+    const previous=reads;
+    const after=captureWritten(el,'new',before.safe);
+    assert.equal(reads-previous,1);
+    assert.equal(after.rev,3);
+    assert.equal(env.observed,'new');
+    assert.equal(after.raw,'new');
     assert.equal(after.text,'new');
     assert.equal(after.safe,before.safe);
     el.owner='B';

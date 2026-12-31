@@ -38,8 +38,12 @@ function telegram() {
       save: b => b.matches(save()),
       reference: root => root.querySelector(webA() ? '.EmbeddedMessage' : '.reply-wrapper'),
     },
-    editors: ({visible, owned}) => [...document.querySelectorAll(composer()+','+caption())]
-      .filter(el => !owned(el) && visible(el) && (el.matches(composer()) || captionArea(el))),
+    editors: ({visible, owned, fields}) => {
+      // A/K navigation and preview ownership must be checked on each read.
+      const main=composer(), media=caption();
+      return fields().filter(el => (el.matches(main) || el.matches(media) && captionArea(el)) &&
+        !owned(el) && visible(el));
+    },
     isSend: b => !!captionArea(b) && sendMedia(b) || b.matches(scope()+' '+save()) ||
       b.matches(scope() + (webA() ?
       ' button.main-button.send[data-testid="composer-main-button"]' :

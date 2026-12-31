@@ -13,6 +13,15 @@
         state.config=configRev;
         return state;
     }
+    // Bind the checked text and raw body to one synchronous read. The host
+    // verification and the fresh final dispatch checks are separate boundaries.
+    function captureWritten(el, expected, safe) {
+        const state=snapshot(el,true,safe);
+        if (state.text!==expected || state.raw==null) throw Error();
+        observed=clean(state.text);
+        state.rev=++editRev;
+        return state;
+    }
     function valid(s) {
         sync();
         if (!s || s.el !== editor || !visible(s.el) || !s.safe() || s.epoch !== epoch || s.rev !== editRev ||

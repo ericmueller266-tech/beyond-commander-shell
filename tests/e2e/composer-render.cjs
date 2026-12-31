@@ -33,6 +33,26 @@ const path=require('node:path');
   field.value='🫨';check.update();
   assert.equal(loads,1);
   assert.equal(tasks.size,0,'new emoji immediately supersedes pending coverage checks');
+
+  let now=0,pending,measures=0,fallbacks=0;
+  const queued=[];
+  const timed=new Function('performance','requestIdleCallback','cancelIdleCallback','OffscreenCanvas','loadComposerPictographs',
+    source.slice(start,end)+'\nreturn composerGlyphCheck;')(
+    {now:()=>now},(fn,{timeout})=>{pending=fn;return queued.push(timeout);},()=>{pending=null;},
+    class { constructor(){measures++;throw Error('no canvas');} },()=>fallbacks++);
+  field.value='😁';
+  const busy=timed(field,()=>{});
+  const short={didTimeout:false,timeRemaining:()=>1};
+  busy.update();
+  now=30;pending(short);
+  field.value='😄';busy.update();
+  now=74;pending(short);
+  assert.deepEqual(queued,[80,50,6]);
+  assert.equal(measures,0,'a short idle slice must leave time for input');
+  now=80;pending(short);
+  assert.equal(measures,1,'continuous activity cannot starve font fallback');
+  assert.equal(fallbacks,1);
+  assert.equal(queued.length,3);
 }
 
 // Only count changes to the stable attributes inside the closed composer.

@@ -20,10 +20,21 @@
         (n.files?.length||0)===files.length && files.every((f,j)=>n.files[j]===f));
     };
   }
+  const previewNodes='input[type=file],'+media;
+  const previewExclusions=buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]';
   function hasPreview(area) {
-    return !!area && (area.matches(media) || [...area.querySelectorAll('input[type=file]')].some(n=>n.files?.length) ||
-      [...area.querySelectorAll(media)].some(n=>
-      !n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]')));
+    if(!area)return false;
+    if(area.matches(media))return true;
+    // FileList can change with no DOM mutation. A selected file inside a
+    // toolbar button counts even though its decorative image does not.
+    for(const n of area.querySelectorAll(previewNodes)){
+      if(n.matches('input[type=file]')){
+        if(n.files?.length)return true;
+        if(!n.matches(media))continue;
+      }
+      if(!n.closest(previewExclusions))return true;
+    }
+    return false;
   }
   function nativeAction(target, submittedForm) {
     const special=specialButton(target);
