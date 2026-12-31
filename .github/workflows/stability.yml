@@ -66,10 +66,9 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/profile-831'
         run: |
           export INJECT=payload/resources/app/patch/inject
-          MEASURE_STACKS=1 node tests/e2e/multi-page.cjs "$INJECT" --soak=29
-          for variant in original arguments; do
-            echo "Probe $variant"
-            MEASURE_PROTOCOL=$variant node tests/e2e/multi-page.cjs "$INJECT" --soak=160
+          for rounds in 5 220; do
+            echo "Probe $rounds"
+            MEASURE_MEMORY=1 node tests/e2e/multi-page.cjs "$INJECT" --soak=$rounds
           done
       - name: Enforce paired load and memory budgets on one runner
         if: inputs.gate || env.LEVEL == 'load'

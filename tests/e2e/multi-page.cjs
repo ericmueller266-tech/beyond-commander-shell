@@ -224,6 +224,24 @@ async function run(browser,seed,count,rounds){
    }
    const retained=await retainedHeap(tabs);
    console.log('COLLECTED',JSON.stringify(await resourceSample()));
+   if(process.env.MEASURE_MEMORY){
+     const stats=await Promise.all(tabs.map(({session})=>session.send("Memory.getDOMCounters")));
+     console.log("MEM_TYPES",JSON.stringify(stats));
+     for (const {session,site} of [tabs[0],tabs[4]]){
+       let raw='';
+       session.on('HeapProfiler.addHeapSnapshotChunk',({chunk})=>raw+=chunk);
+       await session.send('HeapProfiler.takeHeapSnapshot',{reportProgress:false});
+       const h=JSON.parse(raw),m=h.snapshot.meta, sizes=new Map();
+       const stride=m.node_fields.length, det=m.node_fields.indexOf('detachedness');
+       for(let i=0;i<h.nodes.length;i+=stride){
+         const type=m.node_types[0][h.nodes[i]];
+         const name=type==='object'||type==='native'||type==='closure'?h.strings[h.nodes[i+1]].slice(0,55):type;
+         const key=(det>=0&&h.nodes[i+det]===2?'detached ':'')+name;
+         const data=sizes.get(key)||[key,0,0]; data[1]++; data[2]+=h.nodes[i+3]; sizes.set(key,data);
+       }
+       console.log('MEM_SUMMARY',String(site),JSON.stringify([...sizes.values()].filter(x=>x[1]>15||x[2]>5000).sort((a,b)=>b[2]-a[2])));
+     }
+   }
    console.log('SOAK_RETAINED',JSON.stringify(retained));
    await releasePages(browser,tabs);
    console.log('AFTER_CLOSE',JSON.stringify(await resourceSample()));
