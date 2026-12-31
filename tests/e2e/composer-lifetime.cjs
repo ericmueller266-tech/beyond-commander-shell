@@ -13,7 +13,7 @@ async function membership(page){
   const start=code.lastIndexOf('function resolveAdapter()',end);
   assert(start>=0 && end>start);
   await page.setContent('<main><footer><textarea placeholder="Message"></textarea></footer></main>');
-  const result=await page.evaluate(source=>{
+  const result=await page.evaluate(async source=>{
     const adapter=new Function('location',source+'\nreturn createBTComposerAdapter(messageRules);')(
       new URL('https://www.messenger.com/t/123'));
     let queries=0;
@@ -24,6 +24,13 @@ async function membership(page){
     const dialog=()=>adapter.dialogs()[0];
     const ok=[current()===field,!dialog()];
     const initial=queries;
+    ok.push(current()===field,!dialog(),queries===initial);
+    for(let i=0;i<40;i++){
+      field.textContent='draft '+i;
+      ok.push(current()===field,!dialog(),queries===initial);
+    }
+    field.textContent='';
+    await Promise.resolve();
     ok.push(current()===field,!dialog(),queries===initial);
     field.readOnly=true;
     ok.push(!current());

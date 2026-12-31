@@ -22,6 +22,16 @@ const assert = require('node:assert');
     }
   }, text);
   const long = '这是一段比较长的译文，会换成好几行。'.repeat(4);
+  const reads = await page.evaluate(() => {
+    const list = document.getElementById('list');
+    const top = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop').get;
+    let count = 0;
+    Object.defineProperty(list, 'scrollTop', {configurable:true, get(){count++; return top.call(list);}});
+    try { list.dispatchEvent(new Event('scroll')); }
+    finally { delete list.scrollTop; }
+    return count;
+  });
+  assert.equal(reads, 1, 'one position read per history scroll');
 
   // 1）打开聊天：网站先滚到底部，再加译文、译文出来变高
   await page.evaluate(() => { const s = document.getElementById('list'); s.scrollTop = s.scrollHeight; });

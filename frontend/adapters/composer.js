@@ -6,14 +6,27 @@ function createBTComposerAdapter(messages) {
   // Drain the queue synchronously and always recheck focus, layout and values.
   function candidates(selector, attributeFilter) {
     let list, observer;
-    const invalidate = () => { list = null; };
+    // These selectors depend on elements and attributes, never the text
+    // inside a message. Replacing a text node cannot change membership.
+    const element = node => node.nodeType === 1;
+    const invalidate = records => {
+      if (!list) return;
+      for (const record of records) {
+        if (record.type !== 'childList' || Array.prototype.some.call(record.addedNodes, element) ||
+            Array.prototype.some.call(record.removedNodes, element)) {
+          list = null;
+          return;
+        }
+      }
+    };
     return () => {
       if (!messages || typeof MutationObserver !== 'function') return [...document.querySelectorAll(selector)];
       if (!observer) {
         observer = new MutationObserver(invalidate);
         observer.observe(document, {subtree:true,childList:true,attributes:true,attributeFilter});
       }
-      if (observer.takeRecords().length) invalidate();
+      const pending = observer.takeRecords();
+      if (pending.length) invalidate(pending);
       return list ??= [...document.querySelectorAll(selector)];
     };
   }
