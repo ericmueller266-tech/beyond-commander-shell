@@ -1,4 +1,4 @@
-function row(w) {
+function row(w, previousUnread, activeId) {
   const open = w.state === 'open', starting = w.state === 'starting';
   // 第二行只放能帮你认出它的：谷歌分身标“本机 IP”（完整说明在悬停提示和标题栏里），ADS 环境放编号，再加备注
   const sub = w.type==='signalDesktop'
@@ -14,15 +14,15 @@ function row(w) {
   if (w.restored) sub.push(el('span', { class: 'note', text: '上次会话，点击启动' }));
   // 行上不再放按钮（容易误点）：编辑备注、改代理指纹、关闭、删除 都在右键菜单里
   const go = () => openOrSelect(w);
-  const fresh = (w.unread || 0) > (seenUnread.get(w.key) ?? (w.unread || 0)) ? ' fresh' : '';
-  return paint(el('div', { class: `ws ${open ? 'open' : starting ? 'starting' : 'closed'}${w.unread > 0 ? ' hot' : ''}${fresh}${open && w.tabId === S.activeId ? ' active' : ''}`, role: 'button', tabindex: '0', 'data-tab': open ? String(w.tabId) : null,
+  const fresh = (w.unread || 0) > (previousUnread ?? (w.unread || 0)) ? ' fresh' : '';
+  return paint(el('div', { class: `ws ${open ? 'open' : starting ? 'starting' : 'closed'}${w.unread > 0 ? ' hot' : ''}${fresh}${open && w.tabId === activeId ? ' active' : ''}`, role: 'button', tabindex: '0', 'data-tab': open ? String(w.tabId) : null,
     oncontextmenu: ev => { ev.preventDefault(); wsMenu(w); },
     'data-workspace': w.key, draggable: 'true', ondragstart: ev => startSidebarDrag(ev, 'account', w.key), ondragend: endSidebarDrag,
     title: nm(w) + (w.unread ? `（${w.unread} 条未读）` : '') + (open ? '' : starting ? '（正在打开…）' : w.restored ? '（上次会话，点击启动）' : '（点击打开）'), onclick: go, onkeydown: ev => { if (ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); go(); } } },
     flag(w.type, nm(w), w.state, w.unread || 0, w.icon, w.key), el('div', { class: 'ws-text' }, el('span', { class: 'ws-name', text: nm(w) }), el('span', { class: 'ws-sub' }, sub)), paintWorkspaceBadge(countPill(w.unread || 0), w.key)), w.type);
 }
-function extRow(x) {
-  return paint(el('div', { class: `ws open${x.unread > 0 ? ' hot' : ''}${x.id === S.activeId ? ' active' : ''}`, role: 'button', tabindex: '0', 'data-tab': String(x.id), title: x.name, onclick: () => api.select(x.id),
+function extRow(x, activeId) {
+  return paint(el('div', { class: `ws open${x.unread > 0 ? ' hot' : ''}${x.id === activeId ? ' active' : ''}`, role: 'button', tabindex: '0', 'data-tab': String(x.id), title: x.name, onclick: () => api.select(x.id),
     oncontextmenu: ev => { ev.preventDefault(); extMenu(x); },
     onkeydown: ev => { if (ev.target === ev.currentTarget && ev.key === 'Enter') api.select(x.id); } },
     flag(x.type, x.name, 'open', x.unread || 0), el('div', { class: 'ws-text' }, el('span', { class: 'ws-name', text: x.name }), el('span', { class: 'ws-sub' }, el('span', { class: 'pill ext', text: KIND[x.type]?.label || '外部窗口' }))), countPill(x.unread || 0)), x.type);
@@ -35,13 +35,13 @@ function choiceIcon(type) {
 }
 const ADD_SITES = /* registered-sites */ [];
 function choiceButtons(onPick) {
-  const e = S?.engines || {};
+  const e = currentWorkspace()?.engines || {};
   const choice = (type,title,sub,value,enabled=true) => el('button',{
     class:'choice',type:'button',disabled:!enabled,onclick:()=>onPick(value)
   },flag(type,title,'closed',0,choiceIcon(type)),
     el('span',{},el('b',{text:title}),el('small',{text:enabled?sub:'未检测到 Chrome'})));
   const icons=new Map(platformIcons());
-  const rel=relevance(S);
+  const rel=relevance(currentWorkspace());
   const missing=[!rel.chrome&&'Chrome',!rel.ads&&'AdsPower',!rel.bit&&'比特浏览器'].filter(Boolean);
   const heading=(text,hint)=>el('div',{class:'add-heading'},el('b',{text}),el('span',{text:hint}));
   return [

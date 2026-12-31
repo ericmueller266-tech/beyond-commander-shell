@@ -1,11 +1,9 @@
     const buttonFor = (el, clicked) => clicked && composerAdapter.captionButton(el, clicked) ||
         composerAdapter.findSendButton(el) || composerAdapter.captionButton(el);
     function askConfirm() {
-        pending = snapshot(); ensureUI();
+        draftConfirmation.prompt(snapshot()); ensureUI();
         confirmation.textContent = '再次按 Enter 或点击发送；改字、Esc、切换聊天取消（5 秒内）';
         confirmation.hidden = false;
-        clearTimeout(confirmTimer);
-        confirmTimer = setTimeout(cancelConfirm, 5000);
     }
     // 发送前检查网络：断网时网站会把消息挂着转圈，恢复后才补发（可能发晚、发重、或发进已经切走的聊天）。
     // 断网就不发，原文 / 译文留在输入框里，等网络恢复再按发送。

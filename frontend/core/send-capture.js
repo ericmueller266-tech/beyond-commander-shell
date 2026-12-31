@@ -24,11 +24,11 @@
             const now = value(el);
             if (!now) emptied = true;
             else if (now !== sentText) return stopEchoWatch(el);
-            else if (emptied && now === sentText && !writing && !outgoing) {
+            else if (emptied && now === sentText && !editorWrites.busy && !draftTask.busy) {
                 stopEchoWatch(el);
-                writing = true;
+                const writer = editorWrites.begin();
                 try { if (await forceSetText(el, '')) { observed = ''; editRev++; translated = null; notify('已发送；输入框里重复出现的译文已清除'); } }
-                finally { writing = false; }
+                finally { writer.close(); }
                 return;
             }
             setTimeout(tick, 150);
@@ -72,7 +72,7 @@
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
             const el = sync(e.target);
-            if (el && (e.target === el || el.contains(e.target)) && lastTranslated && value(el) === lastTranslated) {
+            if (el && (e.target === el || el.contains(e.target)) && draftHistory.result && value(el) === draftHistory.result) {
                 stop(e);
                 undoTranslation();
                 return;
@@ -113,7 +113,7 @@
     document.addEventListener('focusin', e => { if (!own(e.target)) sync(e.target); }, true);
     document.addEventListener('focusout', e => { if (composing && !own(e.target)) composing = false; }, true);
     document.addEventListener('input', e => {
-        if (e.__btTypingOnly || own(e.target) || writing) return;
+        if (e.__btTypingOnly || own(e.target) || editorWrites.busy) return;
         // 同一个聊天、同一个输入框里继续打字：不用整页重新找输入框
         const el = editor?.isConnected && editor.contains(e.target) && stamp(editor) === context ? editor : sync(e.target);
         if (el?.contains(e.target)) changed();
@@ -121,7 +121,7 @@
     document.addEventListener('compositionstart', e => {
         if (own(e.target)) return;
         const el = sync(e.target);
-        if (el?.contains(e.target)) { composing = true; cancelConfirm(); cancelReverse(!value(el)); clearPreview(); outgoing?.cancel(); outgoing = null; }
+        if (el?.contains(e.target)) { composing = true; cancelConfirm(); cancelReverse(!value(el)); clearPreview(); draftTask.cancel(); }
     }, true);
     document.addEventListener('compositionend', e => {
         if (own(e.target)) return;

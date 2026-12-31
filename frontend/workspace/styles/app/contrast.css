@@ -1,0 +1,69 @@
+/* ================= R46：视觉精修（色调、等高线、雷达撞色、布局都不变） =================
+   1. 深色：左右统一成带一点冷蓝的深石板色，左 #10141B、右 #151A23，只留细微明度差（以前左边偏灰、右边偏黑，像两块拼的） */
+:root[data-theme="dark"] { --canvas: #151A23; --band: #151A23; --side: #10141B; --side-2: #10141B; }
+:root[data-theme="dark"] .side { --s-bg: #10141B; --s-active: #1d232d; }
+
+/* 2. 浅色：底部数据卡片（待处理、全部窗口）提亮成纯白，加细边和柔和投影，和冷雾灰底拉开层次 */
+:root:not([data-theme="dark"]) .unread-list,
+:root:not([data-theme="dark"]) .tile {
+  background: #FFFFFF; border: 1px solid rgba(15, 23, 42, 0.08); box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04); }
+:root:not([data-theme="dark"]) .tile.closed { background: rgba(255, 255, 255, 0.6); box-shadow: none; }   /* 没开着的：仍然淡一些 */
+:root:not([data-theme="dark"]) .tile:hover { background: #FFFFFF; border-color: color-mix(in srgb, var(--sonar) 45%, rgba(15, 23, 42, 0.08)); }
+:root:not([data-theme="dark"]) .unread-item { border-top-color: rgba(15, 23, 42, 0.06); }
+
+/* 3. 右上角状态胶囊：半透明磨砂玻璃 */
+.engine { background: rgba(255, 255, 255, 0.7); border: 1px solid rgba(15, 23, 42, 0.08); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+:root[data-theme="dark"] .engine { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.08); }
+/* 没连上的告警：深色下用通透的暗红微光，文字亮珊瑚红（以前是暗红字，发糊） */
+:root[data-theme="dark"] .engine:not(.ok):not(.engine-btn) { background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.25); }
+:root[data-theme="dark"] .engine:not(.ok):not(.engine-btn) b,
+:root[data-theme="dark"] .engine:not(.ok):not(.engine-btn) span { color: #F87171; }
+:root[data-theme="dark"] .engine:not(.ok):not(.engine-btn) i { background: #F87171; box-shadow: 0 0 8px rgba(248, 113, 113, 0.5); }
+
+/* 4. 深色：数据卡片的“微光边缘”——微透明白边 + 顶部内侧一道极弱的高光 */
+:root[data-theme="dark"] .unread-list,
+:root[data-theme="dark"] .tile {
+  background: #1B212C; border: 1px solid rgba(255, 255, 255, 0.07); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+:root[data-theme="dark"] .tile.closed { background: rgba(27, 33, 44, 0.55); }
+:root[data-theme="dark"] .tile:hover { background: #1B212C; border-color: color-mix(in srgb, var(--sonar) 40%, rgba(255, 255, 255, 0.07));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px color-mix(in srgb, var(--sonar) 18%, transparent), 0 12px 30px -16px var(--glow-live); }
+:root[data-theme="dark"] .unread-item { border-top-color: rgba(255, 255, 255, 0.06); }
+/* R47：窗口很矮、侧栏收起成窄条、又有一条状态消息时，侧栏底部的工具按钮竖着排，把整页撑得比窗口还高，
+   整个界面被往上卷了一截（浏览器的位置也跟着错了）。现在整页固定一屏高，侧栏里放不下的由列表自己滚动 */
+html { overflow: hidden; }
+.app { grid-template-rows: minmax(0, 100%); overflow: hidden; }
+.side, .main { min-height: 0; }
+/* 侧栏收起成窄条时，状态消息一行只能放一两个字，会竖着排成很高一条：窄条里不显示（侧栏展开后照常显示） */
+body.rail .side-msg { display: none !important; }
+.side { overflow: hidden; }
+
+#list [data-drop-edge="before"] { box-shadow: inset 0 2px var(--s-accent, #4788f1); }
+#list [data-drop-edge="after"] { box-shadow: inset 0 -2px var(--s-accent, #4788f1); }
+#list [data-drop-edge="end"] { outline: 1px dashed var(--s-accent, #4788f1); outline-offset: -2px; }
+#list .group-head.dragging { opacity: .5; }
+
+/* Editable controls inside the draggable title strip need their own hit region. */
+#navAddr { -webkit-app-region: no-drag; user-select: text; cursor: text; }
+#navTabs .nav-tab.pinned { position: relative; touch-action: none; cursor: grab; }
+#navTabs .nav-tab.pin-moving { cursor: grabbing; }
+#navTabs .nav-tab.pin-before::before, #navTabs .nav-tab.pin-after::after {
+  content: ''; position: absolute; top: 4px; bottom: 4px; width: 3px;
+  background: var(--primary); border-radius: 2px; pointer-events: none;
+}
+#navTabs .pin-before::before { left: 0; }
+#navTabs .pin-after::after { right: 0; }
+
+#windowTopResize {
+  position: fixed; inset: 0 0 auto; height: 8px; z-index: 2147483647;
+  cursor: ns-resize; touch-action: none; user-select: none; -webkit-app-region: no-drag;
+}
+#windowTopResize i { position: absolute; top: 0; bottom: 0; width: 10px; }
+#windowTopResize [data-edge="top-left"] { left: 0; cursor: nwse-resize; }
+#windowTopResize [data-edge="top-right"] { right: 0; cursor: nesw-resize; }
+body.win-max #windowTopResize { display: none; }
+
+:where(button#signalRow) { appearance: none; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.modal.wide:has(.signal-settings) { width: min(980px, 100%); }
+.signal-settings iframe { width: 100%; height: min(68vh, 720px); border: 0; border-radius: 8px; background: var(--surface); }
+.signal-settings [hidden] { display: none; }
+.signal-feedback { display: grid; justify-items: start; gap: 10px; }

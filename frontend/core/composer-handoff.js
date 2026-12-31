@@ -52,7 +52,7 @@
     // An empty send gesture only clears the hidden chat draft. A translation
     // starts after clearing, so even a rejected result leaves no old body.
     async function clearBeforeReview(el,shortcut){
-        if(writing || outgoing || composing || gate.verifying())return say('输入区正忙，请稍后重试。',true);
+        if(editorWrites.busy || draftTask.busy || composing || gate.verifying())return say('输入区正忙，请稍后重试。',true);
         const s=captureWebDraft(el),seq=gate.revision(),plainOnly=!btSite.inlineComposer(el).staged;
         const task=cleanup={el,inspection:s,send:{shortcut,value:field.value}};
         const current=()=>cleanup===task && !ime && !composing && seq===gate.revision() &&
@@ -62,14 +62,14 @@
         field.focus({preventScroll:true});
         let next;
         try{
-            if(!current() || !valid(s) || !await inspectOldDraft(s,plainOnly) || !current() || !valid(s) || writing || outgoing)throw Error();
+            if(!current() || !valid(s) || !await inspectOldDraft(s,plainOnly) || !current() || !valid(s) || editorWrites.busy || draftTask.busy)throw Error();
             task.inspection=null;
-            writing=true;
+            const writer = editorWrites.begin();
             try{
                 cancelConfirm();cancelReverse();translated=review=null;
                 await clearWebDraft(el,s,current,focusHandoff(el,current));
                 observed=value(el);editRev++;
-            }finally{writing=false;}
+            }finally{writer.close();}
             if(current()){
                 say('');
                 next=task.send;

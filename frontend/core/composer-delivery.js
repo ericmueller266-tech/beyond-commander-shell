@@ -8,7 +8,7 @@
             hanTarget() && original!==null && initialTranslation===field.value && hanOk(text));
         if(leaksChinese(text) && !targetHan)return say('含中文或中文标点，请修改后发送。',true);
         if(original!==null && !targetMatches(text))return say('请核对目标语言，未发送。',true);
-        if(writing || outgoing || composing || gate.verifying() || !strictGuardReady() || offline())
+        if(editorWrites.busy || draftTask.busy || composing || gate.verifying() || !strictGuardReady() || offline())
             return say('输入框或连接尚未就绪，请稍后重试',true);
         // A web draft is only the replacement target. Never use it as the outgoing body.
         const {caption,editing,staged}=btSite.inlineComposer(el);
@@ -68,8 +68,8 @@
         stop();
         say('正在核对草稿…');
         try{
-            if(!unchanged() || !await inspectOldDraft(s,plainOnly) || !unchanged() || writing || outgoing || gate.verifying())throw Error();
-            writing=true;
+            if(!unchanged() || !await inspectOldDraft(s,plainOnly) || !unchanged() || editorWrites.busy || draftTask.busy || gate.verifying())throw Error();
+            const writer = editorWrites.begin();
             cancelConfirm();cancelReverse();translated=review=null;
             try{
                 const reuseEmpty=fresh && !ime && s.rev===editRev;
@@ -108,7 +108,7 @@
                     committed=await inspect({el,text},true);
                     if(!committed || !current())throw Error();
                 }
-                writeTarget=text;
+                writer.target=text;
                 failure='网页正文核对失败';
                 if(!writeChecked && !await gate.verify(el,text,cfg.lang))throw Error();
                 if(!current())throw Error();
@@ -122,8 +122,8 @@
                             sentFocus={el,button};
                         }
                     }};
-                if(cfg.sendMode==='strict')pending=translated;
-            }finally{writing=false;writeTarget=null;}
+                if(cfg.sendMode==='strict')draftConfirmation.acceptWritten(translated);
+            }finally{writer.close();}
             // Let the actual button through only during the verified dispatch.
             if(ime)await waitForInput();
             item.dispatching=true;
@@ -149,11 +149,11 @@
                 try{
                     if(flight===item && current() && !ime && handoff.active() && valid(owned) &&
                         await inspect(owned,true) && current() && valid(owned) && !ime && handoff.active()){
-                        writing=true;
+                        const writer = editorWrites.begin();
                         try{
                             await clearWebDraft(el,owned,current,handoff,true);
                             observed=value(el);editRev++;
-                        }finally{writing=false;}
+                        }finally{writer.close();}
                     }
                 }catch{
                     // The next explicit gesture rechecks any remaining draft.

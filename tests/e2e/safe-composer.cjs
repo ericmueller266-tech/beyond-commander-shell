@@ -6,6 +6,7 @@ const host=require('./inject-host.cjs');
 const panel=require('../fixtures/safe-panel.cjs');
 const portalContents=require('../fixtures/page-structure.cjs');
 const capturedEdit=require('../fixtures/wa-edit-portal.json');
+const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   const page=await browser.newPage({viewport:{width:1280,height:820}});
@@ -1259,6 +1260,7 @@ const capturedEdit=require('../fixtures/wa-edit-portal.json');
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
     // A portal edits a previous message while the chat underneath still has both drafts.
     const editMarkup=portalContents(capturedEdit,new URL(url).hostname);
+    const nestedMarkup=portalContents(nestedEdit,new URL(url).hostname);
     for(const extra of [{tag:'script'},{onclick:'invalid'},{parent:999},{classes:['unknown']}])
       assert.throws(()=>portalContents({...capturedEdit,nodes:[capturedEdit.nodes[0],{...capturedEdit.nodes[1],...extra}]},capturedEdit.host));
     const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark',initial='Morning',webRow=false,splitPreview=false)=>{
@@ -1320,7 +1322,7 @@ const capturedEdit=require('../fixtures/wa-edit-portal.json');
           }
         }
         dialog.querySelector('#caption').focus();
-      },{heading,icon,initial,webRow,splitPreview,editMarkup:webRow?editMarkup:null});
+      },{heading,icon,initial,webRow,splitPreview,editMarkup:webRow==='nested'?nestedMarkup:webRow?editMarkup:null});
       await page.waitForFunction(text=>captionText()===text,initial+' 😍');
       await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value===initial+' 😍');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');
@@ -1433,16 +1435,62 @@ const capturedEdit=require('../fixtures/wa-edit-portal.json');
       }
     }
     console.log('PASS WhatsApp edit checkmark and Enter, punctuation removal without sending a new message');
-    await openEdit('编辑消息',null,'Sample',true);
-    await page.locator('#edit-emoji svg').click();
-    assert.equal(await page.evaluate(()=>emojiOpened),1);
-    await fill('中文修改');
-    await page.locator('#save-edit svg').click();await wait('Hello');
-    assert.equal(await page.evaluate(()=>captionText()),'Sample 😍');
-    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
-    await enter();await checkEdit('Hello');
-    assert(!(await page.evaluate(()=>changes.some(t=>/\p{Script=Han}/u.test(t)))));
-    for(const scenario of ['extra button','send glyph','other action','missing picker']){
+    // The capture records topology, never labels or user text. Supply each
+    // label independently so a recognized icon cannot hide a label failure.
+    for(const variant of ['captured','wrapped','pair','label','implicit','role','picker','regular','bidi','hint','svgTitle','confirm','action']){
+      for(const click of [false,true]){
+        await openEdit('编辑消息',null,'My final tes','nested');
+        await page.locator('#save-edit').evaluate((b,kind)=>{
+          const line=b.parentElement,picker=b.previousElementSibling;
+          line.dataset.testid='conversation-compose-box';
+          b.closest('[role=dialog]').style.background='#161616';
+          if(kind==='captured')return;
+          if(kind==='bidi')b.ariaLabel='\u2068保存\u2069';
+          else if(kind==='hint')b.ariaLabel='保存更改（回车）';
+          else if(kind==='svgTitle')b.querySelector('title').textContent='保存';
+          else if(kind==='action')b.dataset.testid='edit-message-confirm';
+          else if(kind==='confirm'){
+            b.ariaLabel='确认编辑消息';b.querySelector('span').dataset.icon='wds-ic-checkmark';
+          }else if(kind==='wrapped' || kind==='pair'){
+            const wrap=document.createElement('div');
+            b.before(wrap);
+            if(kind==='pair')wrap.append(picker);
+            wrap.append(b);
+          }else if(kind==='label')b.ariaLabel='编辑消息';
+          else if(kind==='implicit')b.removeAttribute('type');
+          else if(kind==='role'){
+            const tick=document.createElement('div');
+            tick.role='button';tick.tabIndex=0;tick.id=b.id;tick.innerHTML=b.innerHTML;
+            tick.onclick=b.onclick;b.replaceWith(tick);
+          }else if(kind==='picker'){
+            const emoji=document.createElement('button');
+            emoji.type='button';emoji.ariaLabel='表情';emoji.innerHTML=picker.innerHTML;
+            picker.replaceWith(emoji);
+          }else b.querySelector('span').dataset.icon='wds-ic-checkmark-regular';
+        },variant);
+        await page.keyboard.type('t');
+        await wait('My final test');
+        const verified=log.filter(m=>m==='verifyDraft').length;
+        if(click)await page.locator('#save-edit svg').click();
+        else await enter();
+        await checkEdit('My final test');
+        assert(log.filter(m=>m==='verifyDraft').length>verified,variant+' requires host verification');
+      }
+    }
+    console.log('PASS WhatsApp dark edit portal, final character revision by Enter and nested checkmark');
+    for(const portal of [true,'nested']){
+      await openEdit('编辑消息',null,'Sample',portal);
+      if(portal==='nested')await page.locator('#save-edit').evaluate(b=>b.ariaLabel='编辑消息');
+      await page.locator('#edit-emoji svg').click();
+      assert.equal(await page.evaluate(()=>emojiOpened),1);
+      await fill('中文修改');
+      await page.locator('#save-edit svg').click();await wait('Hello');
+      assert.equal(await page.evaluate(()=>captionText()),'Sample 😍');
+      assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+      await enter();await checkEdit('Hello');
+      assert(!(await page.evaluate(()=>changes.some(t=>/\p{Script=Han}/u.test(t)))));
+    }
+    for(const scenario of ['extra button','send glyph','other action','missing picker','named wrapper','other picker','extra link']){
       await openEdit('编辑消息',null,'Sample',true);
       await fill('Safe revision');
       await page.locator('#save-edit').evaluate((b,kind)=>{
@@ -1450,6 +1498,10 @@ const capturedEdit=require('../fixtures/wa-edit-portal.json');
           const copy=b.cloneNode(true);copy.onclick=b.onclick;b.after(copy);
         }else if(kind==='send glyph')b.querySelector('span').dataset.icon='wds-ic-send-filled';
         else if(kind==='other action')b.ariaLabel='删除';
+        else if(kind==='named wrapper'){
+          const n=document.createElement('div');n.ariaLabel='删除';b.replaceWith(n);n.append(b);
+        }else if(kind==='other picker')b.previousElementSibling.ariaLabel='转发';
+        else if(kind==='extra link')b.insertAdjacentHTML('beforebegin','<a href="#">More</a>');
         else document.querySelector('#edit-emoji').remove();
       },scenario);
       await enter();

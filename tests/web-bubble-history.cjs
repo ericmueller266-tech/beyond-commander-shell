@@ -101,7 +101,9 @@ test('settings keep completed rows and apply new prompts only to pending, new an
  const node=source=>({source,isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this;row.remove=()=>row.isConnected=false}});
  const done=node('old'),pending=node('pending'),fresh=node('new');
  const noop=()=>{};
- Object.assign(c,{epoch:0,productivity:null,recovery:null,outgoing:null,cancelConfirm:noop,cancelReverse:noop,
+ const activity=source.slice(source.indexOf('function createTranslationSlot()'),source.indexOf('function createDraftConfirmation('));
+ const {draftTask,draftHistory}=vm.runInNewContext(activity+'\n({draftTask:createTranslationSlot(),draftHistory:createDraftHistory()})');
+ Object.assign(c,{epoch:0,productivity:null,recovery:null,draftTask,draftHistory,cancelConfirm:noop,cancelReverse:noop,
    clearPreview:noop,cancelReply:noop,scheduleScan(){scans++},save:async()=>true,
    request(src,to,lane,force){
      calls.push([src,c.cfg.bubble,c.cfg.prompts.bubble,force]);

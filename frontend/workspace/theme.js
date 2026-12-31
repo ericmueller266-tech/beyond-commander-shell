@@ -10,6 +10,9 @@ function applyTheme(t) {
   $('btnTheme').replaceChildren(t === 'dark' ? svg('M12 4V2.5M12 21.5V20M4 12H2.5M21.5 12H20M6.3 6.3l-1-1M18.7 18.7l-1-1M6.3 17.7l-1 1M18.7 5.3l-1 1', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z') : svg('M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'));
 }
 let lastType = null, railAuto = false;
+function updateRailForWindow(curType) {
+  if (curType !== lastType) { if (curType === 'adsui') setRail(true, true); else if (lastType === 'adsui' && railAuto) setRail(store.get('cmd:rail', false)); lastType = curType; }
+}
 function setRail(on, auto = false) {
   if (!auto) store.set('cmd:rail', !!on);
   document.body.classList.toggle('rail', on); railAuto = on && auto;

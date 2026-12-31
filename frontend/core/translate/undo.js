@@ -10,23 +10,23 @@
 
     async function undoTranslation() {
         const el = sync();
-        if (writing || outgoing || composing || !el || !visible(el) || stamp(el)!==context || lastOriginal == null || value(el) !== lastTranslated) {
+        if (editorWrites.busy || draftTask.busy || composing || !el || !visible(el) || stamp(el)!==context || draftHistory.original == null || value(el) !== draftHistory.result) {
             notify('没有可撤销的内容');
             return;
         }
-        writing = true;
+        const writer = editorWrites.begin();
         try {
-            const ok = await forceSetText(el, lastOriginal);
+            const ok = await forceSetText(el, draftHistory.original);
             if (ok) {
-                observed = clean(lastOriginal);
+                observed = clean(draftHistory.original);
                 editRev++;
                 translated = null;
-                lastTranslated = null;
+                draftHistory.clear();
                 cancelConfirm();review=null;clearPreview();notify('已撤销，恢复原文');
             } else {
                 notify('撤销失败');
             }
         } finally {
-            writing = false;
+            writer.close();
         }
     }

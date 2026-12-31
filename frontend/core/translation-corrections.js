@@ -42,17 +42,17 @@
             const owner={...r,epoch,config:configRev};
             const el=owner.el;
             productivity.close(false);
-            if(composing||writing||outgoing||!valid(owner)||owner.chatRevision!==chatRevision||record.scope!==webChatKey()||
+            if(composing||editorWrites.busy||draftTask.busy||!valid(owner)||owner.chatRevision!==chatRevision||record.scope!==webChatKey()||
                 record.to!==cfg.lang||webVariant('draft',record.source,record.to,r.contextMessages)!==record.variant)
                 throw Error('修订已记住，输入框、设置或引用已变化，未应用到草稿');
-            writing=true;
+            const writer = editorWrites.begin();
             try{
                 if(!await forceSetText(el,text))throw Error('修订已记住，但填入未稳定，请核对输入框');
                 if(editor!==el||stamp(el)!==owner.mark)throw Error('聊天已切换，未授权发送');
-                observed=value(el);editRev++;translated=snapshot(el);lastOriginal=record.source;lastTranslated=observed;
+                observed=value(el);editRev++;translated=snapshot(el);draftHistory.remember(record.source, observed);
                 review={...translated,original:record.source,translated:observed,language:record.to,provider:r.provider,memoryVariant:record.variant,contextMessages:r.contextMessages};
                 notify('修订已记住并填入草稿，请核对后发送');
-            }finally{writing=false;}
+            }finally{writer.close();}
             gate.remember(el);
         }
         refreshCorrection(record,old.workbench);

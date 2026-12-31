@@ -18,7 +18,7 @@ async function requestTheme(theme) {
 }
 // 设置里的“锁屏”一节
 function lockSection() {
-  const L = S?.lock || { on: false, autoMinutes: 10, onSystemLock: true };
+  const L = currentWorkspace()?.lock || { on: false, autoMinutes: 10, onSystemLock: true };
   const auto = el('div', { class: 'seg', role: 'group', 'aria-label': '离开多久自动锁上' }, ...[[0, '不自动'], [5, '5 分钟'], [10, '10 分钟'], [30, '30 分钟'], [60, '1 小时']].map(([m, t]) =>
     el('button', { 'aria-pressed': String(L.on && L.autoMinutes === m), disabled: !L.on, text: t, onclick: async ev => {
       const selected = ev.currentTarget;

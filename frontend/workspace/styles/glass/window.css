@@ -1,0 +1,82 @@
+/* 普通窗口的直角边框和内容内边距共用一个宽度，最大化时同时去掉。 */
+:root { --rim: 2px; --rim-r: 0px; }
+body:not(.win-max):not(.no-round):not(.menu-window) .app { padding: var(--rim); }
+body:not(.win-max):not(.no-round):not(.menu-window)::before { content: ""; position: fixed; inset: 0; z-index: 39; pointer-events: none; border-radius: var(--rim-r); padding: var(--rim);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, .05)),
+    linear-gradient(135deg, color-mix(in srgb, var(--g-a3, #00d9ff) 75%, transparent), color-mix(in srgb, var(--g-a2) 45%, transparent) 35%, color-mix(in srgb, var(--g-a1) 45%, transparent) 65%, color-mix(in srgb, var(--g-hot-2, #d92bff) 65%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+body:not(.win-max):not(.no-round):not(.menu-window)::after { content: ""; position: fixed; inset: 0; z-index: 40; pointer-events: none; border-radius: var(--rim-r);
+  box-shadow: inset 0 0 0 1px rgba(170, 235, 255, .6), inset 0 0 22px -6px color-mix(in srgb, var(--g-a3, #00d9ff) 55%, transparent); }
+body:not(.win-max):not(.no-round):not(.menu-window) .app::after { content: ""; position: absolute; inset: calc(var(--rim) - 1px); border-radius: 0; pointer-events: none; z-index: 38;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 0 14px rgba(0, 0, 0, .35); }
+:root[data-theme="light"] body:not(.win-max):not(.no-round):not(.menu-window)::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .95), inset 0 0 22px -8px rgba(10, 100, 255, .45); }
+:root[data-theme="light"] body:not(.win-max):not(.no-round):not(.menu-window) .app::after { box-shadow: 0 0 0 1px rgba(20, 70, 160, .22), 0 0 12px rgba(20, 70, 160, .12); }
+
+/* ---------- R52：右上角 最小化 / 最大化 / 关闭：玻璃小圆钮，悬停时各自发光（最小化电光青、最大化电光紫、关闭热粉渐变） ---------- */
+:root[data-theme] body .winctl { align-items: center; gap: 7px; padding: 0 10px 0 6px; }
+:root[data-theme] body .winctl button{ width: 28px; height: 28px; margin: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  color: var(--g-ink-2); background: color-mix(in srgb, var(--g-ink) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g-ink) 12%, transparent), inset 0 1px 0 rgba(255, 255, 255, .08);
+  transition: background .18s, color .18s, box-shadow .18s, transform .12s; }
+:root[data-theme] body .winctl svg{ width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; shape-rendering: geometricPrecision; overflow: visible; }
+:root[data-theme] body .winctl button:hover{ color: #fff; }
+:root[data-theme] body .winctl button:first-child:hover{ background: linear-gradient(135deg, #00b8f0, #0068ff); box-shadow: 0 0 0 1px rgba(0, 217, 255, .5), 0 0 14px rgba(0, 200, 255, .55); }
+:root[data-theme] body .winctl button:nth-child(2):hover{ background: linear-gradient(135deg, #7c5cff, #4a2bff); box-shadow: 0 0 0 1px rgba(150, 120, 255, .55), 0 0 14px rgba(124, 92, 255, .6); }
+:root[data-theme] body .winctl button.close:hover{ background: var(--g-hot-grad); box-shadow: 0 0 0 1px color-mix(in srgb, var(--g-hot) 60%, transparent), 0 0 16px color-mix(in srgb, var(--g-hot) 65%, transparent); }
+:root[data-theme] body .winctl button:active{ transform: scale(.9); }
+:root[data-theme] body .winctl button:focus-visible{ outline: 2px solid var(--g-accent); outline-offset: 2px; }
+body.locked::after, body.locked::before { z-index: 60; }
+
+/* Opaque content surfaces keep text legible over the dashboard and embedded windows. */
+:root[data-theme="light"] { --reading-surface: #fff; --reading-canvas: #f3f6fb; --reading-hover: #edf2fb; }
+:root[data-theme="dark"] { --reading-surface: #111c32; --reading-canvas: #0b1324; --reading-hover: #192940; }
+:root[data-theme] body .home { background-color: var(--reading-canvas); }
+:root[data-theme] body :is(.modal, .cm, .overview, .choice, .tile, .tile.closed, .unread-item, .all-clear) {
+  background: var(--reading-surface); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+:root[data-theme] body :is(.choice, .tile, .unread-item):hover { background: var(--reading-hover); }
+#list [data-drop-edge="before"] { outline: none; box-shadow: inset 0 3px var(--g-accent) !important; }
+#list [data-drop-edge="after"] { outline: none; box-shadow: inset 0 -3px var(--g-accent) !important; }
+
+/* Fixed tabs share the height and active indicator of regular tabs. */
+:root[data-theme] body .nav-tab.pinned {
+  flex: 0 0 34px; width: 34px; min-width: 34px; max-width: 34px;
+  padding: 0; gap: 0; justify-content: center; box-sizing: border-box;
+}
+.nav-tab.pinned .ico { width: 18px; height: 18px; }
+.flat-accounts { margin: 0; padding: 0; }
+
+/* Keep the address and window controls reachable at the native minimum. */
+@media (max-width: 760px) {
+  body:not(.rail) .app { grid-template-columns: min(var(--side-w), 28vw) minmax(0, 1fr); }
+  body.navmode .titlebar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px; padding-inline: 3px; }
+  body.navmode .titlebar .now { display: none; }
+  body.navmode .nav { gap: 1px; min-width: 0; }
+  body.navmode .nav-btn { width: 25px; }
+  body.navmode .nav-addr { min-width: 42px; margin-inline: 2px; }
+  :root[data-theme] body .winctl { gap: 2px; }
+  :root[data-theme] body .winctl button { width: 25px; height: 25px; }
+  .home .split, .home .hero { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* R55：首页窗口卡片上的后台运行标签 */
+.tile .t-sub .bg-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 10.5px; line-height: 16px; vertical-align: 1px;
+  color: var(--g-ink-2); background: color-mix(in srgb, var(--g-ink) 7%, transparent); }
+.tile .t-sub .bg-tag.keep { color: #0b7a55; background: rgba(16, 170, 110, .13); }
+.tile .t-sub .bg-tag.auto.now { color: #0a64ff; background: rgba(10, 100, 255, .12); }
+.tile .t-sub .bg-tag.deep { color: #7a4dd8; background: rgba(124, 92, 255, .13); }
+:root[data-theme="dark"] .tile .t-sub .bg-tag.keep { color: #5fe0b0; background: rgba(40, 220, 150, .14); }
+:root[data-theme="dark"] .tile .t-sub .bg-tag.auto.now { color: #5fc8ff; background: rgba(0, 184, 240, .15); }
+:root[data-theme="dark"] .tile .t-sub .bg-tag.deep { color: #b9a4ff; background: rgba(124, 92, 255, .2); }
+.tile .t-sub .bg-tag.auto-launch { color: #9a5b00; background: rgba(240, 160, 30, .15); }
+.tile .t-sub .bg-tag.green-mode { color: #0b7a3b; background: rgba(30, 170, 90, .14); }
+:root[data-theme="dark"] .tile .t-sub .bg-tag.green-mode { color: #6ee7a0; background: rgba(40, 200, 110, .16); }
+:root[data-theme="dark"] .tile .t-sub .bg-tag.auto-launch { color: #ffc46b; background: rgba(255, 176, 50, .16); }
+
+/* R63 兼容显示模式：指挥舱界面不用显卡画，CPU 画大面积模糊很吃力 → 关掉极光光团和毛玻璃，背景用纯色 */
+body.g-compat { --g-blur: none; }
+body.g-compat *, body.g-compat *::before, body.g-compat *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+body.g-compat .aurora i, body.g-compat .aurora::before, body.g-compat .aurora::after { display: none; }
+body.g-compat .scope::before { animation: none; }
+.setrow small .btn { display: inline-flex; margin: 6px 0 0; padding: 4px 12px; font-size: 12px; }
+.setrow small .btn[hidden] { display: none; }

@@ -73,8 +73,10 @@ async function checkConcurrentWindows(browser, theme, scale) {
     await page.evaluate(() => {
       bus.selection({activeId:2,shownId:2,navMode:true,layoutEpoch:2});
       bus.selection({activeId:1,shownId:1,navMode:true,layoutEpoch:1});
-      bus.state({...data,activeId:1,shownId:null,layoutEpoch:1});
+      bus.state({...data,activeId:1,shownId:null,layoutEpoch:1,roundWindow:false,compatDisplayOn:true});
     });
+    assert.equal(await page.evaluate(()=>document.body.matches('.no-round,.g-compat')),false,
+      'a stale snapshot cannot replace the current display settings');
     assert.equal(await page.locator('#hostWait').isVisible(),false);
     assert.equal(await page.locator('#list .ws.active').getAttribute('data-tab'),'2');
     await page.locator('#list .ws.starting').click();

@@ -190,7 +190,7 @@ function layout(site,contextTest=false){
  }
  report.shotPin=(await p.locator('#bt-more-tools [aria-label="固定截屏"]').count())===(supportsImages?1:0);
  const editor=p.locator('#entry');
- const panel=await p.locator('#bt-safe-composer').isVisible()?await require('../fixtures/safe-panel.cjs')(p,session):null;
+ const panel=await p.locator('#bt-safe-composer').isVisible()?await require('../fixtures/safe-panel.cjs')(p,session,true):null;
  const composingText=async text=>{if(!panel)return editor.evaluate((n,text)=>n===document.activeElement&&(n.value||n.innerText).includes(text),text);
    const {field}=await panel.snapshot();return field.focused&&field.value.includes(text);};
  if(provider==='deepl'){
@@ -230,6 +230,12 @@ function layout(site,contextTest=false){
    report.ime=held&&JSON.stringify(ime)==='[{"active":true},{"active":false}]'&&await composingText('明');
  }
  if(panel){
+   // 两条译文撑高历史区后，旧坐标仍可能在安全框内，等真正点击时却已落在消息行上。
+   // 同一帧核对原生框及安全框位置，不能只检查 Shadow DOM 内的命中。
+   await panel.until(({field:f})=>{
+     const b=f.nativeRect;
+     return b && f.visible && f.clickable && f.x>=b.left && f.x<b.right && f.y>=b.top && f.y<b.bottom;
+   });
    await panel.fill('field','明天见');await p.keyboard.press('Enter');
    await panel.until(s=>s.field.value==='See you tomorrow');
    report.translateInput=await editor.evaluate(n=>!(n.value||n.innerText));

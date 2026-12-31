@@ -70,7 +70,7 @@ function comfort(mode,automatic=false){
     requestedComfort=['eco','balanced','auto'].includes(mode)?mode:'balanced';
     lagHits=0;lightUntil=0;
   }
-  if(typeof S!=='undefined'&&S?.lightStartup)mode='eco';
+  if(currentWorkspace()?.lightStartup)mode='eco';
   if(mode==='auto')mode=lightUntil>Date.now()?'eco':'balanced';
   if(!['eco','balanced'].includes(mode))mode='balanced';
   document.documentElement.dataset.comfort=mode;

@@ -1,6 +1,6 @@
   function act(el, b, userSend = false) {
     if(btSite.requiresInline?.(el))return;
-    if (composing || machine.ime || writing || outgoing || machine.verifying) return;
+    if (composing || machine.ime || editorWrites.busy || draftTask.busy || machine.verifying) return;
     if (!strictGuardReady()) return notify(guardUnavailable);
     if (offline()) return notify(OFFLINE_MSG);
     if (sync(el) !== el) return cancel('会话已变化，未发送');
@@ -48,6 +48,6 @@
     if (!b && cfg.lang === 'zh-CN' && leakBlocked(raw(el)) && usable(translated))
       return void release(el, buttonFor(el), true);
     if (leakBlocked(raw(el))) return notify('含中文，请先翻译或将发送语言设为中文');
-    if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
+    if (cfg.sendMode === 'strict' && (!draftConfirmation.matches())) return askConfirm();
     void release(el, b || buttonFor(el));
   }

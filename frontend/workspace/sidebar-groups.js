@@ -5,7 +5,7 @@ function group(id, title, count, unread, opts = {}) {
   const sec = el(opts.flat ? 'div' : 'section', { 'data-section': id, class: (opts.flat ? 'flat-accounts' : 'group') + (shut ? ' collapsed' : '') + (opts.custom ? ' custom' : '') });
   const head = opts.flat ? null : el('button', { class: 'group-head', 'aria-expanded': String(!shut), title: (shut ? '展开' : '收起') + (opts.fixed ? '' : '（拖动分组标题可以调整顺序，或右键 → 上移 / 下移分组）'), draggable: opts.fixed ? null : 'true',
     ondragstart: ev => { if (opts.fixed) return ev.preventDefault(); startSidebarDrag(ev, 'section', id); }, ondragend: endSidebarDrag,
-    onclick: () => { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); store.set('cmd:collapsed', [...collapsed]); renderSidebar(S); },
+    onclick: () => { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); store.set('cmd:collapsed', [...collapsed]); renderSidebar(currentWorkspace()); },
     oncontextmenu: ev => { ev.preventDefault(); if (!opts.fixed) groupMenu(id, opts.custom); } },
     svg(...I.chev), el('span', { class: 'gname', text: title }), el('span', { class: 'count', text: String(count) }),
     unread > 0 ? el('span', { class: 'group-unread', title: `${unread} 条未读`, text: badgeText(unread) }) : null);
@@ -62,7 +62,7 @@ function endSidebarDrag() {
   sidebarDrag.node.classList.remove('dragging');
   sidebarDrag = null;
   markDrop(null);
-  if (S) render(S);
+  if (currentWorkspace()) render(currentWorkspace());
 }
 async function moveInSidebar(bucket, key, anchor, edge) {
   try { await api.moveSidebar(bucket, key, anchor, edge); }
@@ -71,7 +71,7 @@ async function moveInSidebar(bucket, key, anchor, edge) {
 async function newGroup(moveKey) {
   const f = field('分组名称', '', '比如：不常用、欧洲客户、展会线索');
   const err = el('div', { class: 'err' });
-  const ok = () => { const v = f.input.value.trim(); if (!v) { err.textContent = '请填写分组名称'; return; } if ((S.groups || []).some(g => g.name === v)) { err.textContent = `已经有叫「${v}」的分组了`; return; } closeModal(v); };
+  const ok = () => { const v = f.input.value.trim(); if (!v) { err.textContent = '请填写分组名称'; return; } if ((currentWorkspace().groups || []).some(g => g.name === v)) { err.textContent = `已经有叫「${v}」的分组了`; return; } closeModal(v); };
   f.input.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) ok(); });
   const name = await openModal('新建分组', [f.node, el('p', { class: 'hint', text: '谷歌分身和 ADS 环境都能放进去。不常用的分组可以收起来，收起来时仍然显示未读数。' }), err],
     [btn('取消', () => closeModal(null)), btn('新建', ok, 'primary')]);
@@ -81,7 +81,7 @@ async function newGroup(moveKey) {
   if (id) status(`已新建分组「${name}」。` + (moveKey ? '' : '把窗口拖进去，或者右键窗口 → 移到分组。'), 'ok');
 }
 async function groupMenu(section, g) {
-  const list = SidebarOrder.ordered((S.groups || []).map(g => 'g:' + g.id), S.sidebarOrder?.sections, id => id);
+  const list = SidebarOrder.ordered((currentWorkspace().groups || []).map(g => 'g:' + g.id), currentWorkspace().sidebarOrder?.sections, id => id);
   const i = list.indexOf(section);
   const items = [{ id: 'up', icon: I.up, label: '上移分组', enabled: i > 0 }, { id: 'down', icon: I.down, label: '下移分组', enabled: i >= 0 && i < list.length - 1 }];
   if (g) items.push({ sep: true }, { id: 'rename', icon: I.edit, label: '重命名…' }, { id: 'del', icon: I.trash, label: '删除分组…', danger: true });

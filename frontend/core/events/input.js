@@ -11,12 +11,12 @@
       const targetEl =
         editor?.isConnected && editor.contains(e.target)
           ? editor
-          : e.isTrusted && !writing
+          : e.isTrusted && !editorWrites.busy
             ? sync(e.target)
             : null;
       if (!targetEl || !targetEl.contains(e.target)) return;
-      if (writing) {
-        if (e.isTrusted && writeTarget && !same(targetEl, writeTarget) && !globalThis.__btTrustedWriteCheck) {
+      if (editorWrites.busy) {
+        if (e.isTrusted && editorWrites.target && !same(targetEl, editorWrites.target) && !globalThis.__btTrustedWriteCheck) {
           cancel();
           // The normal changed() listener is suspended until the host write resolves.
           observed = value(targetEl);

@@ -9,6 +9,38 @@ function moduleFactory(file,name,environment={}){
   return vm.runInNewContext(source+'\n;'+name,environment,{filename:file});
 }
 
+test('disabled reverse previews do not wake idle editors, rewrite hidden state or leave an old response visible',()=>{
+  const cfg={reverse:'off'}, timers=new Set();
+  let hidden=true,writes=0,layouts=0;
+  const reverseBox={get hidden(){return hidden;},set hidden(value){writes++;hidden=value;}};
+  const create=moduleFactory('core/translate/reverse','createReversePreview',{
+    cfg,reverseBox,composing:false,anchorStrip:()=>layouts++,
+    setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)
+  });
+  const preview=create();
+  for(let i=0;i<50;i++){preview.cancelReverse();preview.scheduleReverse();}
+  assert.deepEqual([timers.size,writes,layouts],[0,0,0]);
+  cfg.reverse='edge';preview.scheduleReverse();preview.scheduleReverse();
+  assert.equal(timers.size,1);
+  hidden=false;
+  cfg.reverse='off';preview.scheduleReverse();preview.scheduleReverse();
+  assert.deepEqual([timers.size,writes,layouts,hidden],[0,1,1,true]);
+});
+
+test('workspace styles are loaded once, in manifest order, with no runtime imports',()=>{
+  const {workspaceStyles}=require('../tools/frontend-source.cjs');
+  assert.throws(()=>workspaceStyles('../ui/app'),/Unexpected stylesheet/);
+  for(const entry of ['app','glass']){
+    const root=path.join(__dirname,'../frontend');
+    const files=fs.readdirSync(path.join(root,'workspace/styles',entry)).sort();
+    const order=[...fs.readFileSync(path.join(root,'ui',entry+'.css'),'utf8').matchAll(/\/([\w-]+\.css)";/g)].map(m=>m[1]);
+    assert.deepEqual([...order].sort(),files);
+    const css=workspaceStyles(entry);
+    assert.doesNotMatch(css,/@import\b/i);
+    assert.equal(css,order.map(file=>fs.readFileSync(path.join(root,'workspace/styles',entry,file),'utf8').trimEnd()).join('\n\n')+'\n');
+  }
+});
+
 test('entry points keep workspace metadata and message readers out of the early send lock',()=>{
   const {compile,workspaceSource,staticSource,moduleSource}=require('../tools/frontend-source.cjs');
   assert.equal(workspaceSource().match(/^\/\/ #update-notes$/gm)?.length,1);
@@ -74,6 +106,101 @@ test('Signal and the web media picker embed the same trimmer',()=>{
   assert.equal(require('../tools/signal-media-clip.cjs').trimmer,trimmer);
   const media=require('../tools/frontend-source.cjs').read('contentscript/wbx-media-draft.js');
   assert.equal(media.split(trimmer.toString()).length,2);
+});
+
+test('placement cannot reselect an older window or overwrite the host snapshot',()=>{
+  const create=moduleFactory('workspace/state','createWorkspaceState');
+  const one=create(), other=create();
+  let requests=0, switches=0, shown=false;
+  const select=(s,partial)=>one.accept(s,partial,()=>switches++);
+  const apply=delta=>one.selection(delta,()=>requests++,select,value=>{shown=value;});
+  const initial={activeId:1,layoutEpoch:4,workspaces:[{key:'A',tabId:1,unread:9}],external:[{id:2}],
+    mutedBrowsers:['A'],navMode:true};
+  select(initial,false);
+  assert.equal(initial.workspaces[0].unread,9);
+  assert.equal(one.read().workspaces[0].actualUnread,9);
+  const next={activeId:2,layoutEpoch:5,navMode:true};
+  apply(next);
+  apply({...next,shownId:2});
+  assert.ok(shown);
+  assert.equal(switches,2);
+  assert.equal(select(initial,false),null);
+  apply({...next,layoutEpoch:4,shownId:1});
+  assert.equal(one.read().shownId,2);
+  apply({...next,activeId:7});
+  select({...initial,locked:true,layoutEpoch:6},false);
+  apply({...next,layoutEpoch:6});
+  assert.equal(requests,2);
+  assert.equal(other.read(),null);
+  assert.equal(one.read().activeId,1);
+});
+
+const activity=(name,env)=>moduleFactory('core/translate/activity',name,env)();
+test('only the current writer can change or release the active draft target',()=>{
+  const first=activity('createEditorWrites'),second=activity('createEditorWrites');
+  const stale=first.begin();
+  first.expect('old');
+  assert.throws(()=>first.begin());
+  assert.equal(second.busy,false);
+  stale.close();
+  const current=first.begin();
+  first.expect('new');
+  stale.close();
+  assert.equal(first.target,'new');
+  current.close();
+  assert.equal(first.target,null);
+  assert.throws(()=>first.expect('new'));
+});
+test('a cancelled draft settling late cannot reset a new write or trigger a retry',async()=>{
+  for(const failed of [false,true]){
+    const draftTask=activity('createTranslationSlot'),editorWrites=activity('createEditorWrites');
+    let resolve,reject,attempts=0,cancelled=0;
+    const old={promise:new Promise((yes,no)=>{resolve=yes;reject=no;}),cancel(){cancelled++;}};
+    const noop=()=>{}, messages=[];
+    const env={draftTask,editorWrites,btSite:{},plainDraft:()=>null,navigator:{onLine:true},value:()=>'草稿',
+      changed:noop,cancelConfirm:noop,cancelReverse:noop,gate:{revision:()=>1},translated:null,
+      snapshot:()=>({text:'草稿'}),ensureUI:noop,usesContext:()=>false,webVariant:()=>'',cfg:{draft:'ai'},
+      previewTask:{take:()=>null},clearPreview:noop,request:()=>{attempts++;return old;},
+      notify:msg=>messages.push(msg),valid:()=>true,isAIProvider:()=>true,isRefusal:()=>true};
+    const translate=moduleFactory('core/translate-draft','translateDraft',env);
+    const done=translate({},true);
+    assert.ok(draftTask.owns(old));
+    draftTask.cancel();
+    const fresh={};
+    draftTask.track(fresh);
+    const writer=editorWrites.begin();
+    writer.target='Next message';
+    if(failed)reject(Error('cancelled'));else resolve('late result');
+    await done;
+    assert.equal(attempts,1);
+    assert.equal(cancelled,1);
+    assert.deepEqual(messages,['正在翻译…']);
+    assert.ok(draftTask.owns(fresh));
+    assert.equal(editorWrites.target,'Next message');
+    writer.close();
+    draftTask.finish(fresh);
+    assert.equal(draftTask.busy,false);
+  }
+});
+test('confirmation expires for the owning draft and cannot transfer between editors',()=>{
+  const callbacks=[];
+  const create=moduleFactory('core/translate/activity','createDraftConfirmation',{
+    setTimeout(fn,delay){assert.equal(delay,5000);return callbacks.push(fn);},clearTimeout(){}});
+  let editor='a',hidden=0;
+  const one=create(s=>s.editor===editor,()=>hidden++), other=create(()=>true,()=>{});
+  one.prompt({editor});
+  one.prompt({editor});
+  callbacks[0]();
+  assert.ok(one.matches());
+  assert.equal(other.matches(),false);
+  callbacks[1]();
+  assert.equal(one.matches(),false);
+  one.acceptWritten({editor});
+  editor='b';
+  one.invalidateChanged();
+  editor='a';
+  assert.equal(one.matches(),false);
+  assert.equal(hidden,2);
 });
 
 test('only the original composer can restore its pair of drafts',()=>{

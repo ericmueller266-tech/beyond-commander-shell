@@ -12,5 +12,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Host/BrandDialog.cs" />
+    <Compile Include="../../src/Host/BrandControls.cs" />
   </ItemGroup>
 </Project>

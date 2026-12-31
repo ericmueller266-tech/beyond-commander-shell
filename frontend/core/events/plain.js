@@ -53,7 +53,7 @@
         };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notifyBlockedDraft(el, '无法核对编辑器内容，未发送');
-        if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
+        if (cfg.sendMode === 'strict' && (!draftConfirmation.matches())) return askConfirm();
         translated = fresh;
         try {
           await release(el, b || buttonFor(el));
@@ -71,7 +71,7 @@
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');
     if (text !== raw(el)) {
       const seq = machine.sequence;
-      writing = true;
+      const writer = editorWrites.begin();
       try {
         if (!await forceSetText(el, text) || seq !== machine.sequence ||
             !draft.safe.body() || draft.epoch !== epoch ||
@@ -80,11 +80,11 @@
       } catch {
         if (seq === machine.sequence) notify('无法核对标点，未发送');
         return;
-      } finally { writing = false; }
+      } finally { writer.close(); }
       remember(el);
     }
     if (!exact(el, text)) return notify('无法核对编辑器内容，未发送');
     translated = { ...snapshot(el, true), verified: true };
-    if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
+    if (cfg.sendMode === 'strict' && (!draftConfirmation.matches())) return askConfirm();
     await release(el, b || buttonFor(el));
   }

@@ -46,8 +46,8 @@ let __btContextInfo={scope:'unresolved',identified:false,label:null};try{const r
     }
 // #include core/translation-config.js
     let configRev = 0;
-    let lastOriginal = null;
-    let lastTranslated = null;
+// #include core/translate/activity.js
+    const draftHistory = createDraftHistory();
 
     listenStorage(chrome.storage.onChanged,['commander:keys'],(changes,area)=>{
         if(area==='local' && changes['commander:keys'])void reloadCommanderKeys();
@@ -76,12 +76,16 @@ let __btContextInfo={scope:'unresolved',identified:false,label:null};try{const r
     const dockPanes = {}, railBtns = {};
     const barRefs = {};
     let productivity=null,review=null;
-    let replyBox, replyList, replyJob = null;
-    let toastTimer, confirmTimer, reverseTimer, scanTimer;
+    let replyBox, replyList;
+    let toastTimer, scanTimer;
     let editor = null, context = '', epoch = 0, editRev = 0, observed = '', chatRevision = 0;
     let editSurface = null, editorUrl = location.href;
-    let composing = false, writing = false, pending = null, translated = null;
-    let outgoing = null, reverseJob = null, reverseKey = '', reverseToken = 0;
+    let composing = false, translated = null;
+    const editorWrites = createEditorWrites();
+    const draftTask = createTranslationSlot();
+    const replyTask = createTranslationSlot();
+    const draftConfirmation = createDraftConfirmation(valid, () => { if (confirmation && !confirmation.hidden) confirmation.hidden = true; });
+    const cancelConfirm = draftConfirmation.cancel;
 // #include core/translation-cache.js
 // #include core/translation-pipeline.js
 const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: waitingTranslations() };
@@ -98,6 +102,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     }
 // #include core/translation-style.js
 // #include core/translate/toast.js
+// #include core/translate/reverse.js
 // #include core/translate/invalidate.js
 
 // #include core/translation-quality.js
@@ -155,7 +160,6 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
 
 // #include core/send-capture.js
 
-// #include core/translate/reverse.js
 
 // #include core/rail-shell.js
 

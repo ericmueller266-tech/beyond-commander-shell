@@ -1,7 +1,7 @@
     function boot() {
 // #target desktop
-   globalThis.__sdSending=()=>!!outgoing;
-   globalThis.__sdPending=()=>!!(outgoing||writing||composing);
+   globalThis.__sdSending=()=>!!draftTask.busy;
+   globalThis.__sdPending=()=>!!(draftTask.busy||editorWrites.busy||composing);
    globalThis.__sdNotice=notify;
    messageRules.observeConversation();
 // #endtarget
@@ -19,7 +19,7 @@
         setInterval(() => {
             if (document.hidden) return;
             ensureUI(); sync(); changed(); applyBar(); syncBar(); anchorStrip(); messageRules.fit?.();
-            if (pending && !valid(pending)) cancelConfirm();
+            draftConfirmation.invalidateChanged();
             messageRules.setupSidebarResize?.();
         }, 2000);
 

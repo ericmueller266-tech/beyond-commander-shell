@@ -1,0 +1,132 @@
+/* ================= R28 侧栏：干净、安静 =================
+   去掉“驾驶台”的装饰（仪表盘、刻度线、四角锁定框、发光的灯、等深线、黄铜按钮），只留认窗口要用的东西：
+   - 每一行：头像（类型色的浅底 + 首字）、名称、编号 / 备注、未读数（蓝色小胶囊）；
+   - 开着的：头像右下角一个小绿点；正在打开：一个小圈在转；关着的：头像淡一点；
+   - 选中的那一行：浅色时是一块白底，深色时亮一点；
+   - 总未读挪到左上角标志旁边，点它回首页（原来那块仪表盘不要了）。
+   只改侧栏，首页、弹窗、菜单不动。 */
+.side {
+  --s-bg: #f3f4f6; --s-fill: rgba(17, 24, 39, .055); --s-hover: color-mix(in srgb, #111827 4.5%, var(--s-bg)); --s-press: color-mix(in srgb, #111827 8%, var(--s-bg));
+  --s-active: #ffffff; --s-active-ring: rgba(17, 24, 39, .07); --s-line: rgba(17, 24, 39, .08);
+  --s-ink: #1d1d1f; --s-ink-2: #48484d; --s-ink-3: #86868b; --s-ink-4: #b4b4b9;
+  --s-accent: #2f7cf0; --s-accent-soft: rgba(47, 124, 240, .14); --s-live: #2fb35b; --s-amber: #e8930c;
+  --s-row: var(--s-bg);                       /* 这一行的底色：小绿点外面那圈跟着它 */
+  background: var(--s-bg);
+}
+:root[data-theme="dark"] .side {
+  --s-bg: #16181d; --s-fill: rgba(255, 255, 255, .07); --s-hover: color-mix(in srgb, #ffffff 4.5%, var(--s-bg)); --s-press: color-mix(in srgb, #ffffff 8%, var(--s-bg));
+  --s-active: #24272e; --s-active-ring: rgba(255, 255, 255, .06); --s-line: rgba(255, 255, 255, .07);
+  --s-ink: #f2f3f5; --s-ink-2: #c4c7cd; --s-ink-3: #8b9099; --s-ink-4: #565b64;
+  --s-accent: #4a8eff; --s-accent-soft: rgba(74, 142, 255, .2); --s-live: #34c76c; --s-amber: #f0a43a;
+}
+.side::before { display: none; }                                  /* 等深线 */
+.side::after { background: var(--s-line); box-shadow: none; }     /* 和浏览器之间的细线 */
+.side :focus-visible { outline-color: var(--s-accent); }
+
+/* 顶上：标志 + 名称 + 总未读 */
+.side .brand { gap: 8px; padding: 0 8px 0 6px; }
+.side .brand-logo { width: 20px; height: 20px; filter: none; }
+.side .brand-logo svg { width: 20px; height: 20px; }
+.side .brand-words small { display: none; }
+.side .brand-words b { font-size: 13px; font-weight: 600; letter-spacing: .02em; opacity: 1; }
+.brand-count { flex: none; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--s-accent); color: #fff;
+  font-family: var(--num); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.side .deck { display: none; }
+
+/* 搜索 + 添加 */
+.side .side-actions { gap: 6px; padding: 10px 10px 6px; }
+.side .search { height: 30px; gap: 7px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--s-fill); box-shadow: none; color: var(--s-ink-3); }
+.side .search:hover { border: 0; background: color-mix(in srgb, var(--s-ink) 8%, transparent); }
+.side .search:focus-within { border: 0; background: var(--s-active); box-shadow: 0 0 0 1px var(--s-accent), 0 0 0 4px var(--s-accent-soft); }
+.side .search svg { width: 14px; height: 14px; }
+.side .search input { color: var(--s-ink); font-size: 12.5px; }
+.side .search input::placeholder { color: var(--s-ink-3); }
+.side .add { width: 30px; height: 30px; border-radius: 8px; background: var(--s-fill); color: var(--s-accent); box-shadow: none; filter: none; }
+.side .add:hover { background: color-mix(in srgb, var(--s-ink) 8%, transparent); box-shadow: none; filter: none; }
+.side .add:active { transform: none; background: color-mix(in srgb, var(--s-ink) 12%, transparent); }
+.side .add svg { width: 15px; height: 15px; stroke-width: 2; }
+
+/* 列表、分组标题 */
+.side .list { padding: 2px 8px 12px 9px; background: none; }
+.side .group { margin-top: 14px; }
+.side .group:first-child { margin-top: 2px; }
+.side .group-head { gap: 6px; height: 26px; padding: 0 8px 0 5px; border-radius: 6px; color: var(--s-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.side .group-head:hover { color: var(--s-ink-2); }
+.side .group-head svg { width: 11px; height: 11px; opacity: .75; }
+.side .group-head .count { color: var(--s-ink-4); font-size: 11.5px; font-weight: 500; }
+.side .group-head::after { display: none; }                      /* 刻度线 */
+.side .group-unread { margin-left: auto; gap: 0; color: var(--s-accent); font-size: 11.5px; font-weight: 600; text-shadow: none; }
+.side .group-unread::before { display: none; }
+.side .group.collapsed .group-unread { height: 18px; padding: 0 6px; border-radius: 9px; background: var(--s-accent); color: #fff; box-shadow: none; }
+.side .group.drop { border-radius: 10px; background: var(--s-accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--s-accent) 45%, transparent); }
+.side .group-note { color: var(--s-ink-3); }
+.side .group-empty { margin: 2px 2px 4px; border: 0; border-radius: 8px; background: var(--s-fill); color: var(--s-ink-3); }
+.side .add-group { margin-top: 14px; height: 30px; border: 1px dashed color-mix(in srgb, var(--s-ink) 16%, transparent); border-radius: 8px; background: none; color: var(--s-ink-3); }
+.side .add-group:hover { border-color: color-mix(in srgb, var(--s-ink) 26%, transparent); background: var(--s-hover); color: var(--s-ink-2); }
+
+/* 一行 = 一个窗口 */
+.side .ws { grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 10px; min-height: 44px; margin: 1px 0; padding: 6px 8px; border-radius: 8px; }
+.side .ws::before, .side .ws::after { display: none; }           /* 左边的灯、四角的锁定框 */
+.side .ws:hover { background: var(--s-hover); --s-row: var(--s-hover); }
+.side .ws:active { background: var(--s-press); --s-row: var(--s-press); }
+.side .ws.active { background: var(--s-active); --s-row: var(--s-active); box-shadow: 0 1px 2px rgba(17, 24, 39, .06), 0 0 0 1px var(--s-active-ring); }
+:root[data-theme="dark"] .side .ws.active { box-shadow: inset 0 0 0 1px var(--s-active-ring); }
+.side .ws-name { color: var(--s-ink); font-size: 13px; font-weight: 500; line-height: 18px; }
+.side .ws.hot .ws-name, .side .ws.active .ws-name { font-weight: 600; }
+.side .ws.closed .ws-name { color: var(--s-ink-2); font-weight: 400; }
+.side .ws-sub { gap: 6px; height: 16px; color: var(--s-ink-3); font-size: 11.5px; }
+.side .ws-sub .pill { color: var(--s-ink-3); background: none; }
+.side .ws-count { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--s-accent); color: #fff; box-shadow: none;
+  font-size: 11px; font-weight: 700; line-height: 18px; }
+.side .ws.hot .ws-count { box-shadow: none; }
+.side .ws.fresh .ws-count::after { display: none; }
+.side .ws.fresh .ws-count { animation: s-pop .45s ease-out 2; }
+@keyframes s-pop { 40% { transform: scale(1.16); } }
+
+/* 头像：类型色的浅底 + 首字（自定义颜色、表情、图片照旧） */
+.side .ws .flag { width: 28px; height: 28px; box-shadow: none; font-size: 12.5px; }
+.side .ws .flag:not(.custom):not(.img) { background: color-mix(in srgb, var(--c) 15%, var(--s-bg)); color: var(--c); }
+:root[data-theme="dark"] .side .ws .flag:not(.custom):not(.img) { background: color-mix(in srgb, var(--c-2) 20%, var(--s-bg)); color: var(--c-2); }
+.side .ws .flag:not(.custom):not(.img)::after { display: none; }
+.side .ws.closed .flag { filter: grayscale(.3); opacity: .55; }
+.side .ws.closed:hover .flag { filter: none; opacity: .8; }
+.side .ws.starting .flag { opacity: .85; }
+.side .ws .flag .state:not(.starting) { display: block; right: -1px; bottom: -1px; width: 9px; height: 9px; background: var(--s-live); box-shadow: 0 0 0 2px var(--s-row); }
+.side .ws .flag .state.starting { right: -2px; bottom: -2px; width: 11px; height: 11px; border-color: var(--s-amber); border-right-color: transparent; background: var(--s-row); }
+.side .flag .badge { background: var(--s-accent); color: #fff; box-shadow: 0 0 0 2px var(--s-row); font-size: 10px; font-weight: 700; }
+
+/* 拖宽窄的把手、底部提示 */
+.side .side-resize::after { width: 2px; background: var(--s-accent); box-shadow: none; }
+body.merged .side .side-msg:not(:empty) { margin: 0 8px 6px; border: 0; border-radius: 8px; background: var(--s-fill); color: var(--s-ink-2); }
+body.merged .side .side-msg.ok::before { background: var(--s-live); box-shadow: none; }
+body.merged .side .side-msg.warn::before { box-shadow: none; }
+
+/* 底部：Signal 状态 + 一排小按钮 */
+.side .side-foot { gap: 2px; padding: 6px 8px 8px; border-top: 1px solid var(--s-line); background: none; }
+.side .signal { height: 24px; gap: 7px; padding: 0 6px; }
+.side .sig-dot { width: 6px; height: 6px; background: var(--s-ink-4); box-shadow: none; }
+.side .signal.on .sig-dot { background: var(--s-live); box-shadow: none; }
+.side .sig-text b { color: var(--s-ink-2); font-size: 11.5px; font-weight: 500; }
+.side .sig-text b span { color: var(--s-ink-3); }
+.side .signal.on .sig-text b span { color: var(--s-live); }
+.side .sig-text small { display: none; }                          /* “桌面桥接，本机网络”：悬停提示里有 */
+.side .tools { gap: 2px; }
+.side .tool { height: 28px; gap: 6px; padding: 0 8px; border: 0; border-radius: 7px; background: none; color: var(--s-ink-3); font-size: 12px; box-shadow: none; }
+.side .tool:hover { border: 0; background: var(--s-hover); color: var(--s-ink); box-shadow: none; }
+.side .tool:active { background: var(--s-press); }
+.side .tool.icon { width: 28px; padding: 0; }
+
+/* 收起的侧栏（只留头像） */
+body.rail .side .brand { position: relative; }
+body.rail .brand-count { position: absolute; top: -1px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px;
+  box-shadow: 0 0 0 2px var(--frame-color, var(--band)); }
+body.rail .side .group { border-top-color: var(--s-line); }
+body.rail .side .ws { padding: 8px; }
+
+/* R38：腾讯混元（可点的引擎标签）*/
+.engine-btn { font: inherit; background: transparent; color: inherit; cursor: pointer; }
+.engine-btn:hover { border-color: var(--ink); }
+.engine-btn:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+.engine-btn:not(.ok) i { background: var(--line); box-shadow: none; }
+.engine-btn span { color: inherit; opacity: .7; }
+.engine-btn .engine-progress { opacity: 1; font-variant-numeric: tabular-nums; }
