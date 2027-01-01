@@ -232,6 +232,44 @@ async function briefRefresh(browser) {
     await text(page).fill('');
   }
 
+  // The record can remain on screen after its original row has been
+  // detached. The receipt must update the replacement, including on delete.
+  for(const deleting of [false,true]){
+    const value=deleting?'edited before reopening':'saved without new edits';
+    const row=timeline.locator('.crm-rec2').filter({hasText:value});
+    const oldCard=await row.elementHandle();
+    const index=await oldCard.evaluate(el=>[...el.parentElement.children].indexOf(el));
+    const current=timeline.locator('.crm-rec2').nth(index);
+    if(!deleting){
+      await current.getByRole('button',{name:'编辑',exact:true}).click();
+      await current.locator('textarea').fill('edited before reopening');
+    }
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    let liveCard;
+    try{
+      await current.getByRole('button',{name:deleting?'删除':'保存修改',exact:true}).click();
+      await started.promise;
+      await rebuild();
+      liveCard=await current.elementHandle();
+      check(await current.getByRole('button',{name:deleting?'编辑':'保存修改',exact:true}).isDisabled() &&
+        await current.getByRole('button',{name:'删除',exact:true}).isDisabled(),
+        'CRM 重建后同一条跟进不能再次操作 '+value);
+    }finally{pending.resolve();delete hooks.beforeStorageSet;}
+    await page.waitForFunction(([old,live])=>!old.parentNode || !live.isConnected,[oldCard,liveCard]);
+    await oldCard.dispose();await liveCard.dispose();
+    const count=deleting?0:1;
+    check(await timeline.getByText('edited before reopening',{exact:true}).count()===count &&
+      versions().filter(v=>v==='edited before reopening').length===count,
+      'CRM 旧行回执应同步当前时间线 '+value);
+    await rebuild();
+  }
+
   // Visibility can resume while the newly reopened view awaits a profile
   // receipt. Count live clocks in the packaged isolated world, not ticks.
   {

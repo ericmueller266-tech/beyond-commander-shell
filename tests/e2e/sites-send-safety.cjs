@@ -873,11 +873,44 @@ async function checkSubmission(page,site) {
   await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='b');
   assert.deepEqual(await take(),[],site+' no permission for a replacement file inside an upload control');
   assert.deepEqual(reads.splice(0),[['media','']]);
-  await page.locator('#upload').evaluate(n=>n.parentElement.remove());
+  await page.locator('#upload').evaluate(n=>{
+    n.parentElement.contentEditable='false';
+    document.addEventListener('bt-final-click',()=>{
+      const dt=new DataTransfer();
+      dt.items.add(new File(['c'],'same.png',{type:'image/png',lastModified:123}));
+      n.files=dt.files;
+    },{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='c');
+  const changed={file:await take()};
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.locator('#upload').evaluate(n=>{
+    n.parentElement.remove();
+    document.querySelector('#portal').insertAdjacentHTML('afterbegin',
+      '<div id="gallery"><button type="button" data-media-id="a">A</button><button type="button" data-media-id="b">B</button></div>');
+  });
+  for(const attr of ['aria-selected','aria-current']){
+    await page.locator('#gallery').evaluate((gallery,attr)=>{
+      const [a,b]=gallery.children;
+      a.setAttribute(attr,'true');
+      b.setAttribute(attr,'false');
+      document.addEventListener('bt-final-click',()=>{
+        a.setAttribute(attr,'false');
+        b.setAttribute(attr,'true');
+      },{once:true});
+    },attr);
+    await photo.click();
+    await page.waitForFunction(attr=>document.querySelector('#gallery button').getAttribute(attr)==='false',attr);
+    changed[attr]=await take();
+    assert.deepEqual(reads.splice(0),[['media','']]);
+  }
+  assert.deepEqual(changed,{file:[],'aria-selected':[],'aria-current':[]},site+' recheck captionless selection within the final click');
   await photo.click();
   await page.waitForFunction(()=>deliveries.length===2);
   assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');
   assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.locator('#gallery').evaluate(n=>n.remove());
   await page.evaluate(()=>{
     const form=document.querySelector('#draft');
     form.prepend(detached);
@@ -2095,4 +2128,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={chatRoutes,editorKind,fixture,mountEditor,checkAttachmentHandoff,checkWhatsAppAttachmentMenu};
+module.exports={chatRoutes,editorKind,fixture,mountEditor,checkAttachmentHandoff,checkWhatsAppAttachmentMenu,checkBackgroundRefresh};
