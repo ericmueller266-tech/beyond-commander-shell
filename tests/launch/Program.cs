@@ -566,6 +566,8 @@ internal static partial class Core
             await CheckReloadSession();
             await CheckManualRecheck();
             await CheckWaRepair();
+            // CDP requests need the scheduler owned by this fixture, even with an inline reply.
+            CheckCacheRouting();
             await CheckSendEditorReasons();
             await CheckEditorReader();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
@@ -1791,7 +1793,6 @@ internal static partial class Core
         }
         if (!CrmAcknowledgedSkips(JsonNode.Parse("""{"skipped":["a"]}"""), requested).SetEquals(new[]{"a"}))
             throw new Exception("CRM conflict ignored");
-        CheckCacheRouting();
         if(LatestInstallerUrl!="https://github.com/ericmueller266-tech/beyond-commander-releases/releases/latest/download/BeyondCommander-Setup.exe" ||
            LatestInstallerUrl==InstallerUrl(511))throw new Exception("manual download must target the latest public installer");
         var asset=new JsonObject{["name"]="BeyondCommander-Setup.exe",["state"]="uploaded",["size"]=123,["browser_download_url"]=InstallerUrl(511)};
