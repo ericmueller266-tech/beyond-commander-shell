@@ -355,9 +355,53 @@ internal static partial class Core
         Console.WriteLine("PASS 释放期间的右键收回、侧栏点击、失败回滚与重试");
     }
 
+    static async Task CheckChromeRecovery()
+    {
+        const string key="chrome:recovery-fixture";
+        var saved=config;
+        string token="BeyondRecovery-"+Guid.NewGuid().ToString("N");
+        using var done=new EventWaitHandle(false,EventResetMode.ManualReset,token);
+        // 同目录下的测试启动器仅等待退出事件。绝不启动浏览器或接入现有分身。
+        string launcher=Path.ChangeExtension(typeof(Core).Assembly.Location,".exe");
+        string fixture=Path.Combine(AppContext.BaseDirectory,"chrome.exe");
+        string dir=Path.Combine(Path.GetTempPath(),"fixture profile "+Guid.NewGuid().ToString("N"));
+        File.Copy(launcher,fixture,false);
+        try
+        {
+            config=new Config();
+            using var owner=HiddenLaunch.Start(fixture,"--client-fixture",token,"--user-data-dir="+dir)
+                ?? throw new Exception("Could not start isolated profile fixture");
+            try
+            {
+                if (await chromePidForProfile(dir)!=owner.Id) throw new Exception("Fixture PID was not uniquely recognized");
+                if (await adoptRunningChrome(dir,"recovery-fixture",key,false,selectionEpoch) ||
+                    pending.Any(p=>p.key==key))
+                    throw new Exception("Protected Chrome accepted a window without an injection pipe");
+                config.extra["greenMode"]=true;
+                if (!await adoptRunningChrome(dir,"recovery-fixture",key,true,selectionEpoch) ||
+                    pending.Single(p=>p.key==key).pid!=owner.Id)
+                    throw new Exception("Green mode lost its existing external profile");
+                if (!HiddenLaunch.Live(owner)) throw new Exception("Recovery interfered with the other process");
+            }
+            finally
+            {
+                done.Set();
+                if (!owner.WaitForExit(5000) || owner.ExitCode!=0) throw new Exception("Profile fixture failed to exit normally");
+            }
+        }
+        finally
+        {
+            pending.RemoveAll(p=>p.key==key);
+            config=saved;
+            File.Delete(fixture);
+        }
+        Console.WriteLine("PASS 受保护分身不接管无管道的 Chrome，绿色模式仍能收回同目录窗口");
+    }
+
     static async Task CheckBrowserProfiles()
     {
         CheckBitLoginPrompt();
+        await CheckChromeRecovery();
         await CheckReleaseHandoff();
         await CheckTabRestoreOwnership();
         await CheckIndependentNavigation();

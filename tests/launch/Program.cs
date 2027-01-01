@@ -1706,7 +1706,8 @@ internal static partial class Core
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
         if(args is ["--window-ready"]){CheckWindowReady().GetAwaiter().GetResult();return 0;}
         if(args is ["--config-recovery"]){CheckConfigRecovery();IdleConfigSaver.CheckResponsive();return 0;}
-        if(args is ["--client-fixture", var clientToken])
+        if(args is ["--chrome-recovery"]){CheckChromeRecovery().GetAwaiter().GetResult();return 0;}
+        if(args is ["--client-fixture", var clientToken, ..])
         {
             using var done = EventWaitHandle.OpenExisting(clientToken);
             return done.WaitOne(15000) ? 0 : 1;

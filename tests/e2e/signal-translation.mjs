@@ -660,7 +660,32 @@ console.log('PASS Signal translation bar and independent panel layout');
 {
   const section=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
   const observed={};
-  const input=control('First revision');
+  {
+    const input=control('Retry edit'),button=control();
+    const state={activeId:'test',composerId:'test',pendingAttachments:[],editing:{messageId:'m1'}};
+    const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
+    const ctx=vm.createContext({input,document,state,button,HTMLTextAreaElement:Textarea,configRev:1,confirmed:null,
+      composing:false,imeUntil:0,busy:false,applyingDraft:false,draftRequest:0,draftStatus:{},
+      productivity:{isOpen:()=>false},needsReview:()=>false,reviewGuard:()=>false,
+      toast(){},isSameDraft,chineseProblem,snap:()=>({text:input.value,id:state.activeId,epoch:1})});
+    const gate=vm.runInContext(guards+'\n'+gateCode+'\nsignalInputGate()',ctx);
+    const click={type:'click',isTrusted:true,detail:1,currentTarget:button};
+    for(const body of ['','Retry edit']){
+      ctx.caption=control(body);
+      const approve=vm.runInContext('protectCaption(caption,[button])',ctx);
+      observed[body?'gifWithEdit':'gifEmptyEdit']=approve(click);
+    }
+    const attempt=()=>gate.authorize(click)&&!gate.beforeSend();
+    observed.first=attempt();
+    observed.replay=!gate.beforeSend();
+    state.sending=true;
+    observed.busy=attempt();
+    state.sending=false;
+    observed.retry=attempt();
+    state.editing.messageId='other';
+    observed.wrongEdit=attempt();
+  }
+  const input=Object.assign(new EventTarget(),{value:'First revision'});
   const state={activeId:'test',composerId:'test',editing:{messageId:'m1',original:'Original'}};
   const edits=[];
   let ack;
@@ -714,6 +739,7 @@ console.log('PASS Signal translation bar and independent panel layout');
   }
   const path='/api/conversations/test/messages/m1/edit';
   assert.deepEqual(observed,{
+    gifWithEdit:false,gifEmptyEdit:false,first:true,replay:false,busy:false,retry:true,wrongEdit:false,
     afterEdit:['Original','m1'],edits:[[path,'First revision'],[path,'Original']],afterSave:'Parked draft',
     encode:[['after.png'],['before.png'],null],park:[[],['before.png'],'after.png'],
     other:[['other.png'],['before.png'],'after.png']
