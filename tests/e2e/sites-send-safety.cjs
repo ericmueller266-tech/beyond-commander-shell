@@ -1125,9 +1125,26 @@ async function checkSecondaryInputs(page, ui, site, event) {
     await ui.click('field');
     assert.equal(await page.locator('#secondary #bt-safe-composer').count(),1,site+' '+kind+' modal owner');
     assert.equal(await page.evaluate(()=>outsideFocus),0,site+' '+kind+' focus left dialog');
-    await ui.fill('field','测试输入');
-    await page.keyboard.press('Enter');
-    await ui.until(s=>s.field.value==='Hello');
+    // Native dialog controls keep the same icon when Translate becomes
+    // Confirm. The press began before a translation was available to review.
+    const originalFetch=hooks.fetch;
+    const response=Promise.withResolvers();
+    hooks.fetch=async d=>{await response.promise;return originalFetch(d);};
+    try{
+      await ui.fill('field',editing?'测试输入编辑':'测试输入');
+      await page.keyboard.press('Enter');
+      await ui.until(s=>s.status.value.includes('正在翻译'));
+      const target=page.locator('#secondary button span');
+      await target.hover();
+      await page.mouse.down();
+      response.resolve();
+      await ui.until(s=>s.field.value==='Hello');
+      assert(await target.evaluate(n=>n.matches(':hover')),site+' held '+kind+' moved');
+      await page.mouse.up();
+      const state=await ui.snapshot();
+      assert(!state.field.busy && state.field.value==='Hello',site+' held '+kind+' confirmed unseen translation');
+      assert.deepEqual(await page.evaluate(()=>[secondaryResult,writes]),[[],[]],site+' '+kind);
+    }finally{response.resolve();hooks.fetch=originalFetch;}
     if(!editing){
       await page.locator('#secondary canvas').evaluate(n=>n.replaceWith(n.cloneNode()));
       await page.keyboard.press('Enter');

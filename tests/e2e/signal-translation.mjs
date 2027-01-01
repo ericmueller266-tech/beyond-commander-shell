@@ -654,3 +654,69 @@ console.log('PASS Signal translation bar and independent panel layout');
   assert.equal(context.cfg.chatSendModes.first,'quick');
   console.log('PASS Signal global defaults preserve conversation language, provider and send mode');
 }
+
+// Release each real packaged handler's asynchronous dependency explicitly.
+// The image dialog has already closed by the time its bytes are encoded.
+{
+  const section=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
+  const observed={};
+  const input=control('First revision');
+  const state={activeId:'test',composerId:'test',editing:{messageId:'m1',original:'Original'}};
+  const edits=[];
+  let ack;
+  const edit=vm.createContext({state,$:q=>q==='#composerInput'?input:{classList:{add(){}}},
+    requireSendTarget:()=>true,blockChinese:()=>false,parseFormatting:text=>({text}),
+    validateOutgoingDraft:()=>true,rowByMid:()=>null,scheduleRefreshActive(){},updateSendEnabled(){},
+    restoreComposerDraft(){input.value='Parked draft';},toast(){},
+    api:(path,{body})=>{edits.push([path,JSON.parse(body).text]);return new Promise(done=>{ack=done;});}});
+  vm.runInContext(section('function cancelEdit(', '// ----- delete -----'),edit);
+  const first=edit.submitEdit();
+  input.value='Original';
+  ack({ok:true});
+  await first;
+  observed.afterEdit=[input.value,state.editing?.messageId];
+  if(state.editing){
+    const next=edit.submitEdit();
+    ack({ok:true});
+    await next;
+  }
+  observed.edits=edits;
+  observed.afterSave=input.value;
+
+  const mediaCode=section('const editingAttachmentIds =','function removePending(')+manual;
+  for(const change of ['encode','park','other']){
+    const item={id:1,fileName:'before.png',contentType:'image/png',base64:'AQID'};
+    const state={activeId:'test',composerId:'test',conversations:[],pendingAttachments:[item]};
+    const conversationDrafts=new Map(),sent=[],revoked=[];
+    let finish;
+    const ctx=vm.createContext({state,conversationDrafts,File,atob,MAX_PENDING_FILE_BYTES:1024,fileReads:new Map(),
+      editImage:async()=>new File(['edited'],'after.png',{type:'image/png'}),
+      readFileAsBase64:()=>new Promise(done=>{finish=done;}),imageDims:async()=>({width:1,height:1,url:'new'}),
+      renderPending(){},updateSendEnabled(){},revokePreview:file=>revoked.push(file.fileName),toast(){},
+      workspaceTools:{authorize:()=>true},typingReady:true,
+      liveSync492:{snapshot:()=>({transport:'open',status:'ready',desktop:'online'})},
+      sendMessage(){sent.push(state.pendingAttachments[0].fileName);}});
+    vm.runInContext(mediaCode,ctx);
+    const pending=ctx.editPendingImage(item);
+    await new Promise(done=>setImmediate(done));
+    assert.equal(typeof finish,'function');
+    const gesture={type:'click',isTrusted:true,detail:1};
+    if(change==='encode')ctx.handleSendGesture(gesture);
+    else{
+      conversationDrafts.set('test',{attachments:[item]});
+      if(change==='park'){state.editing={messageId:'m1'};state.pendingAttachments=[];}
+      else{state.activeId=state.composerId='second';state.pendingAttachments=[{id:2,fileName:'other.png'}];ctx.handleSendGesture(gesture);}
+    }
+    finish('BAUG');
+    await pending;
+    if(change==='encode')ctx.handleSendGesture(gesture);
+    observed[change]=[sent,revoked,conversationDrafts.get('test')?.attachments[0].fileName??null];
+  }
+  const path='/api/conversations/test/messages/m1/edit';
+  assert.deepEqual(observed,{
+    afterEdit:['Original','m1'],edits:[[path,'First revision'],[path,'Original']],afterSave:'Parked draft',
+    encode:[['after.png'],['before.png'],null],park:[[],['before.png'],'after.png'],
+    other:[['other.png'],['before.png'],'after.png']
+  });
+  console.log('PASS Signal delayed edit receipts, pending image replacement and parked attachments');
+}

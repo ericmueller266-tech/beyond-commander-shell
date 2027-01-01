@@ -432,10 +432,13 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     }
 
     for (const [scenario,recheck] of [
-      ...['disconnect','quote','quote restored','space','stale model','different recipient'].map(name=>[name,false]),
-      ...['quote restored','space','stale model','different recipient'].map(name=>[name,true])
+      ...['disconnect','quote','quote restored','quote emoji','space','stale model','different recipient'].map(name=>[name,false]),
+      ...['quote restored','quote emoji','space','stale model','different recipient'].map(name=>[name,true])
     ]){
       await start('en',english);
+      if(scenario==='quote emoji')await page.locator('[data-testid=reply-context]').evaluate(n=>{
+        n.innerHTML='<img class="emoji" alt="👍🏻">';
+      });
       if(recheck){
         await box.fill('Checking in');
         await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
@@ -447,6 +450,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
           await page.evaluate(scenario=>{
             const n=document.querySelector('#box');
             if(scenario==='quote')document.querySelector('[data-testid=reply-context]').dataset.replyTo='changed';
+            if(scenario==='quote emoji')document.querySelector('[data-testid=reply-context] img').alt='👎🏽';
             if(scenario==='quote restored'){
               const reply=document.querySelector('[data-testid=reply-context]');
               reply.dataset.replyTo='another';

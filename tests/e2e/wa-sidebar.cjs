@@ -65,6 +65,10 @@ async function check(browser, scale) {
     const left=page.locator('[data-testid=drawer-left]');
     const edgeColor=(node,side)=>node.evaluate((el,k)=>getComputedStyle(el)[k],'border'+side+'Color');
     for(const [node,side] of [[left,'Right'],[drawer,'Left']]){
+      await node.evaluate(n=>n.textContent=' \n ');
+      const visibleWidth=await node.evaluate((n,k)=>parseFloat(getComputedStyle(n)[k]),'border'+side+'Width');
+      assert.equal(visibleWidth,0,'whitespace-only drawer divider '+side);
+      await node.evaluate(n=>n.innerHTML='<div><span></span></div>');
       assert.equal(await edgeColor(node,side),'rgba(0, 0, 0, 0)','nested vacant drawer divider '+side);
       await node.locator('span').evaluate(n=>n.textContent='Details');
       assert.equal(await edgeColor(node,side),'rgb(221, 221, 221)');

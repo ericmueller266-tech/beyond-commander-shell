@@ -1918,6 +1918,41 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     await ui.until(s=>!s.field.busy && s.field.value==='Reviewed caption');
     assert.deepEqual(await sent(),[]);assert.equal(await native(),'Unrelated draft');
     console.log('PASS ambiguous or replaced media control keeps the caption and never targets the chat');
+    // A reused thumbnail can outlive its attachment. No node or image URL
+    // changes when the app swaps a media ID or the browser replaces a FileList.
+    for(const variant of ['stable','media id','file']){
+      await load();await openMedia('image',true);
+      await page.locator('#preview').evaluate(panel=>{
+        panel.dataset.mediaId='asset-a';
+        const input=document.createElement('input');
+        input.type='file';input.hidden=true;
+        panel.append(input);
+        window.replaceFile=content=>{
+          const data=new DataTransfer();
+          data.items.add(new File([content],'photo.png',{type:'image/png',lastModified:123}));
+          input.files=data.files;
+        };
+        replaceFile('a');
+      });
+      await fill('Reviewed caption');
+      const check=holdCheck('send');
+      if(variant==='file')await page.locator('#mediaSend').click();else await enter();
+      await check.ready();
+      await page.locator('#preview').evaluate((panel,kind)=>{
+        if(kind==='media id')panel.dataset.mediaId='asset-b';
+        if(kind==='file')replaceFile('b');
+      },variant);
+      check.resume();
+      await ui.until(s=>!s.field.busy);
+      assert.deepEqual(await sent(),variant==='stable'?[['image','Reviewed caption']]:[],variant);
+      if(variant!=='stable'){
+        await wait('Reviewed caption');
+        await enter();await page.waitForFunction(()=>sent.length===1);
+        assert.deepEqual(await sent(),[['image','Reviewed caption']]);
+      }
+      assert.equal(await native(),'');
+    }
+    console.log('PASS caption approval follows the original media and FileList, explicit retry targets the replacement');
     await splitPreview('gif','selected');
     await fill('Reviewed caption');
     const action=page.locator('#mediaSend');
