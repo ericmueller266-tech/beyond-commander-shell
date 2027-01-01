@@ -11,39 +11,35 @@ env:
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [personalization, sites-bubbles, video-wallpaper]
+  digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Exercise built injection
-        shell: bash
+      - name: Read diagnostic excerpts on GitHub only
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -o pipefail
-          if [[ '${{ matrix.sample }}' == sites-bubbles ]]; then export ONLY=reply-ownership; fi
-          path=payload/resources/app/patch/inject
-          if [[ '${{ matrix.sample }}' =~ ^(signal-desktop-menu|personalization|video-wallpaper|settings-layout)$ ]]; then path=payload/resources/app/ui; fi
-          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
-      - if: failure()
-        run: |
-          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
-          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
+          mkdir logs
+          for job in 164401269448; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > logs/$job.log; then
+              python3 - "$job" <<'PY'
+          from pathlib import Path
+          import sys,re
+          rows=Path('logs/'+sys.argv[1]+'.log').read_text(errors='replace').splitlines()
+          lines=[re.sub(r'\x1b\[[0-9;]*m','',row[29:]) for row in rows]
+          resource=[s for s in lines if 'RESOURCES ' in s]
+          seed=[s for s in lines if 'independent simulated submissions' in s]
+          print('::notice::'+str(len(seed))+' seeds, '+str(len(resource))+' samples. '+' '.join(r[:250] for r in resource if '450 ' in r or '834 ' in r))
+          print('::notice::'+' '.join(s[:160] for s in lines[-48:-7])[-2400:])
+          i=next((i for i,s in enumerate(lines) if re.search(r'Failed idle|\berror [A-Z]*\d+|not ok|Missing expected|Exception:|Target churn|AssertionError|Error:|Timeout|terminal escape|##\[error\]',s)),len(lines)-10)
+          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+10])[-2000:])
+          PY
+            else
+              echo "::warning::Job $job not ready"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.sample }}
-          path: result.log
+          name: history
+          path: logs/
           retention-days: 60
