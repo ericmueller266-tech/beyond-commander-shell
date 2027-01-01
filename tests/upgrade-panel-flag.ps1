@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('panel-rollback-' + [guid]::NewGuid().ToString('N'))
 $app = Join-Path $root 'app'
 $flag = Join-Path $app 'Signal-web\panel-cs1.flag'
