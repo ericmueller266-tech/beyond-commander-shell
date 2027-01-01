@@ -1,0 +1,54 @@
+name: Audit 874
+on:
+  push:
+    branches: [codex/full-audit-874]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
+
+jobs:
+  locked:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Locked idle save and recovery
+        run: dotnet run --project tests/launch/LaunchSmoke.csproj -c Release -- --config-recovery
+  integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/performance-budget.cjs
+  original:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Preserve both formal samples and identify the first failing metric
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for trial in 1 2; do
+            gh run download 53086128526 -R "$GITHUB_REPOSITORY" -n replay-53086128526-$trial -D "evidence/$trial"
+            gh run view 53086128526 -R "$GITHUB_REPOSITORY" --attempt "$trial" --log | grep -E '^performance / replay' > "evidence/$trial/gate.log"
+            grep -E 'Performance regression|AssertionError|\s(30|50) [a-zA-Z]+ [0-9].+ -> |PASS paired|exceeds 500|repeated send|recurring tail' "evidence/$trial/gate.log" | cut -c1-320 | tail -55 | tee "evidence/$trial/summary.txt"
+            echo "::notice::attempt $trial $(tail -6 "evidence/$trial/summary.txt" | cut -f3- | cut -c26- | paste -sd' ' -)"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-874-both-attempts
+          path: evidence/
+          retention-days: 60

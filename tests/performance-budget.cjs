@@ -148,3 +148,12 @@ test('rejects sustained load and memory regressions at both high loads',()=>{
     assert.throws(()=>gate(pairs),new RegExp(metric));
   }
 });
+
+test('paired runs must exercise the same routes with the same sample counts',()=>{
+  for(const i of [0,1,2,3]){
+    const pairs=trials();
+    const cohort=pairs[i].B.at(-1).byRoute;
+    cohort.route1.push(cohort.route0.pop());
+    assert.throws(()=>gate(pairs),/route coverage/);
+  }
+});

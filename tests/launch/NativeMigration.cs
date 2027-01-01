@@ -153,6 +153,22 @@ internal sealed partial class IdleConfigSaver
                 data="obsolete";
             }
             Console.WriteLine("PASS idle flush leaves UI responsive and preserves newer settings");
+            idle.beforeFlush=null;
+            data="retry";
+            // 文件可复制但不允许改名。失败的写入不能提前轮换上一份备份。
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { await idle.Write(); throw new Exception("Locked settings reported success"); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                if (completed!=1 || File.ReadAllText(file)!="newer" || File.ReadAllText(file+".bak")!="second" ||
+                    folder.GetFiles().Length!=2)
+                    throw new Exception("Failed idle save rotated the previous backup");
+            }
+            await idle.Write();
+            if (completed!=2 || File.ReadAllText(file)!="retry" || File.ReadAllText(file+".bak")!="newer" ||
+                folder.GetFiles().Length!=2)
+                throw new Exception("Idle save did not recover after unlocking");
+            Console.WriteLine("PASS locked idle save preserves backup and retries after unlocking");
         }
         finally { folder.Delete(true); }
     }
