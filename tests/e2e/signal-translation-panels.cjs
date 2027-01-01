@@ -40,12 +40,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
   try {
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
-    const probe=await browser.newBrowserCDPSession();
-    probe.on('Target.targetCreated',({targetInfo:t})=>console.log('created',t.type,t.targetId.slice(-5),t.url.split(':')[0].slice(0,16)));
-    probe.on('Target.targetDestroyed',({targetId})=>console.log('closed',targetId.slice(-5)));
-    await probe.send('Target.setDiscoverTargets',{discover:true});
-    const page = await browser.newPage();
     await require('./replies-import.cjs')(browser,'http://127.0.0.1:'+server.address().port,read('workspace-tools.js'));
+    const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('response', res => { if (!res.ok()) errors.push(res.status()+' '+new URL(res.url()).pathname); });

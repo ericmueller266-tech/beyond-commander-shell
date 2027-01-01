@@ -78,6 +78,28 @@ async function check(browser, scale) {
       await node.locator('span').evaluate(n=>n.replaceChildren());
       assert.equal(await edgeColor(node,side),'rgba(0, 0, 0, 0)');
     }
+    for(const [theme,width] of [['dark',980],['light',1440]]){
+      await page.emulateMedia({colorScheme:theme});
+      await page.setViewportSize({width,height:730});
+      await page.evaluate(theme=>{
+        document.body.className=theme;
+        document.querySelector('main').style.background=theme==='dark'?'#121b22':'#f7f7f7';
+        document.querySelector('section').style.background=theme==='dark'?'#202c33':'white';
+      },theme);
+      assert.equal(await edgeColor(left,'Right'),'rgba(0, 0, 0, 0)');
+      assert.equal(await edgeColor(drawer,'Left'),'rgba(0, 0, 0, 0)');
+      assert.equal((await state()).handle,initial.edge);
+      if(process.env.AUDIT_SHOTS)await page.screenshot({path:process.env.AUDIT_SHOTS+'/empty-'+theme+'-'+scale+'.png'});
+      await left.evaluate(n=>{
+        n.hidden=true;
+        n.querySelector('span').innerHTML='<input aria-label="Panel draft" value="Only on this panel">';
+      });
+      assert.equal(await left.isVisible(),false);
+      await left.evaluate(n=>n.hidden=false);
+      assert.equal(await left.getByLabel('Panel draft').inputValue(),'Only on this panel');
+      assert.equal(await edgeColor(left,'Right'),'rgb(221, 221, 221)');
+      await left.locator('span').evaluate(n=>n.replaceChildren());
+    }
     await left.evaluate(n=>n.remove());
     console.log('PASS WhatsApp nested placeholder dividers disappear and active drawers keep their borders',scale);
     await drawer.evaluate(n=>{n.innerHTML='<div role="dialog"><textarea aria-label="Caption"></textarea></div>';});
@@ -100,7 +122,7 @@ async function check(browser, scale) {
 }
 
 async function checkSidebar(browser) {
-  for(const scale of [1,1.2,1.5]) await check(browser,scale);
+  for(const scale of [1,1.2,1.25,1.5,1.75,2]) await check(browser,scale);
 }
 module.exports = checkSidebar;
 if (require.main===module) (async()=>{

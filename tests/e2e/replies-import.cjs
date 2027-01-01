@@ -11,7 +11,9 @@ const fileFor=id=>({name:id+'.json',mimeType:'application/json',
 // Only the synthetic host's request is observed. No site or remote account is used.
 async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
   const web=!signalOrigin;
-  const page=await browser.newPage();
+  // Edge can create its own download target in this context. Close only the
+  // page we created here and let browser.close() own the auxiliary targets.
+  const page=web ? await browser.newPage() : await (await browser.newContext()).newPage();
   page.setDefaultTimeout(6000);
   let hooks, previous;
   const session=await page.context().newCDPSession(page);
