@@ -9,6 +9,7 @@
       const ticket=++session.version;
       try{
         persist(draft);saved=draft;
+        ++wallSelection;
         closeModal('save');
       }catch{feedback.textContent='个性化未保存，本机存储空间不足或不可用。';}
       finally{fields.inert=false;if(session.alive&&session.version===ticket)save.disabled=false;}

@@ -13,9 +13,72 @@ function layout(site,contextTest=false){
    row('outgoing','Rivers are full')+row('incoming','bank')+row('outgoing','Deposit the money')+row('incoming','bank'));
  return '<!doctype html><meta charset="utf-8"><style>body{font:16px Arial;padding:40px}main{width:770px}li{display:flex;padding:15px}li.outgoing{justify-content:end}.native{width:fit-content;max-width:420px;padding:13px;background:#eee;border-radius:18px}.outgoing .native{background:#1363db}#entry{width:700px;height:45px;border:1px solid}gv-message-item,gv-message-list,gv-message-entry{display:block}</style><div id="app"><div id="side"><div id="pane-side"></div></div><main role="main" id="main"><header><span title="Alex">Alex</span></header><'+tags+(ig?' data-pagelet="IGDMessagesList"':pof?' id="conversation-message-list"':'')+'>'+row('incoming','See you tomorrow')+row('outgoing','Sounds good')+'</'+tags+'><footer>'+editor+(wa?'<button aria-label="Save edit" data-icon="checkmark">✓</button>':'<button aria-label="Send">Send</button>')+'</footer></main></div><script>window.sends=0;document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.defaultPrevented)sends++});document.querySelector("button").onclick=()=>sends++</script>';
 }
+// During a real click the site may navigate before the extension's listener
+// runs. The old row can still be on screen when sync() adopts a local channel.
+async function checkReplyOwner(browser){
+ const assert=require('node:assert/strict');
+ const origin='https://www.messenger.com',site='www.messenger.com/t/123';
+ const key='gm:translate:chat-tr-all-v3:'+origin,previous=store[key],priorFetch=hooks.fetch;
+ const defaults={bubble:'hymt',draft:'off',reverse:'off',lang:'en'};
+ const chat=JSON.stringify(['partition:',JSON.stringify([origin,'thread','123'])]);
+ store[key]={...defaults,livePreview:false,persistCache:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,
+   profiles:{deepseek:{name:'DeepSeek',key:'fixture',model:'deepseek-chat'}},
+   workbench:{version:1,defaults,chats:{[chat]:{...defaults,bubble:'deepseek'}}}};
+ const context=await browser.newContext({serviceWorkers:'block'}),external=[],errors=[];
+ const html=layout(site).replace('<main ','<main data-thread-id="123" ');
+ try{
+   await context.route('**/*',route=>route.request().isNavigationRequest()&&route.request().url()===origin+'/t/123'
+     ?route.fulfill({contentType:'text/html',body:html}):route.abort());
+   hooks.fetch=d=>{
+     const host=new URL(d.url).hostname;
+     if(host!=='127.0.0.1')external.push(host);
+     const content=String(d.body).includes('聊天参谋')?'明天见\n好呀\n几点见':'正常译文';
+     const result=host==='translate.googleapis.com'?[[['明天见']]]:{choices:[{message:{content}}]};
+     return {status:host==='127.0.0.1'?503:200,url:d.url,headers:{'content-type':'application/json'},
+       body:Buffer.from(JSON.stringify(result)).toString('base64')};
+   };
+   const page=await context.newPage();
+   page.setDefaultTimeout(8000);
+   page.on('pageerror',e=>errors.push(e.message));
+   await attach(await context.newCDPSession(page),[]);
+   await page.goto(origin+'/t/123');
+   await require('../fixtures/translation-pane.cjs')(page);
+   const lane=page.getByLabel('消息翻译通道',{exact:true});
+   assert.equal(await lane.inputValue(),'deepseek');
+   await page.waitForFunction(()=>document.querySelectorAll('.ct-row>span').length===2&&
+     [...document.querySelectorAll('.ct-row>span')].every(n=>n.textContent==='正常译文'));
+   const reply=page.locator('.incoming [aria-label="智能回复"]');
+   external.length=0;
+   await reply.click();
+   await page.locator('#ct-reply .ct-opt').first().waitFor();
+   assert.deepEqual(await page.locator('#ct-reply .ct-opt').allTextContents(),['明天见','好呀','几点见']);
+   assert.deepEqual(external,['api.deepseek.com']);
+   await page.locator('#ct-reply header button').click();
+   external.length=0;
+   await reply.evaluate(button=>button.addEventListener('click',()=>{
+     history.replaceState({},'','/t/456');
+     document.querySelector('main').dataset.threadId='456';
+   },{capture:true,once:true}));
+   await reply.click();
+   assert.equal(await lane.inputValue(),'hymt');
+   await page.waitForFunction(()=>document.querySelector('#ct-reply:not([hidden]) .ct-opt')||
+     /消息已变化|聊天已切换|智能回复/.test(document.querySelector('#ct-toast:not([hidden])')?.textContent||''));
+   assert.deepEqual(external,[],'reply for the previous chat used an external channel after switching to local');
+   assert.equal(await page.locator('#ct-reply').isHidden(),true);
+   assert.equal(await page.locator('#entry').innerText(),'');
+   assert.equal(await page.evaluate(()=>sends),0);
+   assert.deepEqual(errors,[]);
+   console.log('PASS AI reply stays with its bubble and service on a same-click local chat switch');
+ }finally{
+   await context.close();
+   hooks.fetch=priorFetch;
+   if(previous)store[key]=previous;else delete store[key];
+ }
+}
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER}),failed=[];
  try{
+ if(!process.env.ONLY||process.env.ONLY==='reply-ownership')await checkReplyOwner(b);
  const web=await b.newPage();
  await web.setContent(['incoming','outgoing'].map(side=>'<div class="msg-row '+side+'"><div class="bubble">Hello<div class="message-translation"><span>你好</span><div class="translation-actions"><button>刷新</button><button>修正</button><button>回复建议</button><button>复制</button></div></div></div></div>').join(''));
  await web.addScriptTag({content:'window.design='+require('../../tools/bubble-design.cjs').toString()});
