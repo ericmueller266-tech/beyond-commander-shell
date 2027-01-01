@@ -6,43 +6,29 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 env:
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [prompt-budget, replies-import]
+  archive:
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Exercise built injection
-        shell: bash
-        run: |
-          set -o pipefail
-          path=payload/resources/app/patch/inject
-          if [[ '${{ matrix.sample }}' == settings-layout ]]; then path=payload/resources/app/ui; fi
-          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
-      - if: failure()
-        run: |
-          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
-          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
+          fetch-depth: 0
+      - name: Keep original logs, patch, comparisons and coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u docs/audit874/collect.py --index
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.sample }}
-          path: result.log
+          name: Build-874-inventory
+          path: archive/
+          if-no-files-found: error
           retention-days: 60
