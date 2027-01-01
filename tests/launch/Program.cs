@@ -1704,7 +1704,9 @@ internal static partial class Core
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
-        if(args is ["--window-ready"]){CheckWindowReady().GetAwaiter().GetResult();return 0;}
+        if(args is ["--model-fixture", var root]){CheckModelLifecycle(root).GetAwaiter().GetResult();return 0;}
+        if(args is ["--model-lifecycle"]){RunModelFixture();return 0;}
+        if(args is ["--window-ready"]){RunModelFixture();CheckWindowReady().GetAwaiter().GetResult();return 0;}
         if(args is ["--config-recovery"]){CheckConfigRecovery();IdleConfigSaver.CheckResponsive();return 0;}
         if(args is ["--chrome-recovery"]){CheckChromeRecovery().GetAwaiter().GetResult();return 0;}
         if(args is ["--client-fixture", var clientToken, ..])
