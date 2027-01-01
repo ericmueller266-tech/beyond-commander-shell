@@ -15,15 +15,17 @@ function layout(site,contextTest=false){
 }
 // During a real click the site may navigate before the extension's listener
 // runs. The old row can still be on screen when sync() adopts a local channel.
-async function checkReplyOwner(browser){
+async function checkReplyOwner(browser,custom){
  const assert=require('node:assert/strict');
  const origin='https://www.messenger.com',site='www.messenger.com/t/123';
  const key='gm:translate:chat-tr-all-v3:'+origin,previous=store[key],priorFetch=hooks.fetch;
  const defaults={bubble:'hymt',draft:'off',reverse:'off',lang:'en'};
  const chat=JSON.stringify(['partition:',JSON.stringify([origin,'thread','123'])]);
+ const provider=custom?'custom:abcdabcd-1234-5678-abcd-123456789abc':'deepseek';
+ const profile=custom?{name:'Fixture',key:'fixture',model:'fixture-chat',baseUrl:'https://fixture.example/v1'}:
+   {name:'DeepSeek',key:'fixture',model:'deepseek-chat'};
  store[key]={...defaults,livePreview:false,persistCache:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,
-   profiles:{deepseek:{name:'DeepSeek',key:'fixture',model:'deepseek-chat'}},
-   workbench:{version:1,defaults,chats:{[chat]:{...defaults,bubble:'deepseek'}}}};
+   profiles:{[provider]:profile},workbench:{version:1,defaults,chats:{[chat]:{...defaults,bubble:provider}}}};
  const context=await browser.newContext({serviceWorkers:'block'}),external=[],errors=[];
  const html=layout(site).replace('<main ','<main data-thread-id="123" ');
  try{
@@ -40,11 +42,12 @@ async function checkReplyOwner(browser){
    const page=await context.newPage();
    page.setDefaultTimeout(8000);
    page.on('pageerror',e=>errors.push(e.message));
-   await attach(await context.newCDPSession(page),[]);
+   const session=await context.newCDPSession(page);
+   await attach(session,[]);
    await page.goto(origin+'/t/123');
    await require('../fixtures/translation-pane.cjs')(page);
    const lane=page.getByLabel('消息翻译通道',{exact:true});
-   assert.equal(await lane.inputValue(),'deepseek');
+   assert.equal(await lane.inputValue(),provider);
    await page.waitForFunction(()=>document.querySelectorAll('.ct-row>span').length===2&&
      [...document.querySelectorAll('.ct-row>span')].every(n=>n.textContent==='正常译文'));
    const reply=page.locator('.incoming [aria-label="智能回复"]');
@@ -52,8 +55,26 @@ async function checkReplyOwner(browser){
    await reply.click();
    await page.locator('#ct-reply .ct-opt').first().waitFor();
    assert.deepEqual(await page.locator('#ct-reply .ct-opt').allTextContents(),['明天见','好呀','几点见']);
-   assert.deepEqual(external,['api.deepseek.com']);
+   assert.deepEqual(external,[custom?'fixture.example':'api.deepseek.com']);
+   if(custom){
+     const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+     // Same message, same node, different ID before applying the suggestion.
+     const choice=page.locator('#ct-reply .ct-opt').first();
+     await choice.evaluate(button=>button.addEventListener('click',()=>{
+       document.querySelector('.incoming').dataset.messageId='replacement';
+     },{capture:true,once:true}));
+     await choice.click();
+     await page.locator('#ct-toast').filter({hasText:'消息已变化'}).waitFor();
+     assert.equal(await page.locator('#ct-reply .ct-opt').count(),0);
+     assert.equal((await ui.snapshot()).field.value,'');
+     assert.equal(await page.locator('#entry').innerText(),'');
+     assert.equal(await page.evaluate(()=>sends),0);
+     assert.deepEqual(errors,[]);
+     console.log('PASS custom AI generates suggestions but a recycled message cannot apply them');
+     return;
+   }
    await page.locator('#ct-reply header button').click();
+   assert.equal(await page.locator('#ct-reply .ct-opt').count(),0);
    external.length=0;
    await reply.evaluate(button=>button.addEventListener('click',()=>{
      history.replaceState({},'','/t/456');
@@ -78,7 +99,8 @@ async function checkReplyOwner(browser){
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER}),failed=[];
  try{
- if(!process.env.ONLY||process.env.ONLY==='reply-ownership')await checkReplyOwner(b);
+ if(!process.env.ONLY||process.env.ONLY==='reply-ownership')for(const custom of [false,true])await checkReplyOwner(b,custom);
+ if(!process.env.ONLY||process.env.ONLY==='held-reply')await require('./held-reply.cjs')(b);
  const web=await b.newPage();
  await web.setContent(['incoming','outgoing'].map(side=>'<div class="msg-row '+side+'"><div class="bubble">Hello<div class="message-translation"><span>你好</span><div class="translation-actions"><button>刷新</button><button>修正</button><button>回复建议</button><button>复制</button></div></div></div></div>').join(''));
  await web.addScriptTag({content:'window.design='+require('../../tools/bubble-design.cjs').toString()});
