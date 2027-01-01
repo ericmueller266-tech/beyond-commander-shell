@@ -43,7 +43,10 @@
     }
     listen(field,'beforeinput',syncBeforeEdit);
     listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
-    listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
+    listen(field,'compositionend',()=>{
+        ime=false;until=Date.now()+100;finishComposition?.();
+        if(settings!==configRev)layout();
+    });
     field.oninput=e=>{
         press=null;
         picker=null;

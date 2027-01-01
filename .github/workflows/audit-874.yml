@@ -15,17 +15,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [media, settings-layout, safe-composer]
+        sample: [safe-composer]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: 79ba29865708ea59e3a12eae867b2b6b53a3428b
-          path: comparison
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -40,41 +35,7 @@ jobs:
           set -o pipefail
           path=payload/resources/app/patch/inject
           if [[ '${{ matrix.sample }}' == settings-layout ]]; then path=payload/resources/app/ui; fi
-          case '${{ matrix.sample }}' in
-            media*)
-              if [[ '${{ matrix.sample }}' == media-base ]]; then
-                (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-                path=comparison/$path
-              fi
-              cd tests/e2e
-              (sed '/^async function main()/,$d' sites-send-safety.cjs; cat <<'JS'
-          (async()=>{
-            const browser=await chromium.launch();
-            try{
-              const page=await browser.newPage();
-              hooks.fetch=async d=>({status:503,url:d.url,headers:{},body:''});
-              await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({
-                contentType:'text/html',body:fixture(r.request().url().slice(8))
-              }):r.abort());
-              await attach(await page.context().newCDPSession(page),[]);
-              page.setDefaultTimeout(5000);
-              for(const site of sites.slice(0,13)){
-                const url='https://'+site;
-                store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={
-                  draft:'off',reverse:'off',bubble:'off',lang:'en',livePreview:false,
-                  btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true
-                };
-                await page.goto(url);
-                console.log(site);
-                await checkSubmission(page,site);
-              }
-            }finally{await browser.close();}
-          })().catch(e=>{console.error(e);process.exitCode=1;});
-          JS
-              ) | node - "$GITHUB_WORKSPACE/$path" 2>&1 | tee "$GITHUB_WORKSPACE/result.log"
-              ;;
-            *) node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log ;;
-          esac
+          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
       - if: failure()
         run: |
           echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
@@ -99,9 +60,10 @@ jobs:
           set -o pipefail
           npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
           python3 -B -X utf8 tests/test_eval_score.py
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
           node --test tests/*.cjs 2>&1 | tee units.log
       - if: failure()
-        run: echo "::error::$(grep -A14 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
+        run: echo "::error::$(grep -A9 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

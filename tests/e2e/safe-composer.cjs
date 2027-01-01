@@ -111,6 +111,32 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
       output='Hello';
       console.log('PASS changed send language preserves corrections and IME, parked drafts require fresh review');
     }
+    {
+      // Restoring a chat recreates its undo step programmatically. Undoing
+      // a correction leaves the confirmation label unchanged and emits no input.
+      await load();
+      await fill('要翻译的内容');await enter();await wait('Hello');
+      await fill('Hello corrected');
+      await change();await wait('');
+      await returnToFirst();await wait('Hello corrected');
+      await ui.click('field');
+      const start=await ui.until(s=>s.field.focused && s.send.clickable && s.send.label==='确认发送');
+      const checked=log.filter(op=>op==='verifyDraft').length;
+      await page.mouse.move(start.send.x,start.send.y);
+      await page.mouse.down();
+      try{
+        await page.keyboard.press('Control+z');
+        const next=await ui.until(s=>s.field.value==='Hello' && s.send.label==='确认发送');
+        assert.equal(next.send.x,start.send.x);
+        assert.equal(next.send.y,start.send.y);
+      }finally{await page.mouse.up();}
+      const settled=await ui.until(s=>!s.field.busy);
+      assert.deepEqual(await sent(),[],'the held confirmation must not submit text changed by undo');
+      assert.equal(settled.field.value,'Hello');assert.equal(await native(),'');
+      assert.equal(log.filter(op=>op==='verifyDraft').length,checked);
+      await enter();await expectSent('Hello');
+      console.log('PASS a held confirmation does not authorize a restored undo step');
+    }
     await load();
     await page.evaluate(()=>{
       pickImageEmoji();

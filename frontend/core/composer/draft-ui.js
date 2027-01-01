@@ -1,10 +1,17 @@
     function draft(){
-        return {value:field.value,original,initialTranslation,edited,reviewAttachment,language:cfg.lang,provider:cfg.draft};
+        // A chat switch can park this field before the next paint processes
+        // changed settings. Never label an old review with the new language.
+        const language=settings===configRev ? cfg.lang : null;
+        return {value:field.value,original,initialTranslation,edited,reviewAttachment,language,provider:cfg.draft};
+    }
+    function hasCorrection(value,edited,initialTranslation){
+        return edited && value!==initialTranslation;
     }
     function showDraft(saved){
         stop();cancelReverse();preview='';
         const same=saved && saved.language===cfg.lang && saved.provider===cfg.draft;
-        field.value=same?saved.value:(saved?.original ?? saved?.value ?? '');
+        const keep=saved && (same || hasCorrection(saved.value,saved.edited,saved.initialTranslation));
+        field.value=keep?saved.value:(saved?.original ?? saved?.value ?? '');
         original=same?saved.original:null;
         reviewAttachment=same?saved.reviewAttachment:null;
         initialTranslation=same?saved.initialTranslation:'';

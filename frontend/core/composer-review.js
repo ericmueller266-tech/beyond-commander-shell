@@ -105,7 +105,7 @@
         const start=generation;
         sync();
         if(start!==generation || url!==location.href)return;
-        refresh();
+        if(refresh())return;
         if(ime || Date.now()<until || !requireReady(editor))return;
         if(editSession?.complete)return;
         if(editSession && !editSession.current())return say('编辑对象已变化，请关闭后重新编辑。',true);
@@ -138,7 +138,7 @@
         if(original!==null && reviewAttachment && !reviewAttachment.get(editor)?.()){
             // Reverting to the source would silently discard manual corrections.
             // Bind the changed media for a new explicit confirmation only.
-            if(edited && field.value!==initialTranslation)reviewAttachment=captureAttachmentReview();
+            if(hasCorrection(field.value,edited,initialTranslation))reviewAttachment=captureAttachmentReview();
             else back();
             say('附件已变化，请重新核对配文。',true);return;
         }
