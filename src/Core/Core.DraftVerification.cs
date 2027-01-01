@@ -46,14 +46,23 @@ internal static partial class Core
         catch (e) { if (e===rejected) throw e; }
       }
       try {
-        const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
-        const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden) invalid('unavailable');
+        // Keep the selector stable across host reads. The editor and submitter
+        // can be the same node, but neither role may have two owners.
+        let el=tag;
         if (typeof tag==='string') {
-          const controls=document.querySelectorAll('[data-bt-submit-read="'+tag+'"]');
-          if (controls.length>1) invalid('ambiguous');
-          control=controls[0];
+          el=control=undefined;
+          for (const n of document.querySelectorAll('[data-bt-read],[data-bt-submit-read]')) {
+            if (Element.prototype.getAttribute.call(n,'data-bt-read')===tag) {
+              if (el) invalid('unavailable');
+              el=n;
+            }
+            if (Element.prototype.getAttribute.call(n,'data-bt-submit-read')===tag) {
+              if (control) invalid('ambiguous');
+              control=n;
+            }
+          }
         }
+        if (!el?.isConnected || document.hidden) invalid('unavailable');
         // A hidden message field mirrors the editor, it is not a second composer.
         // Inspect successful controls by form ownership, including external buttons
         // and inputs. Constructing FormData here would invoke page listeners.
@@ -82,20 +91,20 @@ internal static partial class Core
         // events or for host verification, model checks or submission.
         if (mode==='draftPair' && (typeof tag==='string' || control!==undefined)) invalid('unavailable');
         const commitProof=mode==='committed';
-        if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
+        if (typeof tag === 'string' && control && (mode==='media' || commitProof || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
-          // Signal has no MAIN guard. Re-read after final acknowledgement as well
-          // as before dispatch, with a separate one-use check for the form submit.
-          const suffixes=mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''];
-          for (const suffix of suffixes) {
-            const event = 'bt-recheck-' + tag + suffix;
-            const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
-            el.addEventListener(event,check,{once:true});
-            setTimeout(()=>el.removeEventListener(event,check),2200);
-          }
+          // The one-shot checks share a lifetime, never a decision. Re-read
+          // the live model for each event, including a subsequent form submit.
+          const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
+          const events = (mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''])
+            .map(suffix=>'bt-recheck-' + tag + suffix);
+          for (const event of events) el.addEventListener(event,check,{once:true});
+          setTimeout(()=>{
+            for (const event of events) el.removeEventListener(event,check);
+          },2200);
           return expected;
         }
         // A preview without a caption control is distinct from an unreadable editor.

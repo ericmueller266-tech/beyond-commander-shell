@@ -151,6 +151,52 @@ function mountEditor(box,kind) {
 async function editorBoundaries(page){
   await page.setContent('<div id="composer" data-bt-read="example" contenteditable="true" data-lexical-editor="true"><p><span data-lexical-text="true">Very,&nbsp;very good.</span></p><p>😊</p></div>');
   await page.addScriptTag({content:'window.readEditor='+readEditor});
+  // Verify both roles with a single live document query. An Enter-only
+  // control can own both tags, while a duplicate of either must fail closed.
+  const bound=await page.evaluate(()=>{
+    const field=document.createElement('textarea'),button=document.createElement('button');
+    field.value='Approved';
+    field.__reactProps$test={value:field.value};
+    document.body.append(button,field);
+    const original=document.querySelectorAll,timer=window.setTimeout;
+    const timers=[];
+    let scans=0;
+    document.querySelectorAll=function(s){scans++;return original.call(this,s);};
+    window.setTimeout=(fn,ms)=>{if(ms===2200)return timers.push(fn);return timer(fn,ms);};
+    try {
+      field.dataset.btRead='probe';
+      const read=()=>readEditor('probe','committed');
+      const checked=suffix=>!field.dispatchEvent(new Event('bt-recheck-probe'+suffix,{cancelable:true}));
+      const inspect=read(),unused=timers.length;
+      field.dataset.btSubmitRead='probe';
+      const approved=read(), armed=timers.length;
+      const first=checked(''),repeat=checked('');
+      field.__reactProps$test.value='Changed';
+      const mismatch=checked('-click');
+      field.__reactProps$test.value=field.value;
+      const submit=checked('-submit');
+      for(const finish of timers)finish();
+      const expired=checked('-enter');
+      button.dataset.btSubmitRead='probe';
+      const duplicateControl=read();
+      delete field.dataset.btSubmitRead;
+      button.dataset.btRead='probe';
+      const duplicateField=read();
+      delete button.dataset.btRead;
+      const separate=read();
+      return {inspect,unused,approved,armed,first,repeat,mismatch,submit,expired,
+        duplicateControl,duplicateField,separate,scans};
+    } finally {
+      document.querySelectorAll=original;
+      window.setTimeout=timer;
+      for(const finish of timers)finish();
+      button.remove();field.remove();
+    }
+  });
+  assert.deepEqual(bound,{inspect:'Approved',unused:0,approved:'Approved',armed:1,
+    first:true,repeat:false,mismatch:false,submit:true,expired:false,
+    duplicateControl:{reason:'ambiguous'},duplicateField:{reason:'unavailable'},separate:'Approved',scans:5});
+  console.log('PASS one live host lookup, role uniqueness, one-shot model rechecks and expiry');
   const pairs=await page.evaluate(()=>{
     const el=document.querySelector('#composer'), original=window.getComputedStyle;
     let reads=0;
