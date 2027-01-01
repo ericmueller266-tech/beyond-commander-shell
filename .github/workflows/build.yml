@@ -345,8 +345,8 @@ jobs:
       - name: Build frontend and compatibility extension
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
 
-      - name: Test browser bubble history
-        run: node --test tests/*.cjs
+      - name: Test Node suites and Signal panel services
+        run: node --test tests/*.cjs tests/panel-services.mjs
 
       - name: Test instance handoff
         shell: pwsh

@@ -390,3 +390,5 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 874-H9	P1	拖动辅助进程退出必须结束当前拖动	tests/launch/WindowReady.cs	守护退出未结束拖动
 874-T2	P1	两次提示词展开失败仍能接受新翻译	tests/e2e/prompt-budget.cjs	two rejected prompt expansions release both translation slots
 874-T3	P2	接近上限的回复术语备份可原样恢复	tests/e2e/replies-import.cjs	assert.deepEqual(writes[2].next,library);
+874-U3	P2	锁屏后隐藏原有弹窗提示和迟到的异步提示	tests/e2e/settings-layout.cjs	locked:false,late:false,pin:true,after:true
+874-G2	P3	构建检查纳入网页桥面板关闭与重试回归	tests/panel-services.mjs	closing the pipe settles pending calls

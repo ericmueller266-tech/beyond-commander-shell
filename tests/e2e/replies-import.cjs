@@ -143,11 +143,20 @@ async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
     // Edge may launch a second target for a download. Capture the actual
     // clicked blob in the bridge and check the on-disk download in Chromium.
     if(!web)await page.evaluate(()=>{
+      const create=URL.createObjectURL, blobs=new Map();
+      URL.createObjectURL=function(blob){
+        const href=create.call(this,blob);
+        blobs.set(href,blob);
+        return href;
+      };
       document.querySelector('#bt-translation-productivity').addEventListener('click',event=>{
         const a=event.target.closest('a[download]');
         if(!a)return;
         event.preventDefault();
-        window.exportedFile={name:a.download,data:fetch(a.href).then(r=>r.blob()).then(async b=>[b.type,b.size,await b.text()])};
+        URL.createObjectURL=create;
+        const b=blobs.get(a.href);
+        window.exportedFile={name:a.download,data:b.text().then(text=>[b.type,b.size,text])};
+        blobs.clear();
       },true);
     });
     const downloaded=web && page.waitForEvent('download');
