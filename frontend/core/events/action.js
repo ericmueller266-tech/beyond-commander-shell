@@ -5,7 +5,9 @@
     if (offline()) return notify(OFFLINE_MSG);
     if (sync(el) !== el) return cancel('会话已变化，未发送');
     changed();
-    if (raw(el)?.length > 12000) return cancel('文字过长，请分段发送（每段最多 12000 个字符，部分表情占多个字符）');
+    const body=raw(el);
+    if (body?.length > 12000) return cancel('文字过长，请分段发送（每段最多 12000 个字符，部分表情占多个字符）');
+    if (pendingChineseTarget(body)) return notify(pendingLanguageMessage);
     if (needsReview()) return notify('请先核对译文');
     if (userSend && cfg.sendMode!=='strict' && translated?.verified && translated.el===el &&
         ['safe','rev','epoch','config'].includes(validReason(translated)) &&

@@ -8,6 +8,10 @@
     // A previous installation's per-site override must never authorize a send.
     const allowChineseOriginal = () => cfg.lang === 'zh-CN';
     let manualDraft = null;
+    // A pending recipient hides the previous chat's language in the rail,
+    // but its preference is still in memory until the new session resolves.
+    const pendingChineseTarget = text => allowChineseOriginal() && btSite.pendingThread?.(context) && leaksChinese(text);
+    const pendingLanguageMessage = '会话尚未确认，不能沿用之前的中文发送设置。请核对会话和发送语言后重试。';
 
     function manualMatches(button) {
         return manualDraft && manualDraft.button===button && strictGuardReady() &&

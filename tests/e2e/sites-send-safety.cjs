@@ -873,20 +873,8 @@ async function checkSubmission(page,site) {
   await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='b');
   assert.deepEqual(await take(),[],site+' no permission for a replacement file inside an upload control');
   assert.deepEqual(reads.splice(0),[['media','']]);
-  await page.locator('#upload').evaluate(n=>{
-    n.parentElement.contentEditable='false';
-    document.addEventListener('bt-final-click',()=>{
-      const dt=new DataTransfer();
-      dt.items.add(new File(['c'],'same.png',{type:'image/png',lastModified:123}));
-      n.files=dt.files;
-    },{once:true});
-  });
-  await photo.click();
-  await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='c');
-  const changed={file:await take()};
-  assert.deepEqual(reads.splice(0),[['media','']]);
-  await page.locator('#upload').evaluate(n=>{
-    n.parentElement.remove();
+  const changed={};
+  await page.evaluate(()=>{
     document.querySelector('#portal').insertAdjacentHTML('afterbegin',
       '<div id="gallery"><button type="button" data-media-id="a">A</button><button type="button" data-media-id="b">B</button></div>');
   });
@@ -905,12 +893,42 @@ async function checkSubmission(page,site) {
     changed[attr]=await take();
     assert.deepEqual(reads.splice(0),[['media','']]);
   }
-  assert.deepEqual(changed,{file:[],'aria-selected':[],'aria-current':[]},site+' recheck captionless selection within the final click');
+  assert.deepEqual(changed,{'aria-selected':[],'aria-current':[]},site+' recheck captionless selection within the final click');
+  const upload=page.locator('#upload');
+  await upload.evaluate(n=>n.parentElement.contentEditable='false');
+  for(const variant of ['text','value','hidden','nested','textbox']){
+    await upload.evaluate((n,variant)=>{
+      const b=n.parentElement;
+      if(variant==='text')b.append('底层中文');
+      if(variant==='value')b.value='旧的配文';
+      if(variant==='hidden')b.insertAdjacentHTML('beforeend','<input type="hidden" name="caption" value="旧的配文">');
+      if(variant==='nested')b.insertAdjacentHTML('beforeend','<span contenteditable="true">旧正文</span>');
+      if(variant==='textbox')b.setAttribute('role','textbox');
+    },variant);
+    assert.deepEqual(await portalRead(),{reason:'unavailable'},site+' reject ambiguous upload wrapper: '+variant);
+    await upload.evaluate(n=>{
+      const b=n.parentElement;
+      b.replaceChildren(n);b.removeAttribute('value');b.removeAttribute('role');
+    });
+  }
+  assert.equal(await portalRead(),'',site+' a noneditable upload control with only a file input has no caption');
+  await upload.evaluate(n=>{
+    document.addEventListener('bt-final-click',()=>{
+      const dt=new DataTransfer();
+      dt.items.add(new File(['c'],'same.png',{type:'image/png',lastModified:123}));
+      n.files=dt.files;
+    },{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='c');
+  assert.deepEqual(await take(),[],site+' recheck noneditable upload control in the final click');
+  assert.deepEqual(reads.splice(0),[['media','']]);
   await photo.click();
   await page.waitForFunction(()=>deliveries.length===2);
   assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');
   assert.deepEqual(reads.splice(0),[['media','']]);
   await page.locator('#gallery').evaluate(n=>n.remove());
+  await upload.evaluate(n=>n.parentElement.remove());
   await page.evaluate(()=>{
     const form=document.querySelector('#draft');
     form.prepend(detached);
@@ -2128,4 +2146,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={chatRoutes,editorKind,fixture,mountEditor,checkAttachmentHandoff,checkWhatsAppAttachmentMenu,checkBackgroundRefresh};
+module.exports={chatRoutes,editorKind,fixture,mountEditor,checkAttachmentHandoff,checkWhatsAppAttachmentMenu,checkBackgroundRefresh,checkSubmission};

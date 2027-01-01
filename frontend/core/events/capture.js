@@ -1,3 +1,18 @@
+  // Legacy native buttons can remain clickable throughout translation. A
+  // release after that work finishes must not confirm the newly written body.
+  let blockedPointer=null;
+  function beginButtonPress(e,el,button){
+    if(e.type!=='pointerdown' || !button || !e.isTrusted || e.button!==0)return;
+    blockedPointer=null;
+    if(safeComposer?.accepts(el))safeComposer.beginPress(e,button);
+    else if(draftTask.busy || editorWrites.busy || machine.verifying || machine.ime===el)blockedPointer=e.pointerId;
+  }
+  function heldClick(e){
+    if(e.type!=='click' || !e.isTrusted || blockedPointer===null ||
+        e.pointerId!=null && blockedPointer!==e.pointerId)return false;
+    blockedPointer=null;
+    return true;
+  }
   function capture(e) {
     const target = e.composedPath?.()[0] || e.target;
     if (own(target) || contactControl(target) || buttonOnlyDialog(target) || !composerAdapter.active()) return false;
@@ -33,7 +48,8 @@
       if (machine.acceptButton(e, button, el, el, submit, () => target === button.form))
         return finishButton(e, button);
       stop(e);
-      if(e.type==='pointerdown' && safeComposer?.accepts(el))safeComposer.beginPress(e,button);
+      beginButtonPress(e,el,button);
+      if(heldClick(e))return true;
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
       if(safeComposer?.accepts(el) && !safeComposer.consumePress(e,button))return true;
       if(btSite.stagedReady?.(el)===false){
@@ -92,17 +108,17 @@
     )
       return finishButton(e, button);
     if (field && editingGesture(e)) return true;
+    if(!field && !submit)beginButtonPress(e,el,button);
     if (machine.ime === el) {
       stop(e);
       return true;
     }
     if ((!field && !submit && e.type !== 'click') || (field && e.type !== 'keydown')) {
       stop(e);
-      if(e.type==='pointerdown' && button && safeComposer?.accepts(el))safeComposer.beginPress(e,button);
       return true;
     }
     stop(e);
-    if (submit) return true;
+    if (submit || heldClick(e)) return true;
     if (btSite.requiresInline?.(el)) {
       if(!safeComposer){warnComposer(el);return true;}
       if(e.isTrusted && !e.repeat && !e.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
