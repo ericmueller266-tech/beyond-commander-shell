@@ -1495,7 +1495,16 @@ internal static partial class Core
             File.WriteAllText(marker,"default");
             win.RefreshWindowIcon(iconDir.FullName,original);
             if(win.Icon==custom||win.Icon==null||SendMessageW(win.Handle,0x7f,1,0)!=win.Icon.Handle)throw new Exception("icon reset missed");
+            using var unopened=new MainForm(640,480,false);
+            unopened.RefreshWindowIcon(iconDir.FullName,original);
+            var owned=unopened.Icon;
+            if(owned==null || owned.Handle==IntPtr.Zero)throw new Exception("missing unopened window icon");
+            unopened.Dispose();
+            try {
+                if(owned.Handle!=IntPtr.Zero)throw new Exception("owned icon kept alive after direct dispose");
+            } catch(ObjectDisposedException) { }
             Console.WriteLine("PASS live window icon and reset without activation");
+            Console.WriteLine("PASS unopened window icon released on direct dispose");
         }finally{win.RefreshWindowIcon();iconDir.Delete(true);}
     }
 

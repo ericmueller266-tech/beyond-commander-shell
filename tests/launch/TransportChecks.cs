@@ -9,6 +9,14 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    internal static void VerifyDownloadErrors()
+    {
+        if (!DownloadFailure(new TimeoutException()).Contains("下载超时") ||
+            !DownloadFailure(new HttpRequestException()).Contains("GitHub") ||
+            !DownloadFailure(new IOException()).Contains("磁盘空间"))
+            throw new Exception("Download timeout, transport and file errors must be distinct");
+        Console.WriteLine("PASS installer idle timeout is not reported as a disk error");
+    }
     internal static async Task VerifyFixtureRelease(string part, byte[] expected, CancellationToken ct)
     {
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(expected));
@@ -149,6 +157,7 @@ internal static class TransportChecks
         try
         {
             await CheckRepliesTransport(root);
+            Core.VerifyDownloadErrors();
             await CheckDamagedReleaseResume(root, bytes);
             int attempts=0;
             DurableFile.RetryIo(()=>{

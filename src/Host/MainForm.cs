@@ -101,7 +101,11 @@ internal sealed partial class MainForm : Form
     protected override void Dispose(bool disposing)
     {
         if(disposing){backdropVersion++;backdrop?.Dispose();backdrop=null;}
-        base.Dispose(disposing);
+        try { base.Dispose(disposing); }
+        finally {
+            // WinForms can dispose a window that was never shown, without FormClosed.
+            if(disposing){windowIcon?.Dispose();windowIcon=null;}
+        }
     }
 
     int Scale(int v) => (int)Math.Round(v * (DeviceDpi / 96.0));
@@ -443,6 +447,5 @@ internal sealed partial class MainForm : Form
     {
         try { WTSUnRegisterSessionNotification(Handle); } catch { }
         base.OnFormClosed(e);
-        windowIcon?.Dispose();
     }
 }

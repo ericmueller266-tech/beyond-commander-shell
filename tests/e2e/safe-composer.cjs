@@ -55,6 +55,13 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
   });
   try {
     await host.attach(session,log);
+    if(process.argv.includes('--platform-soak')){
+      await load();
+      await require('../fixtures/platform-soak.cjs')(page,session,ui,'WhatsApp',
+        ()=>({count:sent.length,last:sent.at(-1),draft:bodyText()}));
+      assert.deepEqual(errors,[]);
+      return;
+    }
     {
       // Deliver a host setting while the field still owns focus. Opening a
       // menu instead would let Chromium finish composition before the change.

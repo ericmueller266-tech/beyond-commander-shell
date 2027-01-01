@@ -34,6 +34,11 @@
         input.onchange = e => {
             const file = e.target.files?.[0];
             if (!file) return;
+            // Reject before allocating both the byte buffer and decoded customer table.
+            if (file.size > 60 * 1024 * 1024) {
+                alert('导入失败：全部客户备份超过 60 MiB，请检查文件。原资料未改动。');
+                return;
+            }
             const reader = new FileReader();
             reader.onload = async ev => {
                 try {

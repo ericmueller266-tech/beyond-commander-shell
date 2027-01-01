@@ -371,10 +371,22 @@ async function briefRefresh(browser) {
     const chooser=page.waitForEvent('filechooser');
     await backup.getByText('导入全部备份',{exact:true}).click();
     const result=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
-    await (await chooser).setFiles({name:'fixture.json',mimeType:'application/json',buffer:fixtureBytes(table)});
+    await (await chooser).setFiles(typeof table==='string' ? table :
+      {name:'fixture.json',mimeType:'application/json',buffer:fixtureBytes(table)});
     return (await result).message();
   };
   const intact=structuredClone(store[CRM]);
+  const fs=require('node:fs/promises'),path=require('node:path');
+  const dir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'crm-size-'));
+  const large=path.join(dir,'large.json');
+  try {
+    await fs.writeFile(large,'{}');
+    await fs.truncate(large,60*1024*1024+1);
+    const previous=JSON.stringify(store['bt:crm:before-replace']);
+    const message=await importAll('2',large);
+    check(message.includes('60 MiB') && JSON.stringify(store[CRM])===JSON.stringify(intact) &&
+      previous===JSON.stringify(store['bt:crm:before-replace']),'CRM oversized backup refused before decode or replacement');
+  } finally { await fs.unlink(large);await fs.rmdir(dir); }
   for (const mode of ['1','2']) {
     const previous=JSON.stringify(store['bt:crm:before-replace']);
     const message=await importAll(mode,invalidBytes({'msgr:1234':{name:'sample'}}));

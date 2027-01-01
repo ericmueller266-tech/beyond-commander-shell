@@ -468,7 +468,9 @@ static class CdpTests
                     return Task.FromResult(new JsonArray(Target("file:///signal/background.html","ws://127.0.0.1:9557/devtools/page/T")).ToJsonString());
                 };
                 try{dynamicPort.FindRendererTarget().GetAwaiter().GetResult();Check(false,"port switched mid-probe");}
-                catch(CdpException){Check(true,"cdp: port switch during discovery invalidates response");}
+                catch(CdpException e){
+                    Check(e.Message.Contains("not found on port 9556."),"cdp: port switch invalidates response and names the attempted port");
+                }
                 dynamicPort.FetchJson=(_,_)=>{Interlocked.Increment(ref attempts);return Task.FromResult("[]");};
                 int before=attempts;
                 dynamicPort.Start();

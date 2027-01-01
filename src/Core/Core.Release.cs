@@ -152,6 +152,12 @@ internal static partial class Core
             start.ArgumentList.Add(arg);
         return start;
     }
+    // The transport's idle deadline and the overall download deadline are separate.
+    static string DownloadFailure(Exception e) => e switch {
+        TimeoutException => "下载超时，请检查网络后重试。",
+        HttpRequestException => "无法下载新版，请检查 GitHub 连接后重试。",
+        _ => "下载未完成，请检查网络、磁盘空间和写入权限。"
+    };
     static async Task InstallRelease(ReleaseAsset asset,CancellationTokenSource user)
     {
         int build=asset.Build;
@@ -194,8 +200,7 @@ internal static partial class Core
             releaseProgress=new{phase="error",error="安装包校验失败，已停止安装。请重新检查更新。"};
         }catch(Exception e){
             log("release install",e.GetType().Name);
-            releaseProgress=new{phase="error",error=installingRelease?"无法启动安装程序，请检查系统权限。":
-                e is HttpRequestException?"无法下载新版，请检查 GitHub 连接后重试。":"下载未完成，请检查网络、磁盘空间和写入权限。"};
+            releaseProgress=new{phase="error",error=DownloadFailure(e)};
         }finally{
             if(exe!=null)try{File.Delete(exe);}catch(IOException){}catch(UnauthorizedAccessException){}
             installingRelease=false;releaseCancel=null;user.Dispose();

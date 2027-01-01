@@ -59,6 +59,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  const q=new Quill('.ql-container',{modules:{keyboard:{bindings:{Enter:{key:'Enter',handler(range,{event}){
    window.lastEnter=event;sent++;window.bodySent=q.getContents().ops.map(({insert})=>
      typeof insert==='string'?insert:insert.emoji.value).join('').trim();
+   window.soakEvents?.push(window.bodySent);
    q.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
    return false;
  }}}}}});
@@ -276,6 +277,14 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal((await session.send('Runtime.evaluate',{contextId,expression:'__sdGate.beat()'})).result.value,true);
    await wide.locator('.ql-editor').evaluate(n=>Object.assign(n.style,{width:'460px',minHeight:'38px'}));
    const panel=await require('../fixtures/safe-panel.cjs')(wide,session);
+   if(process.argv.includes('--platform-soak')){
+     await wide.evaluate(()=>{window.soakEvents=[];});
+     await require('../fixtures/platform-soak.cjs')(wide,session,panel,'Signal-Desktop',
+       ()=>({count:sent,last:window.bodySent,draft:document.querySelector('.ql-editor').innerText.trim()}),
+       ()=>Quill.find(document.querySelector('.ql-container')).setText(''),
+       async()=>assert.equal((await session.send('Runtime.evaluate',{contextId,expression:'__sdGate.beat()'})).result.value,true));
+     return;
+   }
    // A file-only dialog may have neither a thumbnail nor a caption field.
    // A chooser with no selection is still an ordinary control.
    await wide.evaluate(()=>{

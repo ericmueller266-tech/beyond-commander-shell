@@ -759,6 +759,27 @@ async function checkSignalWebSend(browser,origin){
       const state=window.BTSignalSync492?.snapshot();
       return state?.transport==='open' && state.status==='ready' && state.desktop==='online';
     });
+    const scans=await page.evaluate(async()=>{
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await frame();
+      const list=document.getElementById('conversationList');
+      let count=0;
+      const original=document.querySelectorAll;
+      document.querySelectorAll=function(selector){
+        if(selector==='.conv-preview[data-peek-id]')count++;
+        return original.call(this,selector);
+      };
+      try{
+        for(let i=0;i<16;i++){
+          const marker=document.createComment('row change');
+          list.append(marker);marker.remove();
+          await Promise.resolve();
+        }
+        await frame();
+        return count;
+      }finally{delete document.querySelectorAll;}
+    });
+    assert.equal(scans,1,'Signal list mutation bursts use one visible frame');
     const input=page.locator('#composerInput'),send=page.locator('#sendBtn'),trigger=page.locator('#replyClockBtn');
     const focused=element=>element.evaluate(n=>document.activeElement===n);
     const open=async id=>{

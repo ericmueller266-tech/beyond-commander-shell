@@ -4,8 +4,18 @@ $app = Join-Path $root 'app'
 $flag = Join-Path $app 'Signal-web\panel-cs1.flag'
 $scriptFile = Join-Path $root 'Save-UpgradeFiles.ps1'
 try {
-    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $flag))
+    [void][IO.Directory]::CreateDirectory($app)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\installer\Save-UpgradeFiles.ps1') -Destination $scriptFile
+    $exe = Join-Path $app '出海指挥舱.exe'
+    [IO.File]::WriteAllText($exe, 'previous')
+    & $scriptFile -App $app
+    [IO.File]::WriteAllText($exe, 'partial')
+    & $scriptFile -App $app -Restore
+    if ([IO.File]::ReadAllText($exe) -ne 'previous' -or (Test-Path -LiteralPath (Join-Path $app 'Signal-web'))) {
+        throw 'Host rollback without a Signal installation failed'
+    }
+    Write-Output 'PASS host restored independently of Signal directory'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $flag))
     [IO.File]::WriteAllText((Join-Path $app 'Signal-web\panel.html'), 'legacy')
     foreach ($native in @($false,$true)) {
         if ($native) { [IO.File]::WriteAllText($flag, 'original') }
