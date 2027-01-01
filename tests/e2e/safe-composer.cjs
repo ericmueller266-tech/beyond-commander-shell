@@ -48,8 +48,69 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     const title=document.querySelector('header span');
     title.title=title.textContent='Bob';
   });
+  const returnToFirst=()=>page.evaluate(()=>{
+    document.querySelector('#message').dataset.id='false_123456789@c.us_NEW';
+    const title=document.querySelector('header span');
+    title.title=title.textContent='Alice';
+  });
   try {
     await host.attach(session,log);
+    {
+      // Deliver a host setting while the field still owns focus. Opening a
+      // menu instead would let Chromium finish composition before the change.
+      const applyLanguage=async lang=>{
+        const {frameTree}=await session.send('Page.getFrameTree');
+        const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+        const changes={'commander:apply':{newValue:{lang}}};
+        const response=await session.send('Runtime.evaluate',{contextId:executionContextId,
+          expression:'__btEvent("storage",'+JSON.stringify(changes)+')'});
+        assert(!response.exceptionDetails,response.exceptionDetails?.exception?.description);
+        assert.equal(response.result.value,true);
+        await page.waitForFunction(lang=>document.querySelector('#bt-rail .bt-rail-brand')?.dataset.language===lang,lang);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      };
+      const cases=[];
+      for(const kind of ['unchanged','manual','ime','parked']){
+        await load();
+        if(kind==='manual')await require('../fixtures/translation-pane.cjs')(page);
+        await fill('最初的原文');await enter();await wait('Hello');
+        if(kind==='manual'||kind==='parked')await fill('Hello 新内容');
+        if(kind==='parked'){await change();await wait('');}
+        if(kind==='ime'){
+          await page.keyboard.press('End');
+          await session.send('Input.imeSetComposition',{text:'xin',selectionStart:3,selectionEnd:3});
+          await wait('Helloxin');
+        }
+        if(kind==='manual')await page.locator('select[aria-label="发送语言"]').selectOption('de',{force:true});
+        else await applyLanguage('de');
+        if(kind==='parked'){
+          assert.equal((await ui.snapshot()).field.value,'');
+          await returnToFirst();await ui.until(s=>!!s.field.value);
+        }
+        if(kind==='ime'){
+          const before=await ui.snapshot();
+          cases.push([kind+' before commit',before.field.value,before.field.focused]);
+          await page.keyboard.insertText('新内容');
+        }
+        const state=await ui.until(s=>s.shield.label==='安全输入');
+        cases.push([kind,state.field.value,state.send.label]);
+        assert.deepEqual(await sent(),[]);
+        assert.equal(await native(),'');
+      }
+      assert.deepEqual(cases,[
+        ['unchanged','最初的原文','翻译'],['manual','Hello 新内容','翻译'],
+        ['ime before commit','Helloxin',true],['ime','Hello新内容','翻译'],['parked','Hello 新内容','翻译']
+      ],'settings invalidate translation approval without erasing manual corrections');
+      output='Guten Tag';attempts=0;
+      await ui.click('field');await enter();await wait(output);
+      assert.equal(attempts,1);
+      assert.deepEqual(await sent(),[]);assert.equal(await native(),'');
+      const checked=log.filter(op=>op==='verifyDraft').length;
+      await enter();await expectSent(output);
+      assert(log.filter(op=>op==='verifyDraft').length>checked);
+      output='Hello';
+      console.log('PASS changed send language preserves corrections and IME, parked drafts require fresh review');
+    }
     await load();
     await page.evaluate(()=>{
       pickImageEmoji();
@@ -321,11 +382,6 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     console.log('PASS delayed toolbar focus and blur, real next keys, IME isolation and deliberate focus changes');
     await load();
     await ui.until(s=>s.field.visible);
-    const returnToFirst=()=>page.evaluate(()=>{
-      document.querySelector('#message').dataset.id='false_123456789@c.us_NEW';
-      const title=document.querySelector('header span');
-      title.title=title.textContent='Alice';
-    });
     await fill('第一段\n第二段 😄');await change();await wait('');
     await fill('Reply in B');
     for(const mode of ['root','tab-and-root','partial','children']){

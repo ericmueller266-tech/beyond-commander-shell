@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [media, settings-layout]
+        sample: [media, settings-layout, safe-composer]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -84,4 +84,27 @@ jobs:
         with:
           name: ${{ matrix.sample }}
           path: result.log
+          retention-days: 60
+  units:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -o pipefail
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
+          python3 -B -X utf8 tests/test_eval_score.py
+          node --test tests/*.cjs 2>&1 | tee units.log
+      - if: failure()
+        run: echo "::error::$(grep -A14 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: units
+          path: units.log
           retention-days: 60

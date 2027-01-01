@@ -5,7 +5,7 @@
     if(!area)return ()=>!sendArea(button);
     const nodes=()=>[...area.querySelectorAll(mediaIdentitySelector)].filter(n=>
       !n.closest('[data-tr-owned],[data-emoji],.module-quote,[data-testid*="reply"],[contenteditable]:not([contenteditable=false])') &&
-      (!n.closest(buttonSelector) || button.contains(n) || n.matches(mediaInputs)));
+      (!n.closest(buttonSelector) || button.contains(n) || identifiesMedia(n)));
     const same=bindMediaIdentity([area,button,...nodes()]);
     return ()=>area===sendArea(button) && same([area,button,...nodes()]);
   }

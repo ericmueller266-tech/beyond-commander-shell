@@ -2,7 +2,11 @@
 // A file input can acquire different contents without a DOM mutation or a
 // filename change. Keep the File objects, never the mutable FileList.
 const mediaInputs='input[type=file],[data-attachment-id],[data-media-id],[data-gif-id],[data-sticker-id]';
-const mediaIdentitySelector='img,video,audio,source,canvas,'+mediaInputs;
+// Thumbnail buttons may carry only the selection state. Include the active
+// control and its media, without treating every toolbar icon as an attachment.
+const mediaChoice=':is([aria-selected],[aria-current]):has(img,video,audio,source,canvas)';
+const mediaIdentitySelector='img,video,audio,source,canvas,'+mediaInputs+','+mediaChoice;
+const identifiesMedia=n=>n.matches(mediaInputs) || !!n.closest(mediaChoice);
 function bindMediaIdentity(nodes){
   // A gallery can keep all thumbnails mounted and move just its selection.
   const attributes=['data-attachment-id','data-media-id','data-gif-id','data-sticker-id','src','srcset','poster','aria-selected','aria-current'];

@@ -114,7 +114,7 @@
     // 复用相册按钮切换图片时，节点、附件编号和 src 可能都没有变化。
     const media = () => [area,...[...area.querySelectorAll(mediaIdentitySelector+',[aria-selected=true],[aria-current=true]')]
       .filter(n=>!el.contains(n) && !n.closest('[data-emoji],[data-tr-owned]') &&
-        (buttonThumbnails || !n.closest('button,[role=button]') || n.matches(mediaInputs)))];
+        (buttonThumbnails || !n.closest('button,[role=button]') || identifiesMedia(n)))];
     const same=bindMediaIdentity(media());
     return () => area===captionArea(el) && same(media());
   }

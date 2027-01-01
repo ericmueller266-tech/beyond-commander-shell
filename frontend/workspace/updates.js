@@ -65,7 +65,11 @@ async function pollRelease(){
   const epoch=releaseEpoch;
   try{
     const job=await api.releaseProgress();
-    if(epoch!==releaseEpoch)return;
+    if(epoch!==releaseEpoch){
+      // 版本检查先返回时，宿主仍可能在下载。重新询问当前进度，不能用过期响应恢复旧任务。
+      if(!releaseBusy()&&['download','verify','install'].includes(job?.phase))return pollRelease();
+      return;
+    }
     // 首次进度请求也可能晚于手动检查才发出。仍可恢复同一版已校验的安装包。
     if(job?.phase==='ready'&&!releaseBusy()&&releaseOffer!==undefined&&job.build!==releaseOffer)return;
     if(job?.phase&&job.phase!=='idle'){showReleaseJob(job);return;}
