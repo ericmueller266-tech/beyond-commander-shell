@@ -77,10 +77,11 @@ const lexical = bundle(`
     return editor;
   }
   const editor=createChatEditor(box);
-  window.mountCaption=(prefill='')=>{
+  window.mountCaption=(prefill='',withEmoji=true)=>{
     const caption=createChatEditor(document.querySelector('#caption'));
     if(prefill)caption.update(()=>{
-      const p=$createParagraphNode().append($createTextNode(prefill),new PickerEmoji());
+      const p=$createParagraphNode().append($createTextNode(prefill));
+      if(withEmoji)p.append(new PickerEmoji());
       $getRoot().clear().append(p);
       p.selectEnd();
     },{discrete:true});

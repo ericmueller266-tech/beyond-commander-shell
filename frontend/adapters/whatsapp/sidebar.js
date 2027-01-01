@@ -70,6 +70,11 @@
                 border-inline-start: none !important;
                 border-left: none !important;
             }
+            /* 关闭后的两列抽屉可能各留一个空挂载点。只隐藏旧列边界，
+               保留几何尺寸，抽屉重新挂载内容时自动恢复原来的边框。 */
+            :is([data-testid="drawer-left"],[data-testid="drawer-middle"]):has(> div:only-child > span:only-child:empty) {
+                border-inline-color: transparent !important;
+            }
         `;
         resizeHandle = make('div');
         resizeHandle.id = 'ct-resize-handle';

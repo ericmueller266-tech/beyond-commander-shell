@@ -1286,7 +1286,13 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
             icon.setAttribute('height','20');
             icon.querySelector('path').setAttribute('d','M1 10 L8 17 L18 3');
           }
-          dialog.querySelector('.selectable-text').textContent=initial+' 😍';
+          dialog.querySelector('.selectable-text').textContent=webRow==='localized'?initial:initial+' 😍';
+          if(webRow==='localized'){
+            caption.dataset.testid='edit-message-inputbox';
+            caption.ariaLabel=caption.title='输入消息';
+            dialog.querySelector('#edit-emoji').title='打开表情符号面板，消息编辑';
+            dialog.querySelector('#save-edit').ariaLabel='发送编辑过的消息';
+          }
           window.emojiOpened=0;
           dialog.querySelector('#edit-emoji').onclick=()=>emojiOpened++;
         }else{
@@ -1307,7 +1313,8 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
         document.body.append(dialog);
         window.saved=[];
         window.handleDeletion=true;
-        mountCaption(initial+' ');
+        if(webRow==='localized')mountCaption(initial,false);
+        else mountCaption(initial+' ');
         window.changes=[];
         new MutationObserver(()=>changes.push(captionText())).observe(dialog.querySelector('#caption'),{subtree:true,characterData:true,childList:true});
         dialog.querySelector('header button').onclick=()=>dialog.remove();
@@ -1322,7 +1329,12 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
           }
         }
         dialog.querySelector('#caption').focus();
-      },{heading,icon,initial,webRow,splitPreview,editMarkup:webRow==='nested'?nestedMarkup:webRow?editMarkup:null});
+      },{heading,icon,initial,webRow,splitPreview,editMarkup:webRow==='nested'||webRow==='localized'?nestedMarkup:webRow?editMarkup:null});
+      if(webRow==='localized'){
+        await page.waitForFunction(text=>captionText()===text,initial);
+        await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value===initial);
+        return;
+      }
       await page.waitForFunction(text=>captionText()===text,initial+' 😍');
       await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value===initial+' 😍');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');
@@ -1478,6 +1490,38 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
       }
     }
     console.log('PASS WhatsApp dark edit portal, final character revision by Enter and nested checkmark');
+    for(const click of [false,true]){
+      await openEdit('编辑消息',null,'Test','localized');
+      const verified=log.filter(m=>m==='verifyDraft').length;
+      await fill('Revised test');
+      if(click)await page.locator('#save-edit svg').click();
+      else await enter();
+      await ui.until(s=>s.field.value==='待发草稿'||s.status.value.includes('无法确定保存按钮'));
+      assert.deepEqual(await saved(),['Revised test'],'localized WhatsApp edit must save one revision');
+      await checkEdit('Revised test');
+      assert(log.filter(m=>m==='verifyDraft').length>verified);
+      assert.equal(await page.evaluate(()=>emojiOpened),0);
+    }
+    await openEdit('编辑消息',null,'Test','localized');
+    await fill('中文修改');
+    await page.locator('#save-edit svg').click();await wait('Hello');
+    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    assert.equal(await page.evaluate(()=>captionText()),'Test');
+    await enter();await checkEdit('Hello');
+    for(const conflict of ['duplicate','send','picker']){
+      await openEdit('编辑消息',null,'Test','localized');
+      await fill('Blocked revision');
+      await page.locator('#save-edit').evaluate((b,kind)=>{
+        if(kind==='duplicate')b.after(b.cloneNode(true));
+        if(kind==='send')b.querySelector('span').dataset.icon='wds-ic-send-filled';
+        if(kind==='picker')b.previousElementSibling.title='转发';
+      },conflict);
+      await enter();
+      await ui.until(s=>!s.field.busy && s.status.value.includes('无法确定保存按钮'));
+      await wait('Blocked revision');
+      assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    }
+    console.log('PASS localized WhatsApp edited-message action, Enter, checkmark and Chinese protection');
     for(const portal of [true,'nested']){
       await openEdit('编辑消息',null,'Sample',portal);
       if(portal==='nested')await page.locator('#save-edit').evaluate(b=>b.ariaLabel='编辑消息');

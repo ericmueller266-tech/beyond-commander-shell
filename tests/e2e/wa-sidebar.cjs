@@ -50,6 +50,32 @@ async function check(browser, scale) {
     assert.equal(await drawer.getByLabel('Contact').inputValue(),'fixture');
     assert.equal((await state()).border,1);
     assert.equal(blank.border,0,'blank drawer left a line in the welcome pane');
+    // The native drawer columns keep their original split after dragging the chat list.
+    // A closed portal can still have two descendant levels, even over an active chat.
+    await page.evaluate(()=>{
+      const middle=document.querySelector('[data-testid=drawer-middle]');
+      const left=document.createElement('div');
+      left.dataset.testid='drawer-left';
+      left.style.cssText='position:absolute;inset:0 auto 0 64px;width:430px;border-right:1px solid #ddd';
+      const pair=document.createElement('div');
+      middle.before(pair);pair.append(left,middle);
+      for(const host of [left,middle])host.innerHTML='<div><span></span></div>';
+      document.querySelector('main').id='main';
+    });
+    const left=page.locator('[data-testid=drawer-left]');
+    const edgeColor=(node,side)=>node.evaluate((el,k)=>getComputedStyle(el)[k],'border'+side+'Color');
+    for(const [node,side] of [[left,'Right'],[drawer,'Left']]){
+      assert.equal(await edgeColor(node,side),'rgba(0, 0, 0, 0)','nested vacant drawer divider '+side);
+      await node.locator('span').evaluate(n=>n.textContent='Details');
+      assert.equal(await edgeColor(node,side),'rgb(221, 221, 221)');
+      await node.locator('span').evaluate(n=>n.innerHTML='<input aria-label="Edit contact">');
+      await node.getByLabel('Edit contact').fill('Contact');
+      assert.equal(await edgeColor(node,side),'rgb(221, 221, 221)');
+      await node.locator('span').evaluate(n=>n.replaceChildren());
+      assert.equal(await edgeColor(node,side),'rgba(0, 0, 0, 0)');
+    }
+    await left.evaluate(n=>n.remove());
+    console.log('PASS WhatsApp nested placeholder dividers disappear and active drawers keep their borders',scale);
     await drawer.evaluate(n=>{n.innerHTML='<div role="dialog"><textarea aria-label="Caption"></textarea></div>';});
     await drawer.getByLabel('Caption').fill('caption');
     assert.equal(await drawer.getByLabel('Caption').inputValue(),'caption');
