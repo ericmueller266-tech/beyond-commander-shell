@@ -1,6 +1,8 @@
 // #include adapters/controls.js
 // #include adapters/editor/mentions.js
-const readSendEditor=function readSendEditor(tag, mode, control) {
+const readSendEditor=(()=>{
+    let spareVisits;
+    return function readSendEditor(tag, mode, control) {
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
@@ -59,3 +61,4 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
         return checked(visible);
       } catch { return mode==='host' || mode==='media' || mode==='committed' ? {reason} : null; }
     };
+    })();

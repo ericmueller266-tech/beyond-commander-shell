@@ -2,7 +2,9 @@ function editingField(e) {
     return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
 }
 function controlDescription(el) {
-    return (el.getAttribute('aria-labelledby') || '').split(/\s+/)
+    const ids=el.getAttribute('aria-labelledby');
+    if(!ids)return '';
+    return ids.split(/\s+/)
         .map(id=>document.getElementById(id)?.textContent).join(' ').trim();
 }
 const textFieldSelector='textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]';
@@ -49,13 +51,19 @@ function passwordForm(target,eligible) {
     }
     return false;
 }
+// Keep separators for missing attributes. A phrase may span adjacent hints,
+// and attributes can change between the press and the release of a button.
+function nonChatHint(n) {
+    return [n.getAttribute('aria-label'),n.getAttribute('aria-placeholder'),n.getAttribute('placeholder'),
+        n.getAttribute('data-placeholder'),n.getAttribute('data-testid'),n.getAttribute('title'),
+        n.getAttribute('name'),n.getAttribute('autocomplete')].join(' ');
+}
 function nonChat(target) {
     const el=target?.closest?.('input,textarea,[contenteditable],[role=textbox],button,[role=button],form');
     if (!el) return false;
     if (buttonOnlyDialog(el)) return true;
     if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
-    const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
-    const description=hint(el);
+    const description=nonChatHint(el);
     if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(description) && !/message|caption|消息|配文/i.test(description)) return true;
     const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
     if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(description)) return false;
@@ -65,7 +73,7 @@ function nonChat(target) {
     // a forward button, a caption or a submit belonging to another form.
     const action=el.matches('button,[role=button],form,input[type=submit]');
     const sends=n=>{
-        const name=[n===el?description:hint(n),n.matches('form')?'':n.textContent,n.value,controlDescription(n)].join(' ');
+        const name=[n===el?description:nonChatHint(n),n.matches('form')?'':n.textContent,n.value,controlDescription(n)].join(' ');
         return /send|forward|发送|傳送|转发|轉發|送信|enviar/i.test(name) &&
             !/verification code|one.time.code|login code|验证码|驗證碼/i.test(name);
     };
@@ -73,13 +81,13 @@ function nonChat(target) {
     const panel=el.closest('[role=dialog],dialog,[data-testid^="drawer-"],[data-testid*="profile"],[data-testid*="contact"],form');
     if (!panel || panel.querySelector('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"]')) return false;
     const head=panel.querySelector('h1,h2,h3,[role=heading],header');
-    if (/(?:add|new|edit) (?:a )?(?:contact|profile|group|name)|link with phone|新建联系人|新联系人|编辑联系人|修改联系人|编辑群名|编辑资料|关联手机号|個人資料/i.test(hint(panel)+' '+(head?.textContent||''))) return true;
+    if (/(?:add|new|edit) (?:a )?(?:contact|profile|group|name)|link with phone|新建联系人|新联系人|编辑联系人|修改联系人|编辑群名|编辑资料|关联手机号|個人資料/i.test(nonChatHint(panel)+' '+(head?.textContent||''))) return true;
     if (!action) return false;
     const fields=[...panel.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable],[role=textbox]')];
     if (el.form && !panel.contains(el.form)) return false;
     // requestSubmit() can lack a submitter even when the form has a send button.
     if (el.matches('form') && [...el.elements].some(n=>n.matches('button,input[type=submit]') && sends(n))) return false;
-    return fields.length>0 && fields.every(n=>n.matches('input[type=tel],input[type=search],[autocomplete=one-time-code]') || safe.test(hint(n)));
+    return fields.length>0 && fields.every(n=>n.matches('input[type=tel],input[type=search],[autocomplete=one-time-code]') || safe.test(nonChatHint(n)));
 }
 function unknownSend(target) {
     if (!target?.closest || target.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox]')) return false;

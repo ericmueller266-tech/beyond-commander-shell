@@ -33,7 +33,9 @@ internal static partial class Core
     // Evaluate in the page world. Editor instances are invisible to the
     // isolated world. Only a random, short-lived locator crosses into the page.
     const string ReadSendEditor = """
-    function readSendEditor(tag, mode, control) {
+    (()=>{
+    let spareVisits;
+    return function readSendEditor(tag, mode, control) {
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
@@ -232,11 +234,19 @@ internal static partial class Core
         // A DOM expando can still point at the previous commit. Walk back
         // down from HostRoot.current, including shared (bailed-out) subtrees.
         function committedPath(fiber) {
-          const path=[], visited=new Set();
+          // Reuse storage, never a decision or a node. A getter may re-enter
+          // the reader, so a nested walk must get its own visit table.
+          const visited=spareVisits || new WeakMap();
+          spareVisits=null;
+          try { return traceCommit(fiber,visited); }
+          finally { spareVisits=visited; }
+        }
+        function traceCommit(fiber,visited) {
+          const path=[], up={}, across={};
           for (; fiber; fiber=fiber.return) {
             if (path.length>=4096) return 'depth';
-            if (visited.has(fiber)) return 'cycle';
-            visited.add(fiber);
+            if (visited.get(fiber)===up) return 'cycle';
+            visited.set(fiber,up);
             path.push(fiber);
           }
           let parent=path.at(-1)?.stateNode?.current;
@@ -246,14 +256,14 @@ internal static partial class Core
           }
           // Bound total work across all sibling lists, not the position of
           // the composer in a long conversation. Detect cycles independently.
-          visited.clear();
+          let siblings=0;
           for (let i=path.length-1; i>=0; i--) {
             const expected=path[i];
             let node=i===path.length-1 ? parent : parent.child;
             while (node && node!==expected && node!==expected.alternate) {
-              if (visited.has(node)) return 'cycle';
-              if (visited.size>=65536) return 'siblings';
-              visited.add(node);
+              if (visited.get(node)===across) return 'cycle';
+              if (siblings++>=65536) return 'siblings';
+              visited.set(node,across);
               node=node.sibling;
             }
             if (!node) return 'fiber';
@@ -389,7 +399,8 @@ internal static partial class Core
         if (commitProof && !matched) invalid('unavailable');
         return checked(visible);
       } catch { return mode==='host' || mode==='media' || mode==='committed' ? {reason} : null; }
-    }
+    };
+    })()
     """;
 
     // Only a checked string can match expected. A visible-only read is

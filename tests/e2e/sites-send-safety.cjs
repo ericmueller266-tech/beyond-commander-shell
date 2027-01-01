@@ -251,6 +251,27 @@ async function editorBoundaries(page){
     result.siblingCycle=read();
     top.child=leaf;
     top.memoizedProps={editor};
+    // A getter can run a nested verification against the same editor. Neither
+    // a previous success nor the nested walk may hide a cycle or a new model.
+    const check=()=>window.readEditor('example','committed');
+    let nested=false,inner;
+    const first=top.child={get sibling(){
+      if(!nested){
+        nested=true;
+        try{inner=check();}finally{nested=false;}
+      }
+      return leaf;
+    }};
+    for(let i=0;i<1500;i++)top.child={sibling:top.child};
+    const head=top.child;
+    result.longPath=[check(),inner];
+    body='未确认的改动';
+    result.changedPath=[check(),inner];
+    body='Very, very good.\r\n';
+    Object.defineProperty(first,'sibling',{value:head});
+    result.cyclicProof=check();
+    top.child=leaf;
+    result.freshProof=check();
     el.__lexicalEditor={...editor};
     result.conflicting=read();
     delete el.__lexicalEditor;
@@ -290,6 +311,9 @@ async function editorBoundaries(page){
   assert.deepEqual(results,{
     limit:'Very, very good.\n😊',direct:'Very, very good.\n😊',stale:{reason:'mismatch'},
     directCycle:'Very, very good.\n😊',cycle:'Very, very good.\n😊',siblingCycle:'Very, very good.\n😊',
+    longPath:['Very, very good.\n😊','Very, very good.\n😊'],
+    changedPath:[{reason:'mismatch'},{reason:'mismatch'}],cyclicProof:{reason:'unavailable'},
+    freshProof:'Very, very good.\n😊',
     conflicting:{reason:'ambiguous'},hidden:{reason:'hidden-node'},exception:'Very, very good.\n😊',local:'Very, very good.\n😊',
     mixed:{reason:'mismatch'},opaque:{reason:'node-type'},embed:{reason:'node-type'},
     unavailable:{reason:'unavailable'},detached:{reason:'unavailable'},

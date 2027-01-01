@@ -63,7 +63,5 @@
     const style=getComputedStyle(el);
     return style.visibility !== 'hidden' && style.display !== 'none';
   };
-  const hint = (el) =>
-    ['aria-label', 'title', 'data-placeholder', 'placeholder', 'data-testid']
-      .map((k) => el.getAttribute(k) || '')
-      .join(' ');
+  const hint = el => [el.getAttribute('aria-label'),el.getAttribute('title'),el.getAttribute('data-placeholder'),
+    el.getAttribute('placeholder'),el.getAttribute('data-testid')].join(' ');
