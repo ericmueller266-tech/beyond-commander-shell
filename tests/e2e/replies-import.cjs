@@ -126,6 +126,43 @@ async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
       assert.deepEqual(writes[1].next[kind],[...next[kind],...fixture('latest')[kind]]);
     }
     console.log('PASS imports retain concurrent replies and terms without restoring removed rows',web?'web':'bridge');
+
+    // The file includes the backup envelope and indentation. The library
+    // itself is under the size limit, including the host's migration marker.
+    const library={
+      phrases:Array.from({length:130},(_,i)=>({...phrase('p'+i),body:'x'.repeat(7970)})),
+      terms:[{...term('last'),target:'保留完整内容'}]
+    };
+    assert(Buffer.byteLength(JSON.stringify({...library,revision:5,sources:{['0'.repeat(64)]:true}}))<1048576);
+    const refresh=async lists=>{
+      current={...lists,revision:current.revision+1};
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    };
+    await refresh(library);
+    await root.getByRole('heading',{name:'p129',exact:true}).waitFor();
+    const downloaded=page.waitForEvent('download');
+    await root.getByRole('button',{name:'导出回复与术语'}).click();
+    const chunks=[];
+    for await(const chunk of await (await downloaded).createReadStream())chunks.push(chunk);
+    const buffer=Buffer.concat(chunks);
+    const backup=JSON.parse(buffer.toString('utf8'));
+    assert.deepEqual(backup,{format:'beyond-translation-tools',version:1,...library});
+    await refresh({phrases:[],terms:[]});
+    await root.getByRole('heading',{name:'p129',exact:true}).waitFor({state:'detached'});
+    const importBackup=async bytes=>{
+      await file.setInputFiles({name:'exported.json',mimeType:'application/json',buffer:bytes});
+      await page.waitForFunction(()=>!document.querySelector('#bt-translation-productivity input[type=file]').files.length);
+      return root.locator('.bp-status').innerText();
+    };
+    const status=await importBackup(buffer);
+    console.log('Exported reply backup',web?'web':'bridge',buffer.length,status);
+    assert.match(status,/已合并 131 条/);
+    assert.equal(writes.length,3);
+    assert.deepEqual(writes[2].next,library);
+    backup.phrases.push({...phrase('over'),body:'z'.repeat(8000)});
+    assert.match(await importBackup(Buffer.from(JSON.stringify(backup))),/超过|不超过/);
+    assert.equal(writes.length,3,'oversized library must not reach the host');
+    console.log('PASS near-limit reply backup restores every phrase and term',web?'web':'bridge');
   } finally {
     if(hooks)hooks.sharedReplies=previous;
     await page.close();

@@ -11,90 +11,11 @@ env:
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  profile:
-    strategy:
-      fail-fast: false
-      matrix:
-        protocol: [retained]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright@1.49.1
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Attribute private pages by process on the isolated fixture
-        shell: bash
-        run: |
-          set -o pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('tests/e2e/multi-page.cjs')
-          s=p.read_text().replace("for(const [i,name] of ['pssMiB'", """result.types={};
-                 processInfo.forEach((p,i)=>{result.types[p.type]=(result.types[p.type]||0)+Math.round(privateRows[i][1]/1024)});
-                 for(const [i,name] of ['pssMiB'""")
-          p.write_text(s.replace("console.log('SOAK_RETAINED',JSON.stringify(retained));","""console.log('SOAK_RETAINED',JSON.stringify(retained));
-             const after=await Promise.all(tabs.map(t=>t.session.send('Memory.getDOMCounters')));
-             console.log('FINAL_GC',JSON.stringify({retained:Math.round(retained.reduce((a,b)=>a+b)/1048576),listeners:after.reduce((s,r)=>s+r.jsEventListeners,0),nodes:after.reduce((s,r)=>s+r.nodes,0),...await resourceSample()}));"""))
-          p.write_text(p.read_text().replace("   console.log('SOAK_RETAINED'", """   for(const i of [0,4,9]){
-             const {session,page,site}=tabs[i];
-             const chunks=[];
-             await session.send('HeapProfiler.enable');
-             session.on('HeapProfiler.addHeapSnapshotChunk',e=>chunks.push(e.chunk));
-             await session.send('HeapProfiler.takeHeapSnapshot',{reportProgress:false});
-             const {snapshot,nodes,strings}=JSON.parse(chunks.join(''));
-             const meta=snapshot.meta, step=meta.node_fields.length, names=meta.node_types[0], rows=new Map();
-             for(let n=0;n<nodes.length;n+=step){
-               const label=(nodes[n+6]===2?'Detached ':'')+names[nodes[n]]+' '+strings[nodes[n+1]].slice(0,56);
-               const item=rows.get(label)||{label,size:0,count:0};
-               item.size+=nodes[n+3];item.count++;
-               rows.set(label,item);
-             }
-             const groups=[...rows.values()].filter(r=>/^(Detached |native |hidden |code )/.test(r.label));
-             for(const r of groups.filter(r=>r.count>60 && r.count<5000).sort((a,b)=>b.size-a.size).slice(0,42))console.log('HEAP',i,r.count,r.size,r.label);
-             const dom=await session.send('Memory.getDOMCounters');
-             console.log('HEAP',i,site,JSON.stringify(dom),await page.evaluate(()=>document.querySelectorAll('*').length));
-             await session.send('HeapProfiler.disable');
-           }
-           console.log('SOAK_RETAINED'"""))
-          p=Path('tests/e2e/inject-host.cjs')
-          s=p.read_text()
-          i=s.index('  async function reply(')
-          j=s.index('  async function handle(',i)
-          if '${{ matrix.protocol }}'=='fixed-source':
-            s=s[:i]+"""  async function reply(ctx,id,ok,v){
-              if(!id)return;
-              await s.send('Runtime.callFunctionOn',{executionContextId:ctx,functionDeclaration:'function(id,ok,value){__btReply(id,ok,value)}',arguments:[{value:id},{value:ok},{value:v===undefined?null:v}],returnByValue:true}).catch(()=>{});
-            }
-          """+s[j:]
-            p.write_text(s)
-          PY
-          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=180 2>&1 | tee memory.log
-      - if: always()
-        run: |
-          grep -E '^(RESOURCES|FINAL_GC|AFTER_CLOSE)' memory.log | sed 's/^/::notice::/'
-          for id in 0 4 9; do echo "::notice::$(grep "^HEAP $id " memory.log | cut -c6-78 | paste -sd' ' - | head -c2500)"; done
-          tail -3 memory.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: diagnosis-${{ matrix.protocol }}
-          path: |
-            memory.log
-            tests/e2e/inject-host.cjs
-            tests/e2e/multi-page.cjs
-          retention-days: 60
   browser:
     strategy:
       fail-fast: false
       matrix:
-        sample: [held-reply]
+        sample: [prompt-budget, replies-import]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -124,67 +45,4 @@ jobs:
         with:
           name: ${{ matrix.sample }}
           path: result.log
-          retention-days: 60
-  units:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -o pipefail
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          python3 -B -X utf8 tests/test_eval_score.py
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node --test tests/*.cjs 2>&1 | tee units.log
-      - if: failure()
-        run: echo "::error::$(grep -A9 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: units
-          path: units.log
-          retention-days: 60
-  lifecycle:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.408'
-      - name: Build the isolated host
-        run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke *> model-build.log
-          if ($LASTEXITCODE) {
-            Write-Output "::error::$((Select-String -Path model-build.log -Pattern 'error ' | Select-Object -First 6) -join ' ')"
-            exit 1
-          }
-      - name: Independent host scenarios
-        shell: pwsh
-        run: |
-          $failed = @()
-          foreach ($mode in 'window-ready') {
-            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
-            if ($LASTEXITCODE) {
-              $failed += $mode
-              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
-            }
-          }
-          if ($failed.Count) { throw ($failed -join ',') }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: host
-          path: '*.log'
           retention-days: 60
