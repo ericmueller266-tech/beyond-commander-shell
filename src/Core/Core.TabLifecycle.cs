@@ -143,6 +143,7 @@ internal static partial class Core
         try { t.cdp?.Close(); } catch { }
         int i = tabs.IndexOf(t); if (i < 0) return;
         tabs.RemoveAt(i);
+        releaseTabThemeGuard(t);
         if (byUser) forgetOpen(t.key);
         if (activeId == t.id) activeId = null;
         bool alive() => W.IsWindow(t.hwnd) && t.windowPid != 0 && t.windowPid == win32.pid(t.hwnd);
@@ -193,7 +194,9 @@ internal static partial class Core
         int i = tabs.IndexOf(t); if (i < 0) return;
         // 窗口消失后进程仍可能驻留，不能依赖对端主动断开 WebSocket。
         t.cdp?.Close();
-        tabs.RemoveAt(i); forgetOpen(t.key);
+        tabs.RemoveAt(i);
+        releaseTabThemeGuard(t);
+        forgetOpen(t.key);
         if (activeId == t.id) activeId = null;
         if (publish) { layout(); push(); }
     }

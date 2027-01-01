@@ -492,11 +492,12 @@ internal static partial class Core
         try
         {
             config = new Config();
-            foreach (bool gone in new[] { true, false })
+            foreach (var (gone, originallyGuarded) in new[] { (true, false), (false, false), (false, true) })
             {
                 using var page = new Form { ShowInTaskbar = false };
                 var tab = new Tab { type = "chrome", key = "chrome:theme-fixture", hwnd = page.Handle,
                     windowPid = (uint)Environment.ProcessId };
+                if (originallyGuarded) W.SetExStyle(tab.hwnd, W.ExStyle(tab.hwnd) | WS_EX_NOACTIVATE);
                 tab.pipe = new Cdp(raw => tab.pipe.Receive(J.Stringify(new { id = (int)J.Parse(raw)["id"], result = new { } })));
                 tabs.Add(tab);
                 try
@@ -509,8 +510,8 @@ internal static partial class Core
                     else closeTab(tab, false).GetAwaiter().GetResult();
                     releaseThemeActivationFor(tab.pipe);
                     if (tabs.Contains(tab) || themeActivationGuards.ContainsKey(tab.hwnd) ||
-                        (!gone && (W.ExStyle(tab.hwnd) & WS_EX_NOACTIVATE) != 0))
-                        throw new Exception($"Removed window retained its theme activation guard, gone={gone}");
+                        (!gone && (!tab.OwnsWindow || ((W.ExStyle(tab.hwnd) & WS_EX_NOACTIVATE) != 0) != originallyGuarded)))
+                        throw new Exception($"Removed window retained its theme activation guard, gone={gone}, originallyGuarded={originallyGuarded}");
                 }
                 finally
                 {

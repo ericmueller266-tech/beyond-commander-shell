@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [safe-composer]
+        sample: [wa-send-safety]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,18 +33,22 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          node tests/e2e/${{ matrix.sample }}.cjs payload/resources/app/patch/inject 2>&1 | tee result.log
+          path=payload/resources/app/patch/inject
+          if [[ '${{ matrix.sample }}' == settings-layout ]]; then path=payload/resources/app/ui; fi
+          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
       - if: failure()
-        run: echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
+        run: |
+          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
+          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ${{ matrix.sample }}
           path: result.log
           retention-days: 60
-  frames:
+  lifecycle:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,15 +56,28 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.408'
-      - name: Isolated frame lifecycle
+      - name: Build the isolated host
         run: |
-          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-cdp *>&1 | Tee-Object -FilePath frames.log
-          $code=$LASTEXITCODE
-          Write-Output "::notice::$((Select-String 'delta=|error CS|FAIL|failed' frames.log | Select-Object -Last 8).Line -join ' ')"
-          exit $code
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
+      - name: Independent host scenarios
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($mode in 'send-guard','browser-profiles','config-recovery') {
+            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
+            if ($LASTEXITCODE) {
+              $failed += $mode
+              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
+            }
+          }
+          if ($failed.Count) { throw ($failed -join ',') }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: frame-evidence
-          path: frames.log
+          name: host
+          path: '*.log'
           retention-days: 60

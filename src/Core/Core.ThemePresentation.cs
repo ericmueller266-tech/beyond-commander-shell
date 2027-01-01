@@ -19,6 +19,13 @@ internal static partial class Core
     {
         try { if (W.IsWindow(hwnd) && win32.pid(hwnd) == saved.pid && !saved.hadNoActivate) clearNoActivate(hwnd, saved.pid); } catch { log("theme activation restore failed"); }
     }
+    // 后台准备结束时只遍历仍接入的标签。提前移除的窗口须在离开时交还原样式。
+    static void releaseTabThemeGuard(Tab t)
+    {
+        if (!themeActivationGuards.TryGetValue(t.hwnd, out var saved) || saved.pid != t.windowPid) return;
+        themeActivationGuards.Remove(t.hwnd);
+        releaseThemeGuard(t.hwnd, saved);
+    }
     static void releaseThemeActivation()
     {
         foreach (var (hwnd, saved) in themeActivationGuards.ToList()) releaseThemeGuard(hwnd, saved);
@@ -29,10 +36,7 @@ internal static partial class Core
     {
         if (themeSyncBusy || connection == null) return;
         foreach (var t in tabs)
-        {
-            if (themeConn(t) != connection) continue;
-            if (themeActivationGuards.TryGetValue(t.hwnd, out var saved)) { releaseThemeGuard(t.hwnd, saved); themeActivationGuards.Remove(t.hwnd); }
-        }
+            if (themeConn(t) == connection) releaseTabThemeGuard(t);
     }
 
     static long themePaintSerial;
