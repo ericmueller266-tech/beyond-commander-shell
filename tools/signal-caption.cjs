@@ -52,6 +52,7 @@ function protectCaption(caption, buttons) {
     return e=>{
         if(!e?.isTrusted||e.type!=='click'||e.detail!==1||!buttons.includes(e.currentTarget)||
             translating||composing||Date.now()<until||document.hidden||!caption.isConnected||state.threadLoading||state.sending)return false;
+        if(state.editing){hint('请先结束消息编辑再发送动图');return false;}
         if (caption.value && !result) result=plain();
         if(!signalValueMatches(caption) || caption.value && (!result?.safe() || result.rev!==configRev || chineseProblem(caption.value))){
             hint('请先在说明框翻译，核对后点击发送');return false;

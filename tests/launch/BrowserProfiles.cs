@@ -381,6 +381,27 @@ internal static partial class Core
                 if (!await adoptRunningChrome(dir,"recovery-fixture",key,true,selectionEpoch) ||
                     pending.Single(p=>p.key==key).pid!=owner.Id)
                     throw new Exception("Green mode lost its existing external profile");
+                var recovered=pending.Single(p=>p.key==key);
+                int writes=0;
+                void Switch(JsonObject change) => SaveGreenMode(change,()=>writes++);
+                void RequireRestart(JsonObject change)
+                {
+                    string before=config.Serialize();
+                    try { Switch(change); throw new Exception("Unmanaged Chrome reported protected"); }
+                    catch (InvalidOperationException e) when (e.Message.Contains("绿色")) { }
+                    if (writes!=0 || before!=config.Serialize() || !greenFor(key))
+                        throw new Exception("Failed green mode change persisted");
+                }
+                RequireRestart(new JsonObject { ["global"]=false });
+                pending.Remove(recovered);
+                tabs.Add(recovered);
+                RequireRestart(new JsonObject { ["key"]=key, ["value"]=false });
+                Switch(new JsonObject { ["key"]="chrome:other", ["value"]=false });
+                if (writes!=1 || greenFor("chrome:other") || !greenFor(key))
+                    throw new Exception("Unrelated window's mode was blocked");
+                tabs.Remove(recovered);
+                Switch(new JsonObject { ["global"]=false });
+                if (writes!=2 || greenFor(key)) throw new Exception("Mode change blocked after closing the external window");
                 if (!HiddenLaunch.Live(owner)) throw new Exception("Recovery interfered with the other process");
             }
             finally
@@ -392,6 +413,7 @@ internal static partial class Core
         finally
         {
             pending.RemoveAll(p=>p.key==key);
+            tabs.RemoveAll(p=>p.key==key);
             config=saved;
             File.Delete(fixture);
         }

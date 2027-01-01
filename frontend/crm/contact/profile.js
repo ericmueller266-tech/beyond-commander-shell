@@ -27,6 +27,7 @@
             }, '联系人资料.json');
         });
         cbtn('重新载入', () => {
+            if (s.adding) return setStatus('跟进记录正在保存，请稍后重新载入');
             if ((s.dirty || s.newRecord || Object.keys(s.editing).length) && !confirm('当前草稿可能尚未保存。建议先导出。确定放弃当前草稿，读取最新资料？')) return;
             cancelSave(s);
             s.dirty = false; s.dirtyFields.clear();

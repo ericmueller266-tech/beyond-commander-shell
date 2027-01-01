@@ -33,7 +33,9 @@
       if (machine.acceptButton(e, button, el, el, submit, () => target === button.form))
         return finishButton(e, button);
       stop(e);
+      if(e.type==='pointerdown' && safeComposer?.accepts(el))safeComposer.beginPress(e,button);
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
+      if(safeComposer?.accepts(el) && !safeComposer.consumePress(e,button))return true;
       if(btSite.stagedReady?.(el)===false){
         notify('图片尚未加载完成，请核对附件后重试');
         return true;
@@ -96,6 +98,7 @@
     }
     if ((!field && !submit && e.type !== 'click') || (field && e.type !== 'keydown')) {
       stop(e);
+      if(e.type==='pointerdown' && button && safeComposer?.accepts(el))safeComposer.beginPress(e,button);
       return true;
     }
     stop(e);
@@ -103,7 +106,8 @@
     if (btSite.requiresInline?.(el)) {
       if(!safeComposer){warnComposer(el);return true;}
       if(e.isTrusted && !e.repeat && !e.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
-          (field || e.detail===1) && !machine.justCommitted(el))safeComposer.handleGesture(el,field ? null : button);
+          (field || e.detail===1 && safeComposer.consumePress(e,button)) &&
+          !machine.justCommitted(el))safeComposer.handleGesture(el,field ? null : button);
       return true;
     }
     if (fields.length !== 1 || (!field && route?.kind !== 'text')) {

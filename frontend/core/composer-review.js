@@ -1,12 +1,19 @@
     function back(){
         if(busy || original===null)return;
         initialTranslation='';edited=false;recoveredEdit=null;
-        cancelReverse();field.value=original;original=null;preview='';say('');field.focus();
+        cancelReverse();field.value=original;original=reviewAttachment=null;preview='';say('');field.focus();
     }
     ui.back.onclick=e=>{if(e.isTrusted)back();};
+    // An attachment watcher captures the site's input row. Park the review
+    // under a weak editor key so a detached row cannot survive in draft history
+    // or authorize its replacement, even in the same conversation.
+    function captureAttachmentReview(){
+        const check=btSite.watchCaption?.(editor);
+        return check ? new WeakMap([[editor,check]]) : null;
+    }
     function reviewOutput(output,warning,autoSend){
         press=null;
-        reviewAttachment=btSite.watchCaption?.(editor);
+        reviewAttachment=captureAttachmentReview();
         // Keep the first source for Ctrl+Z across repeated edits and translations.
         original??=field.value;
         field.value=output;preview='';
@@ -128,8 +135,12 @@
             return gate.sendImages(el,current,focusHandoff(el,current));
         }
         if(empty)return;
-        if(original!==null && reviewAttachment && !reviewAttachment()){
-            back();say('附件已变化，请重新核对配文。',true);return;
+        if(original!==null && reviewAttachment && !reviewAttachment.get(editor)?.()){
+            // Reverting to the source would silently discard manual corrections.
+            // Bind the changed media for a new explicit confirmation only.
+            if(edited && field.value!==initialTranslation)reviewAttachment=captureAttachmentReview();
+            else back();
+            say('附件已变化，请重新核对配文。',true);return;
         }
         if(needsRetranslation())return void translate(false);
         if(original!==null || !needsTranslation(field.value))return void deliver();

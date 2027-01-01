@@ -22,7 +22,7 @@
     chrome.storage.local.get(CRM_NOT_SAME).then(r => { if (r[CRM_NOT_SAME] && typeof r[CRM_NOT_SAME] === 'object') crmNotSame = { ...r[CRM_NOT_SAME], ...crmNotSame }; }).catch(() => {});
     const crmSitePrefix = key => String(key).split(':')[0] + ':';
     const crmNorm = v => str(v).normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
-    function crmSessionBusy(key) { const o = sessions.get(key); return !!(o && (o.dirty || o.saving || o.newRecord || Object.keys(o.editing).length)); }
+    function crmSessionBusy(key) { const o = sessions.get(key); return !!(o && (o.dirty || o.saving || o.adding || o.newRecord || Object.keys(o.editing).length)); }
     // 新增跟进和行内编辑只在本页内存中。保存资料字段不会提交它们。
     function canDiscardSession(key) {
         if (!crmSessionBusy(key)) return true;

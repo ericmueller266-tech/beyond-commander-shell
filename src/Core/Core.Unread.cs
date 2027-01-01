@@ -12,15 +12,17 @@ internal static partial class Core
     {
         if (Regex.IsMatch(title ?? "", @"^\s*\(\d{3}\)\s*\d{3}[-.\s]?\d{4}\b")) return 0;
         var m = Regex.Match(title ?? "", @"^\s*[(\[]\s*(\d{1,3})\+?\s*[)\]]");
-        if (m.Success)
-        {
-            // 正则的 \d 包含各地十进制数字，int.Parse 不能解析全角或阿拉伯数字。
-            int count = 0;
-            foreach (char digit in m.Groups[1].ValueSpan)
-                count = count * 10 + System.Globalization.CharUnicodeInfo.GetDecimalDigitValue(digit);
-            return count;
-        }
+        if (m.Success) return BadgeDigits(m.Groups[1].ValueSpan);
         return Regex.IsMatch(title ?? "", @"^\s*[(\[]\s*[•●]\s*[)\]]") ? 1 : 0;
+    }
+
+    // 两条标题规则都以 \d 限定十进制数字和长度，int.Parse 不接受其中的全角或阿拉伯数字。
+    static int BadgeDigits(ReadOnlySpan<char> digits)
+    {
+        int count = 0;
+        foreach (char digit in digits)
+            count = count * 10 + System.Globalization.CharUnicodeInfo.GetDecimalDigitValue(digit);
+        return count;
     }
 
     // Only the Messages navigation badge. Never visit threads or count voicemail.
@@ -140,8 +142,8 @@ internal static partial class Core
 
     static int SdTitleCount(string title)
     {
-        var match=Regex.Match(title??"", @"^\s*Signal\s*\(\s*([0-9]{1,7})\+?\s*\)\s*$", RegexOptions.IgnoreCase);
-        return match.Success ? int.Parse(match.Groups[1].Value) : titleCount(title);
+        var match=Regex.Match(title??"", @"^\s*Signal\s*\(\s*(\d{1,7})\+?\s*\)\s*$", RegexOptions.IgnoreCase);
+        return match.Success ? BadgeDigits(match.Groups[1].ValueSpan) : titleCount(title);
     }
 
     // Keep individual badges. Count a local Signal bridge just once across views.

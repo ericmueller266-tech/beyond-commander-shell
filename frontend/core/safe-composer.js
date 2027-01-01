@@ -59,7 +59,7 @@ function createSafeComposer(parent) {
         restoreHeight();cancelAnimationFrame(frame);host.remove();
     }
     layout();
-    return {layout,switchChat,dispose,insert,accepts,
+    return {layout,switchChat,dispose,insert,accepts,beginPress,consumePress,
         suspend(){
             cleanup=null;
             pause(editor);

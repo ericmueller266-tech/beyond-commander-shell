@@ -50,6 +50,23 @@ function loadStatus() {
          "  $('#editBanner').classList.add('hidden');\n  if (restore && state.activeId && state.activeId === state.composerId) return restoreComposerDraft(state.activeId);\n  const input");
     swap('    cancelEdit();   // an in-progress edit belongs to the conversation it started in','    cancelEdit(false);');
     swap('  closeEmojiPop();\n  cancelEdit();\n  cancelReply();','  closeEmojiPop();\n  cancelEdit(false);\n  cancelReply();');
+    // A receipt only acknowledges the submitted version. The user may have
+    // edited it again, even back to the original, or started an IME candidate.
+    swap("  const editing = state.editing;\n  const raw = input.value.trim();",
+         "  const editing = state.editing;\n  const submitted = input.value;\n  const raw = submitted.trim();");
+    swap("  try {\n    const r = await api(`/api/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/edit`, {",
+         "  let composing = false;\n  const markComposition = () => { composing = true; };\n  input.addEventListener('compositionstart', markComposition);\n  try {\n    const r = await api(`/api/conversations/${encodeURIComponent(id)}/messages/${encodeURIComponent(messageId)}/edit`, {");
+    swap('    if (id === state.activeId && state.editing === editing) cancelEdit();',
+         `    if (id === state.activeId && state.editing === editing) {
+      editing.original = submitted;
+      if (!composing && input.value === submitted) cancelEdit();
+      else toast('上一版编辑已保存，新的修改已保留在编辑框');
+    }`);
+    swap("  } finally {\n    state.sending = false;\n    updateSendEnabled();\n  }\n}\n\n// ----- delete -----",
+         "  } finally {\n    input.removeEventListener('compositionstart', markComposition);\n    state.sending = false;\n    updateSendEnabled();\n  }\n}\n\n// ----- delete -----");
+    // While editing a message the chat attachment belongs to the parked draft.
+    swap('const attachments = state.activeId === id ? state.pendingAttachments : conversationDrafts.get(id)?.attachments;',
+         'const attachments = state.activeId === id && !state.editing ? state.pendingAttachments : conversationDrafts.get(id)?.attachments;');
     swap('state.replyTo = draft.replyTo;', 'state.replyTo = draft.replyTo;\n  workspaceTools?.restoredDraft(id);');
     swap('if (!event.isTrusted || reviewingManual ||',
          `if (event.type!=='click' || event.detail!==1 || !event.isTrusted || event.repeat || event.isComposing || event.keyCode===229 ||
@@ -77,6 +94,10 @@ function sendBridgeReady() {
     swap('!state.sending && typingReady &&', '!state.sending && sendBridgeReady() &&');
     swap('!state.pendingAttachments.length && typingReady && workspaceTools?.manualReady?.()', '!state.pendingAttachments.length && sendBridgeReady() && workspaceTools?.manualReady?.()');
     swap('if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()', "if(!sendBridgeReady()||!workspaceTools)return toast('发送保护未就绪，已阻止发送',true);if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()");
+    // Both pickers prefill the caption from the shared composer. Editing a
+    // previous message must never seed an unrelated outgoing GIF.
+    for(const open of ["function openGifPicker(initialQuery = '') {","function openAdultGifPicker(initialQuery='') {"])
+        swap(open,open+"\n  if (state.editing) return toast('请先结束消息编辑再发送动图', true);");
     swap('openMediaPicker({api,toast,initialQuery,captionText:', 'openMediaPicker({api,toast,initialQuery,protectCaption:workspaceTools?.protectCaption,captionText:');
     swap('const doSend = () => {',`const approve=workspaceTools?.protectCaption(caption,[sendBtn]);
     const doSend = event => {

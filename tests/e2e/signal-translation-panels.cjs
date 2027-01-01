@@ -681,6 +681,7 @@ async function checkSignalWebSend(browser,origin){
   const sample=path.join(temp,'sample.txt');
   page.setDefaultTimeout(5000);
   const errors=[],requests=[],typing=[];
+  const edits=[],editUrl=origin+'/api/conversations/b/messages/previous/edit';
   const conversations=['a','b'].map(id=>({id,title:'Thread '+id,isMe:true,type:'direct'}));
   page.on('pageerror',e=>errors.push(e.message));
   let pending;
@@ -697,6 +698,10 @@ async function checkSignalWebSend(browser,origin){
       timestamp:Date.now()-1000,attachments:[],reactions:[]
     }]:[]};
     if(action==='typing'){typing.push([id,request.postDataJSON().isTyping]);json={ok:true};}
+    if(request.url()===editUrl){
+      edits.push(request.postDataJSON().text);
+      json=pending?await pending.promise:{ok:true};
+    }
     if(action==='send'){
       const body=request.postDataJSON();
       requests.push([id,body.expectedConversationId,body.text]);
@@ -796,7 +801,7 @@ async function checkSignalWebSend(browser,origin){
     await page.evaluate(()=>{
       const read=FileReader.prototype.readAsDataURL;
       FileReader.prototype.readAsDataURL=function(file){
-        if(file.name!=='sample.txt')return read.call(this,file);
+        if(!['sample.txt','手机截屏.png'].includes(file.name))return read.call(this,file);
         window.finishRead=()=>{delete window.finishRead;read.call(this,file);};
       };
     });
@@ -852,6 +857,70 @@ async function checkSignalWebSend(browser,origin){
     assert.equal(requests.length,5,'a synthetic change cannot authorize the previous caption');
     assert.equal(await input.inputValue(),'Another caption');
     console.log('PASS Signal synthetic file selection does not revalidate an existing caption');
+    await tray.locator('.attach-prev-remove').click();
+    await input.fill('');
+    await input.press('ArrowUp');
+    await page.locator('#editBanner').waitFor();
+    await page.locator('#gifBtn').click();
+    await toast('请先结束消息编辑');
+    assert.equal(await page.locator('.gif-overlay').count(),0);
+    await page.locator('#bt-rail [data-bt-action=more]').click();
+    await page.locator('#bt-more-tools').getByText('18禁',{exact:true}).click();
+    assert.equal(await page.locator('.gif-overlay').count(),0);
+    assert.equal(await input.inputValue(),'Earlier message');
+    await input.fill('First revision');
+    pending=Promise.withResolvers();
+    await Promise.all([page.waitForRequest(editUrl),input.press('Enter')]);
+    await input.fill('Earlier message');
+    pending.resolve({ok:true});
+    await toast('新的修改已保留');
+    pending=undefined;
+    assert.equal(await input.inputValue(),'Earlier message');
+    assert.equal(await page.locator('#editBanner').isVisible(),true);
+    await Promise.all([page.waitForRequest(editUrl),send.click()]);
+    await page.locator('#editBanner').waitFor({state:'hidden'});
+    assert.deepEqual(edits,['First revision','Earlier message']);
+    assert.equal(await input.inputValue(),'');
+    assert.equal(requests.length,5,'an edit cannot turn into a new message');
+    console.log('PASS Signal delayed edit receipt keeps a newer edit, including reverting to the original');
+    await input.press('ArrowUp');
+    await page.locator('#editBanner').waitFor();
+    await input.fill('Retry this edit');
+    pending=Promise.withResolvers();
+    await Promise.all([page.waitForRequest(editUrl),send.click()]);
+    pending.resolve({ok:false,error:'offline'});
+    await toast('编辑失败');
+    pending=undefined;
+    assert.equal(await input.inputValue(),'Retry this edit');
+    await Promise.all([page.waitForRequest(editUrl),input.press('Enter')]);
+    await page.locator('#editBanner').waitFor({state:'hidden'});
+    assert.deepEqual(edits,['First revision','Earlier message','Retry this edit','Retry this edit']);
+    assert.equal(requests.length,5);
+    console.log('PASS Signal failed edit retry requires a new gesture and cannot send a GIF from the editor');
+
+    const originalImage=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=360;canvas.height=640;
+      return canvas.toDataURL().split(',')[1];
+    });
+    await upload.setInputFiles({name:'before.png',mimeType:'image/png',buffer:Buffer.from(originalImage,'base64')});
+    await tray.locator('.attach-prev-edit').click();
+    await page.getByRole('button',{name:'苹果截屏'}).click();
+    await page.getByRole('dialog',{name:'手机截屏'}).getByText('插入聊天框').click();
+    await page.waitForFunction(()=>typeof window.finishRead==='function');
+    await input.press('Enter');
+    await toast('正在读取附件');
+    await send.click();
+    assert.equal(requests.length,5,'do not send the original while the edited image is still encoding');
+    await page.evaluate(()=>window.finishRead());
+    await tray.getByText('手机截屏.png',{exact:true}).waitFor();
+    const [imagePost]=await Promise.all([page.waitForRequest(origin+'/api/conversations/b/send'),send.click()]);
+    await waitForResponses(6);
+    const images=imagePost.postDataJSON().attachments;
+    assert.equal(images.length,1);
+    assert.ok(images[0].base64 && images[0].base64!==originalImage,'only the newly encoded image can leave');
+    assert.deepEqual(requests.slice(5),[['b','b','']]);
+    console.log('PASS Signal native image editor blocks both sends during encoding and releases the edited image once');
     assert.deepEqual(errors,[]);
   }catch(error){
     console.error('Signal full app',errors,requests,typing,await page.evaluate(()=>[document.activeElement?.id,window.BTSignalSync492?.snapshot(),sessionStorage.getItem('sb.recipientTrace.v1')]));

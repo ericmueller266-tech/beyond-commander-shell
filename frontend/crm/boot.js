@@ -5,7 +5,7 @@
         refreshActiveContact=()=>{
             clearTimeout(extTimer);extTimer=setTimeout(()=>{
                 const s=session;if(!s||collapsed||document.hidden)return;
-                if(s.dirty||s.saving||s.newRecord||Object.keys(s.editing).length)return;
+                if(crmSessionBusy(s.key))return;
                 if(JSON.stringify(normalizeContact(loadAll()[s.key]))===JSON.stringify(s.base))return;
                 sessions.delete(s.key);session=null;refresh();
             },300);
@@ -29,10 +29,13 @@
         window.addEventListener('pagehide', () => { flushSession(); });
         window.addEventListener('beforeunload', e => {
             flushSession();
-            if (drafts.size || [...sessions.values()].some(s=>s.dirty || s.saving || s.newRecord || Object.keys(s.editing).length)) { e.preventDefault(); e.returnValue = ''; }
+            if (drafts.size || [...sessions.keys()].some(crmSessionBusy)) { e.preventDefault(); e.returnValue = ''; }
         });
 
-        document.addEventListener('visibilitychange',()=>{if(document.hidden){stopTimer();flushSession();}else{onDomChange();if(!collapsed&&!timeInterval){clock();timeInterval=setInterval(clock,1000);}}});
+        document.addEventListener('visibilitychange',()=>{
+            if(document.hidden){stopTimer();flushSession();}
+            else{onDomChange();startTimer();}
+        });
         setInterval(() => {
             if(!globalThis.document || document.hidden)return;
             ensureUI();

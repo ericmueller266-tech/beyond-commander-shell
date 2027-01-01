@@ -25,7 +25,7 @@
         if(settings!==configRev){
             settings=configRev;stop();preview='';
             if(original!==null){
-                field.value=original;original=null;
+                field.value=original;original=reviewAttachment=null;
                 say(needsTranslation(field.value)?'设置改变，请重新翻译':'已恢复原文，请核对后发送');
             }else if(!busy && !error)notice='';
         }

@@ -53,5 +53,6 @@ function resolveAdapter() {
     }
   };
 }
+// #include adapters/media-identity.js
 const btSite = resolveAdapter();
 function contactControl(target) { return !!btSite.contactControl?.(target); }

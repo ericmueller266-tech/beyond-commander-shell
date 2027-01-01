@@ -1909,6 +1909,7 @@ async function main(){
       contentType:'text/html',body:fixture(r.request().url().slice(8))
     }):r.abort());
     await editorBoundaries(page);
+    await require('./route-identity.cjs')(browser,fixture);
     await safeRoutes(browser);
     const log=[];
     await attach(await page.context().newCDPSession(page),log,{loseHello:true});

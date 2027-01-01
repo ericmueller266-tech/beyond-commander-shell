@@ -8,6 +8,30 @@ internal static class Interrupted
     {
         var commit = typeof(DurableFile).GetMethod("Commit", BindingFlags.Static | BindingFlags.NonPublic);
         byte[] first = [1,2,3,4], backup = [5,6,7,8], next = [9,10,11];
+        foreach (bool staged in new[] { false, true })
+        {
+            string path = Path.Combine(directory, "fallback-" + staged);
+            string tmp = path + ".tmp", copy = staged ? path + ".copy" : null;
+            File.WriteAllBytes(path, first);
+            File.WriteAllBytes(path + ".bak", backup);
+            File.WriteAllBytes(tmp, next);
+            foreach (string locked in new[] { path, path + ".bak" })
+            {
+                if (staged) File.Copy(path, copy, true);
+                using var held = File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.Read);
+                bool refused = false;
+                try { DurableFile.PublishFallback(tmp, path, copy); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { refused = true; }
+                check(refused && File.ReadAllBytes(path).SequenceEqual(first) &&
+                    File.ReadAllBytes(path + ".bak").SequenceEqual(backup) && File.ReadAllBytes(tmp).SequenceEqual(next),
+                    $"fallback retains both generations on a locked {(locked == path ? "primary" : "backup")} staged={staged}");
+            }
+            if (staged) File.Copy(path, copy, true);
+            DurableFile.PublishFallback(tmp, path, copy);
+            check(File.ReadAllBytes(path).SequenceEqual(next) && File.ReadAllBytes(path + ".bak").SequenceEqual(first) &&
+                Directory.EnumerateFiles(directory, Path.GetFileName(path) + "*").Count() == 2,
+                $"fallback retry commits and cleans staging staged={staged}");
+        }
         foreach (string mode in new[] {"sharing", "readonly", "cancel", "disk-full", "interrupt"})
         {
             string path = Path.Combine(directory, mode + ".json");

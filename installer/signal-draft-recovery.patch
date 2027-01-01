@@ -144,8 +144,8 @@ diff --git a/public/app.js b/public/app.js
 @@ -2914,4 +2960,6 @@
  function handleSendGesture(event) {
    if (!sendBridgeReady() || !workspaceTools?.authorize) return toast('发送保护尚未就绪或连接已断开，草稿已保留',true);
-+  // A file selected for this draft must not arrive in the next one after the caption has gone.
-+  if (!state.editing && fileReads.has(state.activeId)) return toast('正在读取附件，请稍后再发送', true);
++  // The image dialog closes before encoding completes. Never send the pre-edit bytes in that gap.
++  if (!state.editing && (fileReads.has(state.activeId) || state.pendingAttachments.some(item => editingAttachmentIds.has(item.id)))) return toast('正在读取附件，请稍后再发送', true);
    if (event.type==='click' && event.isTrusted && workspaceTools?.chineseAllowed?.() && chineseProblem($('#composerInput').value)) {
      return reviewSingleChinese(event);
 @@ -2922,5 +2970,5 @@

@@ -43,7 +43,8 @@
     const observer=new MutationObserver(update);
     entry={version:0,read:()=>{update(observer.takeRecords());return entry.version;}};
     observer.observe(area,{subtree:true,childList:true,characterData:true,attributes:true,
-      attributeFilter:['data-quoted-message-id','data-reply-to','data-id','data-message-id']});
+      // Image emoji can change the entire quoted reply without changing textContent.
+      attributeFilter:['data-quoted-message-id','data-reply-to','data-id','data-message-id','alt','data-emoji']});
     history.set(area,entry);
   }
   const version=entry?.read(), thread=btSite.threadRevision?.();
