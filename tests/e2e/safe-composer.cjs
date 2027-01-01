@@ -584,6 +584,32 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     assert.deepEqual(await sent(),[]);assert.equal(await native(),'');
     await ui.click('field');await enter();await expectSent('切换前的中文');
     console.log('PASS changing the target to Chinese and back overrides stale preferences without reload');
+    // A new thread can legitimately start without any message IDs.
+    const noHistory=r=>r.fulfill({contentType:'text/html; charset=utf-8',
+      body:html.replace('data-id="false_123456789@c.us_ABC"','')});
+    await page.route(url,noHistory);
+    try{
+      await load();
+      await fill('First message');await enter();await expectSent('First message');
+      await load('quick','zh-CN');
+      await fill('首次对话');await enter();await expectSent('首次对话');
+    }finally{await page.unroute(url,noHistory);}
+    // A previously identified chat loses its ID during a same-name switch.
+    // The rail already hides its old language. It cannot authorize the next body.
+    await load();
+    await require('../fixtures/translation-pane.cjs')(page);
+    await language.selectOption('zh-CN',{force:true});
+    assert.equal(await badge.getAttribute('data-language'),'zh-CN');
+    await page.locator('#message').evaluate(n=>n.removeAttribute('data-id'));
+    await badge.locator('svg').waitFor({state:'visible'});
+    await fill('上一人的语言不可沿用');await enter();
+    await ui.until(s=>!s.field.busy && (!s.field.value || s.status.visible));
+    assert.deepEqual(await sent(),[],'unresolved recipient must not inherit the last chat Chinese target');
+    assert.equal(await native(),'');
+    await wait('上一人的语言不可沿用');
+    await change();
+    await page.waitForFunction(()=>document.querySelector('#bt-rail .bt-rail-brand')?.dataset.language==='en');
+    await fill('Ready again');await enter();await expectSent('Ready again');
     for(const [language,message] of [['tr','Yarın görüşürüz!'],['ko','감사합니다'],['ar','مرحبا!'],['fr','Merci！'],
         ['en','Hello，Tom！'],['es','¡Hola!'],['pt','Olá'],['de','Grüße'],['ru','Привет']]){
       await load('quick',language);attempts=0;await fill(message);await enter();

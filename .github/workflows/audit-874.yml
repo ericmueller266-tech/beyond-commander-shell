@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [signal-desktop, deepl]
+        sample: [safe-composer]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,9 +33,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          args=()
-          if [[ '${{ matrix.sample }}' = deepl ]]; then args+=(--deepl); fi
-          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject "${args[@]}" 2>&1 | tee result.log
+          node tests/e2e/${{ matrix.sample }}.cjs payload/resources/app/patch/inject 2>&1 | tee result.log
       - if: failure()
         run: echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
       - uses: actions/upload-artifact@v4
