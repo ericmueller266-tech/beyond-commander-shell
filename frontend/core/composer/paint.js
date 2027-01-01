@@ -118,5 +118,6 @@
         const control=()=>parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
         if(!placement.place(el,style,area,mount!==parent,ownToolbar,control,strip))return pause(el);
         if(!ready(el))return pause(el);
+        nativeGlyphs(ownToolbar || parts.staged ? undefined : el,style);
         warnComposer(null);
     }

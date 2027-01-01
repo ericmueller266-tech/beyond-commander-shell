@@ -54,6 +54,34 @@ async function probe(browser,desktop){
     console.log('::notice::runtime stale='+value.stale+' aborted='+value.aborted+' desktop='+desktop);
     assert.deepEqual(value,{expired:48,stopped:true,values:[1,2],resumed:77,stale:0,aborted:0},
       'reconnect must not replay expired writes or aborted fetches');
+    // A caller may reuse the same request as soon as sendMessage returns.
+    // Exercise both promise and callback delivery in the built isolated world.
+    const snapshot=await session.send('Runtime.evaluate',{contextId,awaitPromise:true,returnByValue:true,expression:`(async()=>{
+      const {onMessage,sendMessage}=chrome.runtime;
+      const listener=(m,s,reply)=>{if(m.channel==='snapshot-probe')reply([m.request.id,s.url]);};
+      onMessage.addListener(listener);
+      const request={id:1},message={channel:'snapshot-probe',request};
+      const first=sendMessage(message);
+      request.id=2;
+      const second=new Promise(resolve=>sendMessage(message,resolve));
+      request.id=3;
+      const url=location.href;
+      history.replaceState(null,'','#next');
+      const replies=await Promise.all([first,second]);
+      onMessage.removeListener(listener);
+      const cycle={};
+      cycle.self=cycle;
+      const bad=(m,s,reply)=>{if(m.channel==='invalid-reply')reply(cycle);};
+      onMessage.addListener(bad);
+      const rejected=await Promise.all([cycle,{channel:'invalid-reply'}].map(m=>
+        sendMessage(m).then(()=>false,e=>e instanceof TypeError)));
+      onMessage.removeListener(bad);
+      return {url,replies,rejected};
+    })()`});
+    assert(!snapshot.exceptionDetails,snapshot.exceptionDetails?.exception?.description);
+    const {url,replies,rejected}=snapshot.result.value;
+    assert.deepEqual(rejected,[true,true],'serialization errors must settle both call and reply');
+    assert.deepEqual(replies,[[1,url],[2,url]],'each queued call must keep its own payload and sender');
     const storage=await session.send('Runtime.evaluate',{contextId,returnByValue:true,expression:`(()=>{
       const event=chrome.storage.onChanged;
       const seen=[],all=[];

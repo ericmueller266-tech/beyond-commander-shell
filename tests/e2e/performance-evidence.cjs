@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const sizes=[1,5,10,20,25,30,50];
+const standardSizes=[1,5,10,20,25,30,50];
 const precise=(value,expected,name)=>{
   assert(Number.isFinite(value)&&Math.abs(value-expected)<.011,name+' differs from samples');
 };
@@ -10,7 +10,9 @@ const precise=(value,expected,name)=>{
 function verifyRelease(info,pages){
   assert.deepEqual(info,{pages,closed:pages,contexts:0,targets:0},'incomplete page release');
 }
-function verifyLoad(lines){
+const auditSizes=Object.freeze([1,5,10,20,25,30,40,50,60]);
+function verifyLoad(lines,extended=false){
+  const sizes=extended?auditSizes:standardSizes;
   const events=lines.filter(l=>l.startsWith('SAMPLES ')||l.startsWith('LOAD '));
   assert.equal(events.length,2*sizes.length,'missing samples or duplicate load');
   const releases=lines.filter(l=>l.startsWith('RELEASE '));
@@ -99,7 +101,8 @@ function checkSoakPage({count,prefix,before},events=globalThis.sent,body=globalT
   }
   return events.length;
 }
-function verifySoak(lines, rounds){
+function assessSoak(lines, rounds){
+  const failures=[];
   const expected=[];
   for(let i=1;i<=rounds;i++)if(i===1||i===rounds||i%50===0)expected.push(i);
   const samples=lines.filter(l=>l.startsWith('RESOURCES ')).map(l=>{
@@ -120,10 +123,27 @@ function verifySoak(lines, rounds){
     for(const kind of ['anonymous','private']){
       const tail=samples.filter(s=>s.index>rounds/2).map(s=>s.values[kind+'MiB']);
       const rises=tail.slice(1).filter((v,i)=>v>tail[i]).length;
-      assert(tail.at(-1)-tail[0]<=Math.max(100,tail[0]*.10) || rises<(tail.length-1)*.75,
-        'sustained late '+kind+' memory growth');
+      if(tail.at(-1)-tail[0]>Math.max(100,tail[0]*.10) && rises>=(tail.length-1)*.75)
+        failures.push('sustained late '+kind+' memory growth');
+      if(kind==='private' && (tail.at(-1)-tail[0])*10>tail[0])
+        failures.push('late private memory growth exceeds 10%');
     }
   }
+  return {samples,failures};
+}
+function verifySoak(lines,rounds){
+  const result=assessSoak(lines,rounds);
+  assert.equal(result.failures.length,0,result.failures.join(', '));
+  return result;
+}
+// This paired audit replays the known failing release, in both orders. Only
+// that exact reference may report growth failures without failing the pair.
+function verify874Pair(base,A,B){
+  assert.equal(base,'a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110');
+  assert.equal(B.failures.length,0,B.failures.join(', '));
+  assert(B.growth<=10,'candidate exceeds 10% late private growth');
+  assert(B.growth<A.growth,'candidate must reduce late private growth');
+  assert(B.increase<A.increase,'candidate must save actual MiB, not inflate the warmup');
 }
 function verifyBuilds(base,head,git){
   for(const rev of [base,head])assert.match(rev,/^[a-f0-9]{40}$/);
@@ -131,4 +151,4 @@ function verifyBuilds(base,head,git){
   assert.equal(git('comparison'),base,'comparison checkout mismatch');
   assert.equal(git('.'),head,'candidate checkout mismatch');
 }
-module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease,checkSoakPage};
+module.exports={verifyLoad,assessSoak,verify874Pair,verifySoak,verifyBuilds,verifyRelease,checkSoakPage,auditSizes};

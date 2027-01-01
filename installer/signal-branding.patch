@@ -71,9 +71,11 @@ diff --git a/public/translation-productivity.js b/public/translation-productivit
 index 37f2755..920d999 100644
 --- a/public/translation-productivity.js
 +++ b/public/translation-productivity.js
-@@ -14,7 +14,7 @@ export function exportProductivity(value){const p=normalizeProductivity(value);r
+@@ -14,7 +14,8 @@ export function exportProductivity(value){const p=normalizeProductivity(value);r
++const PRODUCTIVITY_BACKUP_BYTES=1048576+32*1024;
  export function mergeProductivity(current,raw){
-  const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576)throw Error('请选择不超过 1 MB 的工具备份');
+- const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576)throw Error('请选择不超过 1 MB 的工具备份');
++ const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>PRODUCTIVITY_BACKUP_BYTES)throw Error('备份文件过大，请选择工具数据不超过 1 MB 的备份');
   let data;try{data=JSON.parse(raw);}catch{throw Error('备份不是有效 JSON');}
 - if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('不是 Beyond Translator 工具备份');const incoming=normalizeProductivity(data);let added=0,skipped=0;
 + if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('这不是出海指挥舱的术语 / 快捷回复备份文件');const incoming=normalizeProductivity(data);let added=0,skipped=0;

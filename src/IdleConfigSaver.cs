@@ -28,7 +28,7 @@ internal sealed partial class IdleConfigSaver
     async Task Write()
     {
         long token = generation; string data = serialize(); string suffix = ".idle-" + Environment.ProcessId + "-" + (++serial);
-        string temp = file + suffix + ".tmp", backup = file + suffix + ".bak"; bool hasBackup = false;
+        string temp = file + suffix + ".tmp", backup = file + suffix + ".bak";
         try
         {
             bool same = await Task.Run(() =>
@@ -48,13 +48,18 @@ internal sealed partial class IdleConfigSaver
             });
             if (token != generation) return;
             if (same) { try { onWritten(); } catch { } return; }
-            try { await Task.Run(() => File.Copy(file, backup, true)); hasBackup = true; }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
-            // 版本检查和改名之间不再 await：之后的同步保存一定不会被排着队的后台改名盖掉
-            if (token != generation) return;
-            if (hasBackup) File.Move(backup, file + ".bak", true);
-            File.Move(temp, file, true);
+            // 主文件被占用时不能先轮换备份。仅最终改名留在界面线程，与同步保存串行。
+            if (!File.Exists(file)) File.Move(temp, file);
+            else
+            {
+                try { File.Replace(temp, file, file + ".bak", true); }
+                catch (Exception e) when (DurableFile.UnsupportedReplace(e))
+                {
+                    await Task.Run(() => File.Copy(file, backup, true));
+                    if (token != generation) return;
+                    DurableFile.PublishFallback(temp, file, backup);
+                }
+            }
             try { onWritten(); } catch { }
         }
         finally

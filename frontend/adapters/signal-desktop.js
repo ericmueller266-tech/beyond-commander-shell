@@ -44,16 +44,14 @@ function signalDesktop() {
     watchCaption(el){
       const rail=stagedRail(el);
       if(!rail)return watchPreviewMedia(el,captionArea);
-      // The chat editor stays mounted when an attachment is replaced.
-      // Bind both thumbnails and their sources, including button-wrapped images.
-      const media=()=>[...rail.querySelectorAll('.module-staged-attachment,img,video,source,[data-attachment-id]')];
-      const key=n=>JSON.stringify([n.getAttribute('src'),n.dataset.attachmentId]);
-      const before=media(),keys=before.map(key);
-      return ()=>{
-        const now=media();
-        return stagedRail(el)===rail && before.length>0 && before.length===now.length &&
-          now.every((n,i)=>n===before[i] && key(n)===keys[i]);
-      };
+      // Signal can replace a staged item without remounting the chat editor
+      // or its thumbnail. An empty rail is never proof of a loaded attachment.
+      const media=()=>[rail,...rail.querySelectorAll('.module-staged-attachment,'+mediaIdentitySelector)];
+      const before=media();
+      if(!before.some(n=>n!==rail && n.matches('.module-staged-attachment,img,video,source,[data-attachment-id]')))
+        return ()=>false;
+      const same=bindMediaIdentity(before);
+      return ()=>stagedRail(el)===rail && same(media());
     },
     threadRevision: () => globalThis.__sdGate.threadRevision,
     editors: ({ visible }) =>

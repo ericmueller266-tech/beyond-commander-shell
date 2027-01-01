@@ -276,6 +276,11 @@ test('detached styles stop polling after collection and owned styles remount onc
   assert.equal(doc.adoptedStyleSheets.length, 50);
   for (const ref of refs.slice(1)) ref.node = undefined;
   refs[0].node.isConnected = false;
+  doc.hidden=true;
+  reads=0;
+  sync();
+  assert.equal(reads,0,'background sweep does not walk styles');
+  doc.hidden=false;
   sync();
   assert.equal(doc.adoptedStyleSheets.length, 0);
   refs[0].node.isConnected = true;

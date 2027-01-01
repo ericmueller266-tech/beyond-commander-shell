@@ -125,7 +125,15 @@ function refreshContactBriefs(){
 }
 function installChatClocks() {
   const list=document.getElementById('conversationList');
-  if(list)new MutationObserver(refreshContactBriefs).observe(list,{childList:true,subtree:true});
+  // Reconcile the final rows once per visible frame, even across separate DOM batches.
+  let pending=false;
+  function scheduleBriefs(){
+    if(pending || document.hidden)return;
+    pending=true;
+    requestAnimationFrame(()=>{pending=false;refreshContactBriefs();});
+  }
+  if(list)new MutationObserver(scheduleBriefs).observe(list,{childList:true,subtree:true});
+  document.addEventListener('visibilitychange',scheduleBriefs);
   chatZones.subscribe(refreshContactBriefs);
   setInterval(refreshContactBriefs,30000);`);
  });

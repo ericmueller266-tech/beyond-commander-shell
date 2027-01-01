@@ -67,8 +67,7 @@
                不收窄文本，也不改变联系人、资料或附件面板的布局。 */
             [data-testid="drawer-middle"]:not(:has(> *)),
             [data-testid="drawer-left"]:not(:has(> *)) {
-                border-inline-start: none !important;
-                border-left: none !important;
+                border-inline: none !important;
             }
             /* 关闭后的两列抽屉可能各留一个空挂载点。只隐藏旧列边界，
                保留几何尺寸，抽屉重新挂载内容时自动恢复原来的边框。 */

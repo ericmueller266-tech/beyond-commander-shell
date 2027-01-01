@@ -26,6 +26,8 @@ internal static partial class Core
     static int hyPrecision() => hyFileOk(HY_Q8, HY_Q8_MIN) ? 8 : hyFileOk(HY_Q4, HY_Q4_MIN) ? 4 : 0;
     sealed class HyState { public bool installed, running, busy, starting, needRuntime, removing; public string step = "", error = ""; public long done, total, pushAt; public Process child; public CancellationTokenSource abort; public int lowered; }
     static readonly HyState hy = new();
+    // 停止时端口探测、健康检查可能尚未返回。旧请求不能在卸载或重新启动后回写状态。
+    static long hyStartGeneration;
 
     static string hyExe()
     {
@@ -64,7 +66,7 @@ internal static partial class Core
     // 以前装的 4 位 → 8 位：先在旁边下好、校验（这期间照常用 4 位翻译），再停掉、换上 8 位、删掉 4 位、重新启动
     static async Task<object> hyUpgrade()
     {
-        if (hy.busy || hyPrecision() != 4) return hyState();
+        if (hy.busy || hy.removing || hyPrecision() != 4) return hyState();
         hy.busy = true; hy.error = ""; hy.abort = new CancellationTokenSource(); hyPush(true);
         try
         {
@@ -129,7 +131,7 @@ internal static partial class Core
 
     static async Task<object> hyInstall()
     {
-        if (hy.busy) return hyState();
+        if (hy.busy || hy.removing) return hyState();
         hy.busy = true; hy.error = ""; hy.abort = new CancellationTokenSource(); hyPush(true);
         try
         {
@@ -177,7 +179,7 @@ internal static partial class Core
 
     static async Task<object> hyInstallRuntime()
     {
-        if (hy.busy) return hyState();
+        if (hy.busy || hy.removing) return hyState();
         hy.busy = true; hy.error = ""; hy.abort = new CancellationTokenSource(); hyPush(true);
         try
         {
@@ -238,7 +240,9 @@ internal static partial class Core
     static async Task hyStart()
     {
         hy.installed = hyExe() != "" && hyModelOk();
-        if (!hy.installed || hy.child != null || hy.starting || quitting) return;
+        if (!hy.installed || hy.child != null || hy.starting || hy.removing || quitting) return;
+        long generation = ++hyStartGeneration;
+        bool current() => generation == hyStartGeneration && !quitting && !hy.removing;
         {
             var miss = hyRuntimeMissing();
             if (miss.Count > 0) { hyLaunchLog("hy runtime missing " + string.Join(",", miss)); hy.needRuntime = true; hy.error = "这台电脑缺少微软 VC++ 运行库（" + string.Join("、", miss) + "），腾讯混元启动不了。点“腾讯混元”可以一键安装"; log("hy runtime missing", miss.Count); hyPush(true); return; }
@@ -247,16 +251,23 @@ internal static partial class Core
         hy.starting = true;
         try
         {
-            if (await portOpen(HY_PORT))
+            bool occupied = await portOpen(HY_PORT);
+            if (!current()) return;
+            if (occupied)
             {
                 var health = await fetch($"http://127.0.0.1:{HY_PORT}/health", timeoutMs: 1500);
+                if (!current()) return;
                 hy.running = health.ok && J.S(J.Parse(health.body), "status") == "ok";
                 hy.error = hy.running ? "" : "8991 端口已占用，模型健康检查未通过";
                 hyLaunchLog(hy.running ? "hy ready" : "hy port busy");
                 hy.starting = false; hyPush(true); return;
             }
         }
-        catch (Exception e) { hy.starting = false; hy.error = "模型健康检查失败：" + Friendly.Why(e); hyLaunchLog("hy health failed"); hyPush(true); return; }
+        catch (Exception e)
+        {
+            if (!current()) return;
+            hy.starting = false; hy.error = "模型健康检查失败：" + Friendly.Why(e); hyLaunchLog("hy health failed"); hyPush(true); return;
+        }
         string exe = hyExe(); hy.starting = true; hy.error = "";
         int threads = Math.Max(2, Math.Min(4, Environment.ProcessorCount / 2));
         // R62：路径里有中文时 llama-server 读命令行会乱码：改成从程序所在目录出发的相对路径
@@ -325,13 +336,14 @@ internal static partial class Core
         for (int i = 0; i < 90 && hy.child == child && !quitting; i++)   // 加载模型要几秒到几十秒
         {
             await sleep(1500);
+            if (!current() || hy.child != child) return;
             try { var r = await fetch($"http://127.0.0.1:{HY_PORT}/health", timeoutMs: 1200); if (hy.child == child && r.ok && J.S(J.Parse(r.body), "status") == "ok") { hy.running = true; hy.starting = false; log("hy ready"); hyPush(true); return; } } catch { }
         }
         if (hy.child == child && !quitting) { hy.error = "模型在等待时间内未就绪，请查看 LocalHY\\server.log"; hyLaunchLog("hy health timeout"); }
         if (hy.child == child) { hy.starting = false; hyPush(true); }
     }
 
-    static void hyStop() { var c = hy.child; hy.child = null; hy.running = hy.starting = false; if (c != null) { try { c.Kill(); } catch { } } }
+    static void hyStop() { ++hyStartGeneration; var c = hy.child; hy.child = null; hy.running = hy.starting = false; if (c != null) { try { c.Kill(); } catch { } } }
     static void hyRestorePriority()
     {
         int pid = hy.lowered; if (pid == 0) return; hy.lowered = 0;
@@ -340,7 +352,7 @@ internal static partial class Core
 
     static async Task<object> hyRemove()
     {
-        if (hy.busy) return hyState();
+        if (hy.busy || hy.removing) return hyState();
         hy.removing = true; hyStop(); await sleep(800);
         try
         {

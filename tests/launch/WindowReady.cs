@@ -241,7 +241,8 @@ internal static partial class Core
             hostGestureStart("guard");
             if (tab.lifted || !tab.gestureHidden || W.IsWindowVisible(tab.hwnd) || W.GetParent(tab.hwnd) != hostHwnd ||
                 W.GetForegroundWindow() != foreground) throw new Exception("窗口恢复后未正常收回并遮挡");
-            hostGestureEnd();
+            if (route == "guard-exit") CheckInterruptedDrag(tab);
+            else hostGestureEnd();
             if (hostGesture || tab.gestureHidden) throw new Exception("拖动标记未复位");
             // 拖动结束会先投递恢复动作，再排一次布局。测试宿主不可见，
             // 这次布局应当隐藏自己的窗口，不能等到下一场景换了宿主才执行。
@@ -263,6 +264,40 @@ internal static partial class Core
             (mainWin, hostHwnd, activeId, Js.UiSched, var context) = prior;
             SynchronizationContext.SetSynchronizationContext(context);
             if (!worker.Join(TimeSpan.FromSeconds(5))) throw new Exception("拖动测试线程未退出");
+        }
+    }
+
+    static void CheckInterruptedDrag(Tab tab)
+    {
+        // 模拟守护进程来不及发送 END 就退出。只启动测试程序的立即退出入口，不安装全局钩子。
+        if (browserDragGuard != null || guardQ != null || dragGuardRestarts.Count != 0)
+            throw new Exception("测试需要独立的拖动守护状态");
+        string exe = Environment.ProcessPath;
+        string[] args = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
+            ? [typeof(Core).Assembly.Location, "--exit-fixture"] : ["--exit-fixture"];
+        using var current = HiddenLaunch.Start(exe, args);
+        using var old = HiddenLaunch.Start(exe, args);
+        if (!current.WaitForExit(5000) || !old.WaitForExit(5000) || current.ExitCode != 0 || old.ExitCode != 0)
+            throw new Exception("守护退出场景未就绪");
+        try
+        {
+            // 使重试次数达到上限，防止测试中启动真正的钩子进程。
+            dragGuardRestarts.AddRange(new[] { Now, Now, Now });
+            browserDragGuard = current;
+            gestureHwnd = tab.hwnd;
+            onGuardExit(old);
+            if (!hostGesture || !tab.gestureHidden || gestureOwner != tab || gestureHwnd != tab.hwnd)
+                throw new Exception("旧进程退出误清理了当前的拖动");
+            onGuardExit(current);
+            if (hostGesture || tab.gestureHidden || gestureOwner != null || gestureHwnd != 0)
+                throw new Exception($"守护退出未结束拖动 active={hostGesture} hidden={tab.gestureHidden} owner={gestureOwner != null} hwnd={gestureHwnd != 0}");
+            Console.WriteLine("PASS 拖动守护意外退出时按进程归属恢复窗口");
+        }
+        finally
+        {
+            browserDragGuard = null;
+            gestureHwnd = 0;
+            dragGuardRestarts.Clear();
         }
     }
 
@@ -414,6 +449,7 @@ internal static partial class Core
         config = new Config { ownBar = true };
         CheckResourceChoice();
         CheckGestureWhenBusy();
+        CheckGestureWhenBusy(route: "guard-exit");
         foreach (string route in new[] { "monitor", "direct", "park", "dock", "reveal", "rapid", "theme" })
         {
             // 每次重建独立窗口与线程，覆盖定时巡检和恢复显示先后到达的情况。

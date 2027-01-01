@@ -7,12 +7,31 @@ using System.Text.Json.Nodes;
 
 namespace BeyondShell;
 
+internal static partial class Core
+{
+    internal static void VerifyDownloadErrors()
+    {
+        if (!DownloadFailure(new TimeoutException()).Contains("下载超时") ||
+            !DownloadFailure(new HttpRequestException()).Contains("GitHub") ||
+            !DownloadFailure(new IOException()).Contains("磁盘空间"))
+            throw new Exception("Download timeout, transport and file errors must be distinct");
+        Console.WriteLine("PASS installer idle timeout is not reported as a disk error");
+    }
+    internal static async Task VerifyFixtureRelease(string part, byte[] expected, CancellationToken ct)
+    {
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(expected));
+        using var input = File.OpenRead(part);
+        await VerifyRelease(input, new ReleaseAsset(874, expected.Length, hash), ct);
+    }
+}
+
 internal static class TransportChecks
 {
     sealed class Fixture(byte[] bytes) : HttpMessageHandler
     {
         public int Full, Ranges, InFlight;
         public bool IgnoreRange, Throttle, Pause;
+        public readonly TaskCompletionSource Paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var reply = new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request };
@@ -24,7 +43,11 @@ internal static class TransportChecks
                 try { await Task.Yield(); }
                 finally { Interlocked.Decrement(ref InFlight); }
                 Interlocked.Increment(ref Ranges);
-                if (Pause && block.From != 0) await Task.Delay(Timeout.Infinite,ct);
+                if (Pause && block.From != 0)
+                {
+                    Paused.TrySetResult();
+                    await Task.Delay(Timeout.Infinite,ct);
+                }
                 if (!IgnoreRange)
                 {
                     int start = (int)block.From, end = (int)block.To;
@@ -42,6 +65,43 @@ internal static class TransportChecks
             reply.Content = new ByteArrayContent(bytes);
             return reply;
         }
+    }
+
+    static async Task CheckDamagedReleaseResume(string root, byte[] expected)
+    {
+        var handler = new Fixture(expected) { Pause = true };
+        using var client = new HttpClient(handler);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        string dest = Path.Combine(root, "installer"), cache = dest + "-checkpoint";
+        File.WriteAllText(dest, "old");
+        int checks = 0;
+        Task Download(CancellationToken ct) => FastDownloader.Download("https://fixture.invalid/setup", dest, null, ct,
+            exact: expected.Length, cache: cache, transport: client, verify: part =>
+            {
+                checks++;
+                return Core.VerifyFixtureRelease(part, expected, ct);
+            });
+        // 第二块的请求发出时，第一块已写入，且完成标记已提交。
+        var pending = Download(cancel.Token);
+        await Task.WhenAny(handler.Paused.Task, pending).WaitAsync(cancel.Token);
+        if (!handler.Paused.Task.IsCompleted) { await pending; throw new Exception("No range checkpoint"); }
+        cancel.Cancel();
+        try { await pending; throw new Exception("Cancelled release published"); }
+        catch (OperationCanceledException) { }
+        if (checks != 0 || File.ReadAllText(dest) != "old") throw new Exception("Cancelled release replaced destination");
+        using (var part = File.OpenWrite(cache + ".part")) part.WriteByte((byte)(expected[0] ^ 1));
+        handler.Pause = false;
+        handler.Ranges = 0;
+        try { await Download(default); throw new Exception("Damaged checkpoint passed verification"); }
+        catch (InvalidDataException) { }
+        if (checks != 1 || handler.Ranges != 8 || File.ReadAllText(dest) != "old" ||
+            File.Exists(cache + ".part") || File.Exists(cache + ".part.meta"))
+            throw new Exception("Rejected checkpoint reused or old release overwritten");
+        handler.Ranges = 0;
+        await Download(default);
+        if (checks != 2 || handler.Ranges != 9 || !File.ReadAllBytes(dest).SequenceEqual(expected))
+            throw new Exception("Clean download after rejected checkpoint failed");
+        Console.WriteLine("PASS cancelled update, damaged resumed block rejected, previous file retained and clean retry");
     }
 
     static async Task CheckRepliesTransport(string root)
@@ -97,6 +157,8 @@ internal static class TransportChecks
         try
         {
             await CheckRepliesTransport(root);
+            Core.VerifyDownloadErrors();
+            await CheckDamagedReleaseResume(root, bytes);
             int attempts=0;
             DurableFile.RetryIo(()=>{
                 if(++attempts==1)throw new IOException();

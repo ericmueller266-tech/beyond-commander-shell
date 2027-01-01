@@ -27,8 +27,13 @@
           const description=control?.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
           const forward=control && el.contains(control) && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"]') &&
             [control.ariaLabel,description,control.title,control.value,control.textContent].some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s?.trim()));
-          const draft=[...el.querySelectorAll(fields)].some(n=>!n.matches('input') ||
-            !/search|搜索|搜尋|recipient|收件人/i.test([n.ariaLabel,n.placeholder].join(' ')));
+          // Only an empty, non-submitting upload button may be marked
+          // contenteditable=false. An unknown wrapper could hide a caption.
+          const uploadOnly=n=>n.matches('button[type=button][contenteditable=false]:not([role],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror)') &&
+            n.childElementCount===1 && n.firstElementChild.matches('input[type=file]:not(:disabled)') &&
+            !n.textContent.trim() && !n.value && !n.getAttribute('value');
+          const draft=[...el.querySelectorAll(fields)].some(n=>!uploadOnly(n) && (!n.matches('input') ||
+            !/search|搜索|搜尋|recipient|收件人/i.test([n.ariaLabel,n.placeholder].join(' '))));
           if (el.matches(fields) || draft || !(forward || el.matches(preview) || el.querySelector(preview) || [...el.querySelectorAll('input[type=file]')].some(n=>n.files?.length)) ||
               !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
           return checked('');

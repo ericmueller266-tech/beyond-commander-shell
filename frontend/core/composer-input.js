@@ -1,17 +1,25 @@
-    // A reply can arrive while the pointer is held on Translate. A click
-    // belongs to the action visible at press time, never its replacement.
+    // The site's Save or media button can keep the same label after a
+    // translation arrives. Both toolbars must consume the original gesture.
     let press;
-    send.onpointerdown=e=>{
-        if(e.isTrusted && e.button===0)press={generation,configRev,label:send.ariaLabel};
-    };
-    send.onpointercancel=()=>{press=null;};
+    function beginPress(e,button){
+        if(!e.isTrusted || e.button!==0)return;
+        press=ime || Date.now()<until ? null : {
+            generation,configRev,pointer:e.pointerId,control:new WeakSet([button]),
+            label:button===send ? send.ariaLabel : sendAction()
+        };
+    }
+    function consumePress(e,button){
+        const start=press;
+        press=null;
+        return start && start.control.has(button) && start.generation===generation && start.configRev===configRev &&
+            (e.pointerId==null || e.pointerId===start.pointer) && start.label===sendAction();
+    }
+    send.onpointerdown=e=>beginPress(e,send);
+    listen(window,'pointercancel',()=>{press=null;});
     send.onmousedown=e=>e.preventDefault();
     send.onclick=e=>{
         if(!e.isTrusted || e.detail>1)return;
-        const start=press;
-        press=null;
-        if(e.detail && (!start || start.generation!==generation || start.configRev!==configRev ||
-            start.label!==sendAction()))return;
+        if(e.detail && !consumePress(e,send))return;
         // Keep the next Enter or Ctrl+Z on the reviewed text after a button click.
         field.focus({preventScroll:true});
         action();
@@ -35,7 +43,10 @@
     }
     listen(field,'beforeinput',syncBeforeEdit);
     listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
-    listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
+    listen(field,'compositionend',()=>{
+        ime=false;until=Date.now()+100;finishComposition?.();
+        if(settings!==configRev)layout();
+    });
     field.oninput=e=>{
         press=null;
         picker=null;
@@ -48,7 +59,7 @@
         // Keep browser undo grouping for typing, paste and IME. Typing the
         // original translation again by hand is itself an undoable edit.
         if(recoveredEdit)recoveredEdit.atStart=e.inputType==='historyUndo' && field.value===recoveredEdit.value;
-        if(!field.value){original=null;initialTranslation='';edited=false;recoveredEdit=null;}
+        if(!field.value){original=reviewAttachment=null;initialTranslation='';edited=false;recoveredEdit=null;}
         else if(original!==null)edited=!(e.inputType==='historyUndo' && field.value===initialTranslation);
         stop();preview='';say('');
         if(!busy && !host.hidden && !nativeActions)refreshSend();
@@ -64,6 +75,9 @@
             if(recoveredEdit?.atStart && edited){
                 e.preventDefault();
                 if(!e.repeat){
+                    // Programmatic undo emits no input and can leave the
+                    // same confirmation label under an already held pointer.
+                    press=null;
                     field.value=initialTranslation;
                     edited=false;recoveredEdit=null;
                     cancelReverse();scheduleReverse();say('');

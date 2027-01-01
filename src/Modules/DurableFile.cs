@@ -25,6 +25,10 @@ internal static class DurableFile
     }
 
     static readonly object[] commitLocks = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
+    // 仅当文件系统不支持替换时才允许分步提交。共享冲突、权限或空间不足必须保留旧备份。
+    internal static bool UnsupportedReplace(Exception error) => error is PlatformNotSupportedException ||
+        (error is IOException && OperatingSystem.IsWindows() && (error.HResult & 0xffff) is 1 or 50 or 120);
+
     public static void Write(string path, byte[] data, bool keepBak = false)
         => Commit(path, output => output.Write(data), keepBak);
 
@@ -64,20 +68,9 @@ internal static class DurableFile
                 if (keepBak && File.Exists(path))
                 {
                     try { RetryIo(() => File.Replace(tmp, path, path + ".bak", true)); return; }
-                    // The copy fallback publishes the backup first. A sharing violation
-                    // or access failure would overwrite the last backup even though
-                    // the primary cannot be replaced. Fall back only for unsupported
-                    // operations (invalid function, not supported, not implemented).
-                    catch (IOException e) when (OperatingSystem.IsWindows() &&
-                        (e.HResult & 0xffff) is 1 or 50 or 120) { }
-                    catch (PlatformNotSupportedException) { }
-                    string backup = tmp + ".bak.tmp";
-                    try
-                    {
-                        RetryIo(() => File.Copy(path, backup, true));
-                        RetryIo(() => File.Move(backup, path + ".bak", true));
-                    }
-                    finally { try { File.Delete(backup); } catch { } }
+                    catch (Exception e) when (UnsupportedReplace(e)) { }
+                    PublishFallback(tmp, path);
+                    return;
                 }
                 RetryIo(() => File.Move(tmp, path, true));
             }
@@ -85,6 +78,40 @@ internal static class DurableFile
         finally
         {
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+        }
+    }
+
+    // 不支持原子替换时先发布备份。界面线程只提交已在后台复制的文件，由异步保存队列负责重试。
+    internal static void PublishFallback(string tmp, string path, string stagedBackup = null)
+    {
+        void Move(Action action)
+        {
+            if (stagedBackup == null) RetryIo(action);
+            else action();
+        }
+        string backup = stagedBackup ?? tmp + ".bak.tmp";
+        try
+        {
+            if (stagedBackup == null) RetryIo(() => File.Copy(path, backup, true));
+            string previous = backup + ".previous";
+            bool retained = File.Exists(path + ".bak");
+            if (retained) Move(() => File.Move(path + ".bak", previous));
+            try
+            {
+                Move(() => File.Move(backup, path + ".bak", true));
+                Move(() => File.Move(tmp, path, true));
+            }
+            catch
+            {
+                // 若外部锁也挡住回退，保留 .previous 供恢复，不能在 finally 里清掉。
+                if (retained) Move(() => File.Move(previous, path + ".bak", true));
+                throw;
+            }
+            if (retained) { try { File.Delete(previous); } catch { } }
+        }
+        finally
+        {
+            if (stagedBackup == null) { try { File.Delete(backup); } catch { } }
         }
     }
 

@@ -59,12 +59,22 @@ function showReleaseJob(job){
   clearTimeout(releaseTimer);
   if(releaseBusy())releaseTimer=setTimeout(pollRelease,350);
 }
+// 启动时的进度查询可能晚于一次新版本检查或用户点击。过期回执不能换掉安装目标。
+let releaseEpoch=0;
 async function pollRelease(){
+  const epoch=releaseEpoch;
   try{
     const job=await api.releaseProgress();
+    if(epoch!==releaseEpoch){
+      // 版本检查先返回时，宿主仍可能在下载。重新询问当前进度，不能用过期响应恢复旧任务。
+      if(!releaseBusy()&&['download','verify','install'].includes(job?.phase))return pollRelease();
+      return;
+    }
+    // 首次进度请求也可能晚于手动检查才发出。仍可恢复同一版已校验的安装包。
+    if(job?.phase==='ready'&&!releaseBusy()&&releaseOffer!==undefined&&job.build!==releaseOffer)return;
     if(job?.phase&&job.phase!=='idle'){showReleaseJob(job);return;}
   }catch{}
-  if(releaseBusy())releaseTimer=setTimeout(pollRelease,1200);
+  if(epoch===releaseEpoch&&releaseBusy())releaseTimer=setTimeout(pollRelease,1200);
 }
 async function downloadRelease(build){
   if(releasePending||!build||releaseJob?.phase==='install')return;
@@ -72,6 +82,7 @@ async function downloadRelease(build){
     try{await api.releaseCancel();}catch{}
     return;
   }
+  ++releaseEpoch;
   if(releaseJob?.phase==='ready'&&releaseJob.build===build){
     releaseJob={phase:'install',build};paintRelease();
     try{showReleaseJob(await api.releaseInstall(build));}catch{showReleaseJob({phase:'error',error:'安装未启动，安装包已保存。'});}
@@ -138,14 +149,20 @@ async function checkCommanderRelease(manual=false){
   const request=releasePending;
   const info=await request;
   if(request===releasePending)releasePending=null;
+  // 等待检查时若已接手宿主的下载，继续跟踪它，不能中断已有轮询。
+  if(releaseBusy()){paintRelease();return;}
   if(!Number.isSafeInteger(info?.latest)||!Number.isSafeInteger(info?.current)){
     paintRelease(manual?(info?.error||'检查失败，请稍后重试。'):'');
     return;
   }
   const offer=info.latest>info.current?info.latest:0;
   if(releaseJob?.phase==='error'&&offer!==releaseOffer)releaseJob=null;
+  ++releaseEpoch;
   releaseOffer=offer;
-  if(releaseJob?.phase==='ready'&&releaseOffer!==releaseJob.build)releaseJob=null;
+  if(releaseJob?.phase==='ready'&&releaseOffer!==releaseJob.build){
+    releaseJob=null;
+    document.querySelector('.release-confirm')?.remove();
+  }
   releaseRow?.(releaseOffer?'':'已是最新版本');
   const banner=document.getElementById('releaseBanner');
   if(!releaseOffer||store.get('cmd:skipRelease',0)===releaseOffer){banner?.remove();releaseBannerRow=null;return;}

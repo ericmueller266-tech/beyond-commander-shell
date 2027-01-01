@@ -252,7 +252,10 @@ async function checkHomeLinks(browser) {
     const before = seen.length;
     await page.goto(url);
     for (let i = 0; i < 40 && seen.length === before; i++) await page.waitForTimeout(250);
+    const reopened = seen.slice(before).filter(record => record.op === 'resolve');
     const a = seen[0]?.workspace?.scope, b = seen[seen.length - 1]?.workspace?.scope;
+    check(reopened.length > 0 && reopened.every(record => record.workspace?.scope === a),
+      '重新打开须取得当前工作区的新回执，不能复用上次请求的记录');
     console.log('4 再打开一次：' + (a && a === b ? '工作区编号不变 ' + b : '编号变了 ' + a + ' → ' + b));
     check(a && a === b, '同一个窗口再打开，窗口编号变了');
   }

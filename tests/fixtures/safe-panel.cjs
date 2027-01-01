@@ -17,6 +17,7 @@ async function panel(page, session, measureEntry=false) {
           return [el.dataset.safe, {focused:this.activeElement===el,value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, busy:el.ariaBusy==='true', readOnly:el.readOnly, x, y,
             width:b.width, height:b.height, scrollHeight:el.scrollHeight, scrollTop:el.scrollTop, label:el.ariaLabel,
             fontFamily:el.tagName==='TEXTAREA'?getComputedStyle(el).fontFamily:undefined,
+            emojiVariant:measureEntry&&el.tagName==='TEXTAREA'?getComputedStyle(el).getPropertyValue('font-variant-emoji'):undefined,
             visible:b.width>0&&b.height>0&&getComputedStyle(el).visibility==='visible',
             clickable:el.contains(this.elementFromPoint(x,y))}];
         }));

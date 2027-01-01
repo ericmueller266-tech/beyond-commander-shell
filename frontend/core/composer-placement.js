@@ -1,11 +1,35 @@
 // Own only geometry. The caller resolves the native control and decides
 // when a field that no longer fits must pause.
 function createComposerPlacement({host,field,send,tray}){
-    let oldHeight,ourHeight,expanded=false;
+    let oldHeight,ourHeight,expanded=false,wrapped;
     function restoreHeight(watching){
+        wrapped=null;
         if(ourHeight && watching?.style.minHeight===ourHeight)watching.style.minHeight=oldHeight;
         ourHeight=null;
         expanded=false;
+    }
+    // Cache only the current wrapped draft. Toolbar actions may change the
+    // textarea width without changing its host. Font loading can rewrap it too.
+    function lineHeight(zoom){
+        const value=field.value;
+        const metrics=()=>{
+            const css=getComputedStyle(field);
+            return [css.width,css.font,css.letterSpacing,css.direction,zoom,document.fonts.size,document.fonts.ready];
+        };
+        let now;
+        if(wrapped && wrapped.value===value && field.style.height===wrapped.height+'px'){
+            now=metrics();
+            if(now.every((v,i)=>v===wrapped.metrics[i]))return wrapped.height;
+        }
+        wrapped=null;
+        if(field.style.height!=='21px')field.style.height='21px';
+        if(!value)return 21;
+        const height=Math.min(147,Math.max(21,field.scrollHeight));
+        if(height>21){
+            wrapped={value,height,metrics:now || metrics()};
+            field.style.height=height+'px';
+        }
+        return height;
     }
     function place(el,style,area,local,ownToolbar,resolveControl,strip){
         let r=el.getBoundingClientRect();
@@ -32,11 +56,7 @@ function createComposerPlacement({host,field,send,tray}){
             if(css.overflowY!=='visible')clips.push({n,css});
         }
         {
-            if(field.style.height!=='21px')field.style.height='21px';
-            // Empty drafts always use one row. A nonempty draft may wrap
-            // after a change in width, zoom or font, even without a keystroke.
-            const lines=field.value ? Math.min(147,Math.max(21,field.scrollHeight)) : 21;
-            if(lines>21)field.style.height=lines+'px';
+            const lines=lineHeight(zoom);
             // Measure the original row again after collapse. Short native rows
             // need room for one full line, while taller rows keep their own CSS.
             if(lines===21 && expanded){

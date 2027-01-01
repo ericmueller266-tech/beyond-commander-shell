@@ -163,6 +163,7 @@ internal static partial class Core
             long epoch = selectionEpoch;
             if (await Pick("chrome:expired") || epoch != selectionEpoch || pending.Count != loading.Count)
                 throw new Exception("过时点击重启了已关闭的工作区或干扰了当前选择");
+            await CheckDataPageOwnership(opened);
         }
         finally
         {
@@ -355,9 +356,186 @@ internal static partial class Core
         Console.WriteLine("PASS 释放期间的右键收回、侧栏点击、失败回滚与重试");
     }
 
+    static async Task CheckChromeRecovery()
+    {
+        const string key="chrome:recovery-fixture";
+        var saved=config;
+        string token="BeyondRecovery-"+Guid.NewGuid().ToString("N");
+        using var done=new EventWaitHandle(false,EventResetMode.ManualReset,token);
+        // 同目录下的测试启动器仅等待退出事件。绝不启动浏览器或接入现有分身。
+        string launcher=Path.ChangeExtension(typeof(Core).Assembly.Location,".exe");
+        string fixture=Path.Combine(AppContext.BaseDirectory,"chrome.exe");
+        string dir=Path.Combine(Path.GetTempPath(),"fixture profile "+Guid.NewGuid().ToString("N"));
+        File.Copy(launcher,fixture,false);
+        try
+        {
+            config=new Config();
+            using var owner=HiddenLaunch.Start(fixture,"--client-fixture",token,"--user-data-dir="+dir)
+                ?? throw new Exception("Could not start isolated profile fixture");
+            try
+            {
+                if (await chromePidForProfile(dir)!=owner.Id) throw new Exception("Fixture PID was not uniquely recognized");
+                if (await adoptRunningChrome(dir,"recovery-fixture",key,false,selectionEpoch) ||
+                    pending.Any(p=>p.key==key))
+                    throw new Exception("Protected Chrome accepted a window without an injection pipe");
+                config.extra["greenMode"]=true;
+                if (!await adoptRunningChrome(dir,"recovery-fixture",key,true,selectionEpoch) ||
+                    pending.Single(p=>p.key==key).pid!=owner.Id)
+                    throw new Exception("Green mode lost its existing external profile");
+                var recovered=pending.Single(p=>p.key==key);
+                int writes=0;
+                void Switch(JsonObject change) => SaveGreenMode(change,()=>writes++);
+                void RequireRestart(JsonObject change)
+                {
+                    string before=config.Serialize();
+                    try { Switch(change); throw new Exception("Unmanaged Chrome reported protected"); }
+                    catch (InvalidOperationException e) when (e.Message.Contains("绿色")) { }
+                    if (writes!=0 || before!=config.Serialize() || !greenFor(key))
+                        throw new Exception("Failed green mode change persisted");
+                }
+                RequireRestart(new JsonObject { ["global"]=false });
+                pending.Remove(recovered);
+                tabs.Add(recovered);
+                RequireRestart(new JsonObject { ["key"]=key, ["value"]=false });
+                Switch(new JsonObject { ["key"]="chrome:other", ["value"]=false });
+                if (writes!=1 || greenFor("chrome:other") || !greenFor(key))
+                    throw new Exception("Unrelated window's mode was blocked");
+                tabs.Remove(recovered);
+                Switch(new JsonObject { ["global"]=false });
+                if (writes!=2 || greenFor(key)) throw new Exception("Mode change blocked after closing the external window");
+                if (!HiddenLaunch.Live(owner)) throw new Exception("Recovery interfered with the other process");
+            }
+            finally
+            {
+                done.Set();
+                if (!owner.WaitForExit(5000) || owner.ExitCode!=0) throw new Exception("Profile fixture failed to exit normally");
+            }
+        }
+        finally
+        {
+            pending.RemoveAll(p=>p.key==key);
+            tabs.RemoveAll(p=>p.key==key);
+            config=saved;
+            File.Delete(fixture);
+        }
+        Console.WriteLine("PASS 受保护分身不接管无管道的 Chrome，绿色模式仍能收回同目录窗口");
+    }
+
+    static async Task CheckBitOpenReceipt()
+    {
+        const string id = "fixture-receipt";
+        var saved = (config, engines.bit, bit.Base);
+        // 只对接本轮隔离的回环端口。跳过客户端发现，避免探测用户配置或默认端口。
+        var address = typeof(BitBrowser).GetField("baseUrl",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        using var api = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        api.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            address.SetValue(bit, "http://" + api.LocalEndpoint);
+            engines.bit = true;
+            config = new Config { bitWorkspaces = [new BitWs { id = id }] };
+            async Task Check(string receipt, int expected, bool accepted = false)
+            {
+                int count = 0;
+                var open = openBit(id, "fixture", quiet: true);
+                while (!open.IsCompleted)
+                {
+                    using var wait = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                    var next = api.AcceptTcpClientAsync(wait.Token).AsTask();
+                    if (await Task.WhenAny(open, next) == open)
+                    {
+                        wait.Cancel();
+                        try { (await next).Dispose(); } catch (OperationCanceledException) { }
+                        break;
+                    }
+                    using var client = await next;
+                    using var stream = client.GetStream();
+                    using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
+                    if (await reader.ReadLineAsync(timeout.Token) != "POST /browser/open HTTP/1.1")
+                        throw new Exception("Unexpected BitBrowser API call");
+                    int size = 0;
+                    while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 } line)
+                        if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                            size = int.Parse(line[15..]);
+                    if (size <= 0 || size > 65536) throw new Exception("Unexpected fixture payload size");
+                    if (await reader.ReadBlockAsync(new char[size].AsMemory(), timeout.Token) != size)
+                        throw new Exception("Incomplete fixture payload");
+                    count++;
+                    var reply = $"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {receipt.Length}\r\n\r\n{receipt}";
+                    await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(reply), timeout.Token);
+                }
+                await open;
+                var owner = pending.SingleOrDefault(p => p.bitId == id);
+                if (count != expected || accepted != (owner != null) || (accepted && owner.pidHint != 123))
+                    throw new Exception($"BitBrowser response {receipt} caused {count} open requests, expected {expected}");
+            }
+            await Check("""{"success":false,"msg":"unsupported args"}""", 3);
+            await Check("{}", 1);
+            await Check("null", 1);
+            await Check("""{"success":"true"}""", 1);
+            await Check("""{"success":true}""", 1);
+            await Check("""{"success":true,"data":{"pid":123}}""", 1, true);
+        }
+        finally
+        {
+            (config, engines.bit) = (saved.config, saved.bit);
+            address.SetValue(bit, saved.Base);
+            pending.RemoveAll(p => p.bitId == id);
+        }
+        Console.WriteLine("PASS BitBrowser retries opening only after an explicit rejection");
+    }
+
+    static void CheckRetiredThemeWindows()
+    {
+        var saved = (config, SynchronizationContext.Current);
+        try
+        {
+            config = new Config();
+            foreach (var (gone, originallyGuarded) in new[] { (true, false), (false, false), (false, true) })
+            {
+                using var page = new Form { ShowInTaskbar = false };
+                var tab = new Tab { type = "chrome", key = "chrome:theme-fixture", hwnd = page.Handle,
+                    windowPid = (uint)Environment.ProcessId };
+                if (originallyGuarded) W.SetExStyle(tab.hwnd, W.ExStyle(tab.hwnd) | WS_EX_NOACTIVATE);
+                tab.pipe = new Cdp(raw => tab.pipe.Receive(J.Stringify(new { id = (int)J.Parse(raw)["id"], result = new { } })));
+                tabs.Add(tab);
+                try
+                {
+                    // 后台主题准备和用户关窗交错，晚到的完成通知只能看见剩余标签。
+                    guardThemeActivation(tab);
+                    if (!themeActivationGuards.ContainsKey(tab.hwnd) || (W.ExStyle(tab.hwnd) & WS_EX_NOACTIVATE) == 0)
+                        throw new Exception("Theme activation fixture was not guarded");
+                    if (gone) { page.Dispose(); vanish(tab, false); }
+                    else closeTab(tab, false).GetAwaiter().GetResult();
+                    releaseThemeActivationFor(tab.pipe);
+                    if (tabs.Contains(tab) || themeActivationGuards.ContainsKey(tab.hwnd) ||
+                        (!gone && (!tab.OwnsWindow || ((W.ExStyle(tab.hwnd) & WS_EX_NOACTIVATE) != 0) != originallyGuarded)))
+                        throw new Exception($"Removed window retained its theme activation guard, gone={gone}, originallyGuarded={originallyGuarded}");
+                }
+                finally
+                {
+                    tabs.Remove(tab);
+                    themeActivationGuards.Remove(tab.hwnd);
+                    tab.pipe.Close();
+                }
+            }
+        }
+        finally
+        {
+            config = saved.config;
+            SynchronizationContext.SetSynchronizationContext(saved.Current);
+        }
+        Console.WriteLine("PASS closed and vanished windows release theme activation guards");
+    }
+
     static async Task CheckBrowserProfiles()
     {
         CheckBitLoginPrompt();
+        CheckRetiredThemeWindows();
+        await CheckBitOpenReceipt();
+        await CheckChromeRecovery();
         await CheckReleaseHandoff();
         await CheckTabRestoreOwnership();
         await CheckIndependentNavigation();
@@ -412,6 +590,10 @@ internal static partial class Core
             """);
         if (await targetUnread(inventory) != 19 || SdTitleCount("(１４) Signal") != 14)
             throw new Exception("Localized title disrupted unread counts");
+        if (SdTitleCount("Signal (１４)") != 14 || SdTitleCount("Signal (٣١+)") != 31 ||
+            SdTitleCount("Signal (１２３４５６７)") != 1234567 || SdTitleCount("Signal (１２３４５６７８)") != 0 ||
+            SdTitleCount("Signal (１２) draft") != 0)
+            throw new Exception("Localized Signal suffix did not respect the unread badge format");
 
         static Task<JsonNode> Page(int page, int rows, int? total = null)
         {

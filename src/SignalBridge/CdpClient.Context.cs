@@ -25,6 +25,9 @@ internal sealed partial class CdpClient
                 if (!r.EndOfMessage) continue;
                 string text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
                 message.SetLength(0);
+                // SetLength keeps the backing array. Reuse ordinary event
+                // buffers, but release media-sized peaks on idle connections.
+                if (message.Capacity > 1024 * 1024) message.Capacity = 0;
                 bool current;
                 lock (gate) current = ws == socket;
                 if (current) OnMessage(text);

@@ -5,7 +5,8 @@ const {attach,store,hooks}=require('./inject-host.cjs');
 const {chatRoutes,editorKind,fixture,mountEditor}=require('./sites-send-safety.cjs');
 const panel=require('../fixtures/safe-panel.cjs');
 const stress=require('../fixtures/random-input.cjs');
-const {checkSoakPage}=require('./performance-evidence.cjs');
+const {checkSoakPage,auditSizes}=require('./performance-evidence.cjs');
+const audit=process.argv[3]==='--load-audit';
 
 // Do not force collection during timed operations or between soak rounds.
 async function retainedHeap(tabs){
@@ -33,6 +34,7 @@ async function releasePages(browser,tabs){
 
 async function run(browser,seed,count,rounds){
  const tabs=[],errors=[], switches=[];
+ const activity=audit?{pending:0,peak:0,burst:0}:undefined;
  const resourceSample=async()=>{
    const cdp=await browser.newBrowserCDPSession();
    try{
@@ -119,7 +121,7 @@ async function run(browser,seed,count,rounds){
        }).observe({type:'longtask'});
      });
    }
-   await attach(session,[]);
+   await attach(session,[],{activity});
    await page.goto(url);
    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
    await page.locator('#entry').evaluate(mountEditor,editorKind(site));
@@ -141,6 +143,15 @@ async function run(browser,seed,count,rounds){
  assert.equal(chatRoutes.length,12,'Review the platform matrix after adding a route');
  assert.equal(tabs.length,count??12);console.log('Open pages',tabs.length);
  const ready=performance.now(), timings=[], fillSteps=[];
+ let actionStart=ready;
+ if(audit){
+   // Separate the idle sample from page setup and from the scrolling barrier.
+   const start=await resourceSample(),at=performance.now();
+   await new Promise(resolve=>setTimeout(resolve,2000));
+   const end=await resourceSample();
+   console.log('IDLE',JSON.stringify({pages:count,start,end,ms:performance.now()-at,activity}));
+   actionStart=performance.now();
+ }
  for(const t of tabs)await t.page.evaluate(()=>{
    const n=document.querySelector('#conversation-message-list');
    let i=0,last;
@@ -269,6 +280,7 @@ async function run(browser,seed,count,rounds){
  console.log('PASS',tabs.length,'pages,',tabs.length*5,'selections, independent stale drafts, native clear, isolated edits and simulated submits while scrolling');
  if(count){
    const finished=performance.now();
+   if(audit)console.log('HOST_WORK',JSON.stringify({pages:count,...activity}));
    const samples=await Promise.all(tabs.map(async ({session,page})=>{
      const {metrics}=await session.send('Performance.getMetrics');
      return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>{
@@ -304,12 +316,13 @@ async function run(browser,seed,count,rounds){
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
-     switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
+     switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-actionStart),
      fillMs:Math.round(timings.reduce((a,b)=>a+b,0)/timings.length),maxFillMs:Math.round(Math.max(...timings)),
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
      heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners'),
      hiddenControls:sum('hiddenControls')}));
    await releasePages(browser,tabs);
+   if(audit)console.log('AFTER_CLOSE',JSON.stringify({pages:count,...await resourceSample(),activity}));
  }
 }
 
@@ -318,7 +331,7 @@ function seeds(arg){
   if(arg==='--all')return [null,...Array.from({length:14},(_,i)=>740+i),20261226];
   if(arg!=null){
     const match=/^--seed=(\d{1,10})$/.exec(arg);
-    if(!match || Number(match[1])>0xffffffff)throw Error('Use --fixed, --all, --load, --load-full, --soak=1..99999 or --seed=0..4294967295');
+    if(!match || Number(match[1])>0xffffffff)throw Error('Use --fixed, --all, --load, --load-full, --load-audit, --soak=1..99999 or --seed=0..4294967295');
     return [Number(match[1])];
   }
   // Commit-derived coverage with stable replay, even on a different machine.
@@ -329,7 +342,7 @@ function seeds(arg){
 async function main(){
   if(!process.argv[2] || process.argv.length>4)throw Error('Expected the inject directory and optionally one run selection');
   const soak=/^--soak=([1-9]\d{0,4})$/.exec(process.argv[3]||'');
-  if((soak || ['--all','--load','--load-full'].includes(process.argv[3])) &&
+  if((audit || soak || ['--all','--load','--load-full'].includes(process.argv[3])) &&
     process.env.GITHUB_ACTIONS!=='true' && process.env.BEYOND_DEDICATED_RUNNER!=='1')
     throw Error('Run Stability replay in GitHub Actions, or explicitly select an isolated machine with BEYOND_DEDICATED_RUNNER=1');
   if(soak){
@@ -337,13 +350,17 @@ async function main(){
     try{await run(browser,null,undefined,Number(soak[1]));}finally{await browser.close();}
     return;
   }
-  if(['--load','--load-full'].includes(process.argv[3])){
-    for(const count of process.argv[3]==='--load-full'?[1,5,10,20,25,30,50]:[1,5,10,20,25]){
-      const start=performance.now();
-      const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
-      console.log('STARTUP',count,Math.round(performance.now()-start));
-      try{await run(browser,null,count);}finally{await browser.close();}
-    }
+  if(audit || ['--load','--load-full'].includes(process.argv[3])){
+    const shared=audit?await chromium.launch():null;
+    const counts=audit?auditSizes:process.argv[3]==='--load-full'?[1,5,10,20,25,30,50]:[1,5,10,20,25];
+    try{
+      for(const count of counts){
+        const start=performance.now();
+        const browser=shared||await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
+        if(!shared)console.log('STARTUP',count,Math.round(performance.now()-start));
+        try{await run(browser,null,count);}finally{if(!shared)await browser.close();}
+      }
+    }finally{await shared?.close();}
     return;
   }
   for(const seed of seeds(process.argv[3])){

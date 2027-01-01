@@ -16,7 +16,7 @@ exports.signalReview = source => replace(source,
 
 
 // The patch embeds these function bodies in the page closure in dependency order.
-const {signalValueMatches,signalEdits,trackPlain}=require('./signal-draft-evidence.cjs');
+const {signalValueMatches,signalEdits,trackPlain,bindSignalPress}=require('./signal-draft-evidence.cjs');
 const signalInputGate=require('./signal-input-gate.cjs');
 
 exports.signalTools=source=>{
@@ -43,7 +43,7 @@ exports.signalTools=source=>{
     swap("draftStatus.textContent='中文回翻：'+back","draftStatus.textContent=(difference?difference+'\\n':'')+'中文回翻：'+back");
     swap("cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap())","cfg.draft!=='off' && sending.verified()");
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
-        protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+trackPlain+'\n'+signalInputGate+'\n const sending=signalInputGate();');
+        protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+trackPlain+'\n'+bindSignalPress+'\n'+signalInputGate+'\n const sending=signalInputGate();');
     swap('return {beforeSend,reviewGuard,chineseAllowed,manualReady:()=>chineseAllowed()',
         'return {protectCaption,restoredDraft:sending.restoredDraft,watchAttachments:sending.watchAttachments,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,reviewLanguage:()=>chineseAllowed()?cfg.lang:null,manualReady:()=>sending.manualReady()&&chineseAllowed()');
     return source;

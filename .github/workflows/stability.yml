@@ -29,6 +29,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  platform-soak:
+    if: inputs.gate || inputs.level == 'weekly' || github.event.schedule == '17 3 * * 0'
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [safe-composer, telegram, signal-desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare real editor fixtures and packaged translators
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Exercise repeated Enter and click submissions with an unchanged editor
+        run: |
+          set -eo pipefail
+          node tests/e2e/${{ matrix.fixture }}.cjs payload/resources/app/patch/inject --platform-soak 2>&1 | tee platform.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-${{ matrix.fixture }}-${{ github.run_attempt }}
+          path: platform.log
+          retention-days: 14
+
   replay:
     runs-on: ubuntu-latest
     timeout-minutes: 240

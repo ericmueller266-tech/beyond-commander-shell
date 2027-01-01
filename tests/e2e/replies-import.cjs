@@ -126,6 +126,71 @@ async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
       assert.deepEqual(writes[1].next[kind],[...next[kind],...fixture('latest')[kind]]);
     }
     console.log('PASS imports retain concurrent replies and terms without restoring removed rows',web?'web':'bridge');
+
+    // The file includes the backup envelope and indentation. The library
+    // itself is under the size limit, including the host's migration marker.
+    const library={
+      phrases:Array.from({length:130},(_,i)=>({...phrase('p'+i),body:'x'.repeat(7970)})),
+      terms:[{...term('last'),target:'保留完整内容'}]
+    };
+    assert(Buffer.byteLength(JSON.stringify({...library,revision:5,sources:{['0'.repeat(64)]:true}}))<1048576);
+    const refresh=async lists=>{
+      current={...lists,revision:current.revision+1};
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    };
+    await refresh(library);
+    await root.getByRole('heading',{name:'p129',exact:true}).waitFor();
+    // Edge may launch a second target for a download. Capture the actual
+    // clicked blob in the bridge and check the on-disk download in Chromium.
+    if(!web)await page.evaluate(()=>{
+      const create=URL.createObjectURL, blobs=new Map();
+      URL.createObjectURL=function(blob){
+        const href=create.call(this,blob);
+        blobs.set(href,blob);
+        return href;
+      };
+      document.querySelector('#bt-translation-productivity').addEventListener('click',event=>{
+        const a=event.target.closest('a[download]');
+        if(!a)return;
+        event.preventDefault();
+        URL.createObjectURL=create;
+        const b=blobs.get(a.href);
+        window.exportedFile={name:a.download,data:b.text().then(text=>[b.type,b.size,text])};
+        blobs.clear();
+      },true);
+    });
+    const downloaded=web && page.waitForEvent('download');
+    await root.getByRole('button',{name:'导出回复与术语'}).click();
+    let buffer;
+    if(web){
+      const chunks=[];
+      for await(const chunk of await (await downloaded).createReadStream())chunks.push(chunk);
+      buffer=Buffer.concat(chunks);
+    }else{
+      const [name,type,size,body]=await page.evaluate(async()=>[window.exportedFile.name,...await window.exportedFile.data]);
+      assert.match(name,/\.json$/);
+      assert.equal(type,'application/json');
+      buffer=Buffer.from(body,'utf8');
+      assert.equal(buffer.length,size);
+    }
+    const backup=JSON.parse(buffer.toString('utf8'));
+    assert.deepEqual(backup,{format:'beyond-translation-tools',version:1,...library});
+    await refresh({phrases:[],terms:[]});
+    await root.getByRole('heading',{name:'p129',exact:true}).waitFor({state:'detached'});
+    const importBackup=async bytes=>{
+      await file.setInputFiles({name:'exported.json',mimeType:'application/json',buffer:bytes});
+      await page.waitForFunction(()=>!document.querySelector('#bt-translation-productivity input[type=file]').files.length);
+      return root.locator('.bp-status').innerText();
+    };
+    const status=await importBackup(buffer);
+    console.log('Exported reply backup',web?'web':'bridge',buffer.length,status);
+    assert.match(status,/已合并 131 条/);
+    assert.equal(writes.length,3);
+    assert.deepEqual(writes[2].next,library);
+    backup.phrases.push({...phrase('over'),body:'z'.repeat(8000)});
+    assert.match(await importBackup(Buffer.from(JSON.stringify(backup))),/超过|不超过/);
+    assert.equal(writes.length,3,'oversized library must not reach the host');
+    console.log('PASS near-limit reply backup restores every phrase and term',web?'web':'bridge');
   } finally {
     if(hooks)hooks.sharedReplies=previous;
     await page.close();

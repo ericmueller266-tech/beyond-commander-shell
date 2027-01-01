@@ -126,6 +126,16 @@ def lang_guess(text):
     return "en" if en > es else "es"
 
 
+def contains_term(text, term):
+    # 缩写可以紧跟数字。bottle 中的 l 以及毫升、千升等不同单位不能算作升。
+    if term in ("L", "liter", "litre", "litro"):
+        plural = "" if term == "L" else "s?"
+        return bool(re.search(r"(?<![^\W\d_])" + re.escape(term) + plural + r"(?!\w)", text, re.I))
+    if term == "升":
+        return bool(re.search(r"(?<![毫微纳厘分百千兆])升", text))
+    return term.lower() in text.lower()
+
+
 def rule_checks(item, rec):
     out = (rec or {}).get("out") or ""
     ok = bool(out.strip())
@@ -148,7 +158,7 @@ def rule_checks(item, rec):
                 good = c["same"] in out
             else:
                 key = "zh" if tgt == "zh-CN" else tgt
-                good = any(a.lower() in out.lower() for a in c["text"].get(key, []))
+                good = any(contains_term(out, a) for a in c["text"].get(key, []))
             if not good:
                 passed = False
                 res["flags"].append("没保留：" + json.dumps(c, ensure_ascii=False))

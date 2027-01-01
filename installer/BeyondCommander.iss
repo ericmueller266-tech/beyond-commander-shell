@@ -326,7 +326,9 @@ begin
        CheckForMutexes('Local\BeyondCommanderShell') then
       Result := '指挥舱尚未完成退出，请稍后重试。如果运行的是另一安装目录的指挥舱，请先退出那个版本。';
   end;
-  if (Result = '') and BridgePrepared then begin
+  // A repair install can still replace the host even if the Signal directory was removed.
+  if (Result = '') and (BridgePrepared or FileExists(ExpandConstant('{app}\{#ExeName}')) or
+      FileExists(ExpandConstant('{app}\BeyondGuard.dll')) or DirExists(ExpandConstant('{app}\resources\app'))) then begin
     FilesSaved := SetupScript('Save-UpgradeFiles.ps1', '-App "' + ExpandConstant('{app}') + '"');
     if not FilesSaved then Result := '无法备份旧版程序，已停止更新。请检查磁盘空间和文件权限。';
   end;
@@ -766,10 +768,10 @@ end;
 procedure DeinitializeSetup();
 var Problem: String;
 begin
-  if BridgePrepared and (not AppFilesInstalled) then begin
+  if (FilesSaved or BridgePrepared) and (not AppFilesInstalled) then begin
     if FilesSaved and (not SetupScript('Save-UpgradeFiles.ps1', '-Restore -App "' + ExpandConstant('{app}') + '"')) then
       Problem := '旧版文件恢复失败，请保留账号数据并重新安装。';
-    Problem := Problem + BridgeStep('Rollback');
+    if BridgePrepared then Problem := Problem + BridgeStep('Rollback');
     if (Problem <> '') and (not WizardSilent) then MsgBox(Problem, mbError, MB_OK);
   end;
 end;

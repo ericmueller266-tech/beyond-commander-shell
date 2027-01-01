@@ -22,6 +22,21 @@ async function briefRefresh(browser) {
   if(begin<0 || end<=begin)throw Error('Missing packaged contact rows');
   const page=await browser.newPage({offline:true});
   try {
+    const scheduled=await page.evaluate(source=>{
+      const callbacks=[];
+      let draws=0;
+      const schedule=new Function('setTimeout','drawBriefs','applyMessageTimes','getCurrentName','updateToggleVisibility','currentChat',
+        source+'\nreturn onDomChange;')(fn=>callbacks.push(fn),()=>draws++,()=>{},()=>'',()=>{},'');
+      schedule();schedule();
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      callbacks.shift()();
+      schedule();
+      const hidden=[draws,callbacks.length];
+      delete document.hidden;
+      schedule();callbacks.shift()();
+      return [...hidden,draws];
+    },require('node:fs').readFileSync(require('node:path').join(__dirname,'../../frontend/crm/watch.js'),'utf8'));
+    check(scheduled.join(',')==='0,0,1','CRM cancels deferred scans on hide and resumes after foreground');
     const result=await page.evaluate(source=>{
       let now=Date.parse('2026-03-08T06:59:59Z'),formats=0,reads=0;
       const rows={},anchors=[];
@@ -188,6 +203,174 @@ async function briefRefresh(browser) {
   await page.getByText('first page',{exact:true}).waitFor();
   check(otherRows()===1 && versions().filter(x=>x==='first page').length===1,'读新表后重试，两个客户各保留一条新记录');
 
+  // The old textarea remains reachable from the pending click handler even
+  // after closing and reopening the panel has replaced the whole editor.
+  const rebuild=async()=>{
+    const prior=await text(page).elementHandle();
+    await page.evaluate(()=>{
+      const toggle=document.getElementById('wa-crm-toggle');
+      toggle.click();toggle.click();
+    });
+    await page.waitForFunction(node=>!node.isConnected,prior);
+    await prior.dispose();
+    await text(page).waitFor();
+  };
+  for(const next of ['new draft after rebuild','same text after rebuild','']){
+    const content=next==='same text after rebuild'?next:next?'saved before rebuild':'saved without new edits';
+    await text(page).fill(content);
+    const oldButton=await add(page).elementHandle();
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    try{
+      await add(page).click();
+      await started.promise;
+      await rebuild();
+      check(await add(page).isDisabled(),'CRM 保存跟进时重建面板不能重复提交 '+content);
+      if(next){
+        await text(page).fill('');
+        await text(page).fill(next);
+      }
+    }finally{pending.resolve();delete hooks.beforeStorageSet;}
+    await page.waitForFunction(node=>!node.disabled,oldButton);
+    await oldButton.dispose();
+    check(await text(page).inputValue()===next && await add(page).isEnabled() &&
+      await timeline.getByText(content,{exact:true}).count()===1,
+      'CRM 回执只更新当前面板的已提交记录 '+content);
+    await rebuild();
+    check(await text(page).inputValue()===next && versions().filter(row=>row===content).length===1,
+      'CRM 迟到的回执不能删除重建后输入的跟进草稿 '+content);
+    await text(page).fill('');
+  }
+
+  // A new record receipt must not replace a different row's active IME.
+  {
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    let composing;
+    try{
+      await text(page).fill('arrival during composition');
+      await add(page).click();
+      await started.promise;
+      await timeline.locator('.crm-rec2').filter({hasText:'saved before rebuild'})
+        .getByRole('button',{name:'编辑',exact:true}).click();
+      const box=timeline.locator('textarea');
+      await box.focus();
+      await box.selectText();
+      composing=await box.elementHandle();
+      await s.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
+      check(await box.inputValue()==='ni','CRM 合成选字开始');
+    }finally{pending.resolve();delete hooks.beforeStorageSet;}
+    await page.waitForFunction(()=>!document.querySelector('#wa-crm-body .crm-composer button').disabled);
+    check(await composing.evaluate(n=>n.isConnected && document.activeElement===n),
+      'CRM 另一行回执不能替换正在选字的编辑器');
+    await s.send('Input.insertText',{text:'你'});
+    await composing.dispose();
+    await timeline.getByText('arrival during composition',{exact:true}).waitFor();
+    check(await timeline.locator('textarea').inputValue()==='你','CRM 选字提交后保留实际输入');
+    await timeline.getByRole('button',{name:'取消',exact:true}).click();
+  }
+
+  // The record can remain on screen after its original row has been
+  // detached. The receipt must update the replacement, including on delete.
+  for(const deleting of [false,true]){
+    const value=deleting?'edited before reopening':'saved without new edits';
+    const row=timeline.locator('.crm-rec2').filter({hasText:value});
+    const oldCard=await row.elementHandle();
+    const index=await oldCard.evaluate(el=>[...el.parentElement.children].indexOf(el));
+    const current=timeline.locator('.crm-rec2').nth(index);
+    if(!deleting){
+      await current.getByRole('button',{name:'编辑',exact:true}).click();
+      await current.locator('textarea').fill('edited before reopening');
+    }
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    let liveCard;
+    try{
+      await current.getByRole('button',{name:deleting?'删除':'保存修改',exact:true}).click();
+      await started.promise;
+      await rebuild();
+      liveCard=await current.elementHandle();
+      check(await current.getByRole('button',{name:deleting?'编辑':'保存修改',exact:true}).isDisabled() &&
+        await current.getByRole('button',{name:'删除',exact:true}).isDisabled(),
+        'CRM 重建后同一条跟进不能再次操作 '+value);
+    }finally{pending.resolve();delete hooks.beforeStorageSet;}
+    await page.waitForFunction(([old,live])=>!old.parentNode || !live.isConnected,[oldCard,liveCard]);
+    await oldCard.dispose();await liveCard.dispose();
+    const count=deleting?0:1;
+    check(await timeline.getByText('edited before reopening',{exact:true}).count()===count &&
+      versions().filter(v=>v==='edited before reopening').length===count,
+      'CRM 旧行回执应同步当前时间线 '+value);
+    await rebuild();
+  }
+
+  // Visibility can resume while the newly reopened view awaits a profile
+  // receipt. Count live clocks in the packaged isolated world, not ticks.
+  {
+    const {frameTree}=await s.send('Page.getFrameTree');
+    const {executionContextId:contextId}=await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+    const inPage=async expression=>{
+      const result=await s.send('Runtime.evaluate',{contextId,expression,returnByValue:true});
+      if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
+      return result.result.value;
+    };
+    await inPage(`(()=>{
+      const start=globalThis.setInterval,stop=globalThis.clearInterval,active=new Set();
+      globalThis.setInterval=(fn,ms,...args)=>{
+        const id=start.call(window,fn,ms,...args);
+        if(ms===1000 && fn.name==='clock')active.add(id);
+        return id;
+      };
+      globalThis.clearInterval=id=>{active.delete(id);stop.call(window,id);};
+      globalThis.clockProbe={active,restore(){globalThis.setInterval=start;globalThis.clearInterval=stop;delete globalThis.clockProbe;}};
+    })()`);
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    try{
+      await page.getByLabel('职业',{exact:true}).fill('clock fixture');
+      const reopening=rebuild();
+      await started.promise;
+      await inPage(`(()=>{
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      })()`);
+      check(await inPage('clockProbe.active.size')===1,'CRM 等待回执期间回到前台，客户时钟恢复');
+      pending.resolve();
+      await reopening;
+      const open=await inPage('clockProbe.active.size');
+      await page.evaluate(()=>document.getElementById('wa-crm-toggle').click());
+      const closed=await inPage('clockProbe.active.size');
+      check(open===1 && closed===0,'CRM 重建后只保留一个客户时钟，关闭后全部释放 '+open+' / '+closed);
+    }finally{
+      pending.resolve();
+      delete hooks.beforeStorageSet;
+      await inPage('clockProbe.restore()');
+    }
+    await page.evaluate(()=>document.getElementById('wa-crm-toggle').click());
+    await text(page).waitFor();
+  }
+
   const fixtureBytes=data=>Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));
   const invalidBytes=data=>{
     const bytes=fixtureBytes(data);
@@ -203,10 +386,22 @@ async function briefRefresh(browser) {
     const chooser=page.waitForEvent('filechooser');
     await backup.getByText('导入全部备份',{exact:true}).click();
     const result=page.waitForEvent('dialog',{predicate:d=>d.type()==='alert'});
-    await (await chooser).setFiles({name:'fixture.json',mimeType:'application/json',buffer:fixtureBytes(table)});
+    await (await chooser).setFiles(typeof table==='string' ? table :
+      {name:'fixture.json',mimeType:'application/json',buffer:fixtureBytes(table)});
     return (await result).message();
   };
   const intact=structuredClone(store[CRM]);
+  const fs=require('node:fs/promises'),path=require('node:path');
+  const dir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'crm-size-'));
+  const large=path.join(dir,'large.json');
+  try {
+    await fs.writeFile(large,'{}');
+    await fs.truncate(large,60*1024*1024+1);
+    const previous=JSON.stringify(store['bt:crm:before-replace']);
+    const message=await importAll('2',large);
+    check(message.includes('60 MiB') && JSON.stringify(store[CRM])===JSON.stringify(intact) &&
+      previous===JSON.stringify(store['bt:crm:before-replace']),'CRM oversized backup refused before decode or replacement');
+  } finally { await fs.unlink(large);await fs.rmdir(dir); }
   for (const mode of ['1','2']) {
     const previous=JSON.stringify(store['bt:crm:before-replace']);
     const message=await importAll(mode,invalidBytes({'msgr:1234':{name:'sample'}}));

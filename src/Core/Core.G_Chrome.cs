@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// main.js 第 2438~2640 行：Chrome 分身——私有管道启动并装补丁（谷歌 137+ 不再支持 --load-extension）
+// 受保护的 Chrome 分身必须沿用本次启动建立的私有管道，普通模式和绿色模式不依赖发送保护。
 internal static partial class Core
 {
     sealed class OpenOpts { public bool quiet, restoring, fresh, automatic; public string firstUrl; }   // firstUrl 只来自注册网站或已核对的本机网页桥
@@ -87,8 +87,11 @@ internal static partial class Core
 
     static async Task<bool> adoptRunningChrome(string dir, string name, string key, bool quiet, long? requestEpoch)
     {
+        // 旧进程的私有管道不能按 PID 重连，只有明确关闭了发送保护的分身可以沿用该窗口。
+        if (!greenFor(key)) return false;
         uint pid = await chromePidForProfile(dir);
-        if (pid == 0) return false;
+        if (pid == 0 || !greenFor(key) || quitting || deleting.Contains(name) ||
+            pending.Any(p => p.key == key) || tabs.Any(t => t.key == key)) return false;
         log("adopt running chrome", name, pid);
         pending.Add(new Tab { type = "chrome", name = name, key = key, dir = dir, pid = pid, pipe = null, child = null, deadline = Now + 15000, quiet = quiet, selectionEpoch = requestEpoch, patchError = "" }); push();
         toast($"「{name}」上次没打开完整，一直在后台运行，已经接回来。", "ok");
@@ -201,9 +204,15 @@ internal static partial class Core
                 if (!quitting) alertAction("Chrome 分身未打开", "普通 Chrome 窗口没有接入。请检查这个分身是否已经在别处打开。", p.quiet || opts.automatic);
                 return;
             }
-            // 刚启动就退出 = 这个分身已经有一个 Chrome 在跑（多半是上次没打开完整、留在屏幕外的那个）：找到它就直接接回来
+            // 单例启动可能已交给旧进程，不能把它当成本次受管启动成功。
             Js.Fire(Adopt());
-            async Task Adopt() { bool ok = await adoptRunningChrome(dir, name, key, p.quiet, p.selectionEpoch); if (!ok) alertAction("Chrome 分身未打开", $"「{name}」已经在别处打开，请先关掉它再试。", p.quiet || opts.automatic); }
+            async Task Adopt()
+            {
+                if (await adoptRunningChrome(dir, name, key, p.quiet, p.selectionEpoch)) return;
+                if (quitting || pending.Any(x => x.key == key) || tabs.Any(t => t.key == key)) return;
+                string reason = greenFor(key) ? "未能接入窗口" : "无法确认发送保护";
+                alertAction("Chrome 分身未打开", $"「{name}」{reason}。如分身已在别处运行，请先保存草稿、关闭原窗口，再重新打开。", p.quiet || opts.automatic);
+            }
         };
         if (ordinary) return windowHandled?.Task;
         // 窗口接入从启动时立即进行，不等待扩展或页面初始化

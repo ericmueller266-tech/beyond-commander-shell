@@ -38,6 +38,20 @@ test('both release titles use the display version while the updater sees build t
   assert.deepEqual(labels,cases.map(([,label])=>label));
 });
 
+test('translation report and both workers share the resolved source revisions',()=>{
+  const yaml=fs.readFileSync('.github/workflows/translation-eval.yml','utf8').replace(/\r\n/g,'\n');
+  const job=name=>yaml.split('\n  '+name+':\n')[1].split(/\n  [a-z]+:\n/)[0];
+  for(const name of ['hymt','free']){
+    assert.match(job(name),/needs: source/);
+    assert.ok(job(name).includes('ref: ${{ needs.source.outputs.payload }}'));
+  }
+  assert.match(job('source'),/git ls-remote --exit-code/);
+  const report=job('report');
+  assert.ok(report.includes('ref: ${{ github.sha }}'));
+  assert.ok(report.includes('"${{ needs.source.outputs.payload }}"'));
+  assert.doesNotMatch(report,/git .*ls-remote/);
+});
+
 test('evaluation report jobs stop on success and fail if all write attempts fail',()=>{
   const {spawnSync}=require('node:child_process');
   const bash=process.platform==='win32'

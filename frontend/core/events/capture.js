@@ -1,3 +1,18 @@
+  // Legacy native buttons can remain clickable throughout translation. A
+  // release after that work finishes must not confirm the newly written body.
+  let blockedPointer=null;
+  function beginButtonPress(e,el,button){
+    if(e.type!=='pointerdown' || !button || !e.isTrusted || e.button!==0)return;
+    blockedPointer=null;
+    if(safeComposer?.accepts(el))safeComposer.beginPress(e,button);
+    else if(draftTask.busy || editorWrites.busy || machine.verifying || machine.ime===el)blockedPointer=e.pointerId;
+  }
+  function heldClick(e){
+    if(e.type!=='click' || !e.isTrusted || blockedPointer===null ||
+        e.pointerId!=null && blockedPointer!==e.pointerId)return false;
+    blockedPointer=null;
+    return true;
+  }
   function capture(e) {
     const target = e.composedPath?.()[0] || e.target;
     if (own(target) || contactControl(target) || buttonOnlyDialog(target) || !composerAdapter.active()) return false;
@@ -33,7 +48,10 @@
       if (machine.acceptButton(e, button, el, el, submit, () => target === button.form))
         return finishButton(e, button);
       stop(e);
+      beginButtonPress(e,el,button);
+      if(heldClick(e))return true;
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
+      if(safeComposer?.accepts(el) && !safeComposer.consumePress(e,button))return true;
       if(btSite.stagedReady?.(el)===false){
         notify('图片尚未加载完成，请核对附件后重试');
         return true;
@@ -90,6 +108,7 @@
     )
       return finishButton(e, button);
     if (field && editingGesture(e)) return true;
+    if(!field && !submit)beginButtonPress(e,el,button);
     if (machine.ime === el) {
       stop(e);
       return true;
@@ -99,11 +118,12 @@
       return true;
     }
     stop(e);
-    if (submit) return true;
+    if (submit || heldClick(e)) return true;
     if (btSite.requiresInline?.(el)) {
       if(!safeComposer){warnComposer(el);return true;}
       if(e.isTrusted && !e.repeat && !e.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
-          (field || e.detail===1) && !machine.justCommitted(el))safeComposer.handleGesture(el,field ? null : button);
+          (field || e.detail===1 && safeComposer.consumePress(e,button)) &&
+          !machine.justCommitted(el))safeComposer.handleGesture(el,field ? null : button);
       return true;
     }
     if (fields.length !== 1 || (!field && route?.kind !== 'text')) {

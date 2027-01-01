@@ -16,7 +16,22 @@ function createSafeComposer(parent) {
     let watching,area,frame;
     const placement=createComposerPlacement(ui);
     const glyphs=composerGlyphCheck(field,layout);
-    const restoreHeight=()=>placement.restoreHeight(watching);
+    // Only the overlay paints the user's draft. Avoid rasterizing duplicate
+    // color emoji in the native editor underneath it. Keep native text,
+    // hit testing and selection intact, and yield to any site override.
+    let underlay;
+    function nativeGlyphs(el,style){
+        if(underlay===el)return;
+        const key='font-variant-emoji';
+        if(underlay?.style.getPropertyValue(key)==='text' && !underlay.style.getPropertyPriority(key))
+            underlay.style.removeProperty(key);
+        underlay=undefined;
+        if(el && !el.style.getPropertyValue(key) && style.getPropertyValue(key)==='normal'){
+            el.style.setProperty(key,'text');
+            underlay=el;
+        }
+    }
+    const restoreHeight=()=>{nativeGlyphs();placement.restoreHeight(watching);};
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
     let returnFocus=false,borrowing=false,finishComposition,sentFocus;
     const focus=createComposerFocus();
@@ -59,7 +74,7 @@ function createSafeComposer(parent) {
         restoreHeight();cancelAnimationFrame(frame);host.remove();
     }
     layout();
-    return {layout,switchChat,dispose,insert,accepts,
+    return {layout,switchChat,dispose,insert,accepts,beginPress,consumePress,
         suspend(){
             cleanup=null;
             pause(editor);

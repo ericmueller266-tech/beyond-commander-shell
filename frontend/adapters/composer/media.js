@@ -2,26 +2,15 @@
   // the selected attachment changes. Never carry consent across that change.
   function watchMedia(button) {
     const area=sendArea(button);
-    const selector='img,video,audio,source,canvas,input[type=file],[data-attachment-id],[data-media-id],[data-gif-id],[data-sticker-id]';
-    const nodes=()=>[...area.querySelectorAll(selector)].filter(n=>
-      !n.closest('[data-tr-owned],[data-emoji],.module-quote,[data-testid*="reply"],[contenteditable]') &&
-      (!n.closest(buttonSelector) || button.contains(n) || n.hasAttribute('data-attachment-id')));
-    const identity=n=>JSON.stringify([n.dataset.attachmentId,n.dataset.mediaId,n.dataset.gifId,n.dataset.stickerId,
-      n.getAttribute('src'),n.getAttribute('srcset'),n.getAttribute('poster')]);
     if(!area)return ()=>!sendArea(button);
-    const snapshot=[area,button,...nodes()].map(n=>({
-      n,key:identity(n),source:n.currentSrc,stream:n.srcObject,files:Array.from(n.files||[])
-    }));
-    return ()=>{
-      if(area!==sendArea(button))return false;
-      const current=[area,button,...nodes()];
-      return current.length===snapshot.length && snapshot.every(({n,key,source,stream,files},i)=>
-        current[i]===n && identity(n)===key && (!source || n.currentSrc===source) && n.srcObject===stream &&
-        (n.files?.length||0)===files.length && files.every((f,j)=>n.files[j]===f));
-    };
+    const nodes=()=>[...area.querySelectorAll(mediaIdentitySelector)].filter(n=>
+      !n.closest('[data-tr-owned],[data-emoji],.module-quote,[data-testid*="reply"],[contenteditable]:not([contenteditable=false])') &&
+      (!n.closest(buttonSelector) || button.contains(n) || identifiesMedia(n)));
+    const same=bindMediaIdentity([area,button,...nodes()]);
+    return ()=>area===sendArea(button) && same([area,button,...nodes()]);
   }
   const previewNodes='input[type=file],'+media;
-  const previewExclusions=buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]';
+  const previewExclusions=buttonSelector+',[contenteditable]:not([contenteditable=false]),[data-tr-owned],.module-quote,[data-testid*="reply"]';
   const previewLists=new WeakMap();
   function previewCandidates(area){
     // Only selector membership is stable. Check ancestor exclusions and the

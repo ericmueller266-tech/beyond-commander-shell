@@ -856,10 +856,94 @@ async function checkSubmission(page,site) {
   await page.waitForFunction(()=>document.querySelector('#portal canvas').dataset.attachmentId==='second');
   assert.deepEqual(await take(),[],site+' no permission for a replaced captionless attachment');
   assert.deepEqual(reads.splice(0),[['media','']]);
+  // The upload button's decorative image is not a file. Its hidden file
+  // input is, even if the selection changes after the final event starts.
+  await page.evaluate(()=>{
+    document.querySelector('#portal').insertAdjacentHTML('afterbegin',
+      '<button type="button" aria-label="Upload"><input hidden type="file" id="upload"></button>');
+    const change=body=>{
+      const dt=new DataTransfer();
+      dt.items.add(new File([body],'same.png',{type:'image/png',lastModified:123}));
+      document.querySelector('#upload').files=dt.files;
+    };
+    change('a');
+    document.addEventListener('bt-final-click',()=>change('b'),{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='b');
+  assert.deepEqual(await take(),[],site+' no permission for a replacement file inside an upload control');
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  const changed={};
+  await page.evaluate(()=>{
+    document.querySelector('#portal').insertAdjacentHTML('afterbegin',
+      '<div id="gallery"><button type="button" data-media-id="a">A</button><button type="button" data-media-id="b">B</button></div>');
+  });
+  for(const attr of ['aria-selected','aria-current']){
+    await page.locator('#gallery').evaluate((gallery,attr)=>{
+      const [a,b]=gallery.children;
+      a.setAttribute(attr,'true');
+      b.setAttribute(attr,'false');
+      document.addEventListener('bt-final-click',()=>{
+        a.setAttribute(attr,'false');
+        b.setAttribute(attr,'true');
+      },{once:true});
+    },attr);
+    await photo.click();
+    await page.waitForFunction(attr=>document.querySelector('#gallery button').getAttribute(attr)==='false',attr);
+    changed[attr]=await take();
+    assert.deepEqual(reads.splice(0),[['media','']]);
+  }
+  assert.deepEqual(changed,{'aria-selected':[],'aria-current':[]},site+' recheck captionless selection within the final click');
+  await page.locator('#gallery').evaluate(gallery=>{
+    for(const thumb of gallery.children){
+      thumb.removeAttribute('data-media-id');
+      thumb.removeAttribute('aria-current');
+      thumb.innerHTML='<img alt="preview">';
+    }
+    document.addEventListener('bt-final-click',()=>{
+      const [a,b]=gallery.children;
+      a.ariaSelected='true';b.ariaSelected='false';
+    },{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(()=>document.querySelector('#gallery button').ariaSelected==='true');
+  assert.deepEqual(await take(),[],site+' recheck selected thumbnail without an attachment ID');
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  const upload=page.locator('#upload');
+  await upload.evaluate(n=>n.parentElement.contentEditable='false');
+  for(const variant of ['text','value','hidden','nested','textbox']){
+    await upload.evaluate((n,variant)=>{
+      const b=n.parentElement;
+      if(variant==='text')b.append('底层中文');
+      if(variant==='value')b.value='旧的配文';
+      if(variant==='hidden')b.insertAdjacentHTML('beforeend','<input type="hidden" name="caption" value="旧的配文">');
+      if(variant==='nested')b.insertAdjacentHTML('beforeend','<span contenteditable="true">旧正文</span>');
+      if(variant==='textbox')b.setAttribute('role','textbox');
+    },variant);
+    assert.deepEqual(await portalRead(),{reason:'unavailable'},site+' reject ambiguous upload wrapper: '+variant);
+    await upload.evaluate(n=>{
+      const b=n.parentElement;
+      b.replaceChildren(n);b.removeAttribute('value');b.removeAttribute('role');
+    });
+  }
+  assert.equal(await portalRead(),'',site+' a noneditable upload control with only a file input has no caption');
+  await upload.evaluate(n=>{
+    document.addEventListener('bt-final-click',()=>{
+      const dt=new DataTransfer();
+      dt.items.add(new File(['c'],'same.png',{type:'image/png',lastModified:123}));
+      n.files=dt.files;
+    },{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='c');
+  assert.deepEqual(await take(),[],site+' recheck noneditable upload control in the final click');
+  assert.deepEqual(reads.splice(0),[['media','']]);
   await photo.click();
   await page.waitForFunction(()=>deliveries.length===2);
   assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');
   assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.locator('#gallery').evaluate(n=>n.remove());
+  await upload.evaluate(n=>n.parentElement.remove());
   await page.evaluate(()=>{
     const form=document.querySelector('#draft');
     form.prepend(detached);
@@ -1125,9 +1209,26 @@ async function checkSecondaryInputs(page, ui, site, event) {
     await ui.click('field');
     assert.equal(await page.locator('#secondary #bt-safe-composer').count(),1,site+' '+kind+' modal owner');
     assert.equal(await page.evaluate(()=>outsideFocus),0,site+' '+kind+' focus left dialog');
-    await ui.fill('field','测试输入');
-    await page.keyboard.press('Enter');
-    await ui.until(s=>s.field.value==='Hello');
+    // Native dialog controls keep the same icon when Translate becomes
+    // Confirm. The press began before a translation was available to review.
+    const originalFetch=hooks.fetch;
+    const response=Promise.withResolvers();
+    hooks.fetch=async d=>{await response.promise;return originalFetch(d);};
+    try{
+      await ui.fill('field',editing?'测试输入编辑':'测试输入');
+      await page.keyboard.press('Enter');
+      await ui.until(s=>s.status.value.includes('正在翻译'));
+      const target=page.locator('#secondary button span');
+      await target.hover();
+      await page.mouse.down();
+      response.resolve();
+      await ui.until(s=>s.field.value==='Hello');
+      assert(await target.evaluate(n=>n.matches(':hover')),site+' held '+kind+' moved');
+      await page.mouse.up();
+      const state=await ui.snapshot();
+      assert(!state.field.busy && state.field.value==='Hello',site+' held '+kind+' confirmed unseen translation');
+      assert.deepEqual(await page.evaluate(()=>[secondaryResult,writes]),[[],[]],site+' '+kind);
+    }finally{response.resolve();hooks.fetch=originalFetch;}
     if(!editing){
       await page.locator('#secondary canvas').evaluate(n=>n.replaceWith(n.cloneNode()));
       await page.keyboard.press('Enter');
@@ -1311,6 +1412,13 @@ async function checkBackgroundRefresh(page, session, ui) {
   await upload.evaluate(n=>n.insertAdjacentHTML('afterend','<div data-testid="attachment-preview"><canvas></canvas></div>'));
   assert.equal(await expire(),1,'keep a staged preview after the file input is cleared');
   await page.locator('[data-testid="attachment-preview"]').evaluate(n=>n.remove());
+  await upload.evaluate(n=>n.insertAdjacentHTML('afterend','<div data-attachment-id="pending"><img alt="photo"></div>'));
+  assert.equal(await expire(),1,'keep a staged attachment with an ID but no preview label');
+  await page.locator('[data-attachment-id="pending"]').evaluate(n=>n.remove());
+  await upload.evaluate(n=>n.insertAdjacentHTML('afterend',
+    '<div id="rich" role="textbox" contenteditable="true" aria-label="Message"><img class="emoji" alt="👍🏼"></div>'));
+  assert.equal(await expire(),1,'keep an image-only emoji draft with empty textContent');
+  await page.locator('#rich').evaluate(n=>n.remove());
   await page.locator('#conversation-message-list').evaluate(n=>n.insertAdjacentHTML('beforeend','<li><div data-testid="attachment-preview"></div></li>'));
   assert.deepEqual(await page.evaluate(()=>sent),[],'refresh must never submit a file');
   const [navigation]=await Promise.all([page.waitForEvent('framenavigated'),expire()]);
@@ -1892,6 +2000,7 @@ async function main(){
       contentType:'text/html',body:fixture(r.request().url().slice(8))
     }):r.abort());
     await editorBoundaries(page);
+    await require('./route-identity.cjs')(browser,fixture);
     await safeRoutes(browser);
     const log=[];
     await attach(await page.context().newCDPSession(page),log,{loseHello:true});
@@ -2052,4 +2161,4 @@ async function main(){
   }finally{await browser.close();}
 }
 if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
-module.exports={chatRoutes,editorKind,fixture,mountEditor,checkAttachmentHandoff,checkWhatsAppAttachmentMenu};
+module.exports={chatRoutes,editorKind,fixture,mountEditor,checkAttachmentHandoff,checkWhatsAppAttachmentMenu,checkBackgroundRefresh,checkSubmission};

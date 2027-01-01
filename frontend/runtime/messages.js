@@ -10,11 +10,15 @@ function sendMessage(...args) {
   let cb; if (typeof args[args.length - 1] === 'function') cb = args.pop();
   const message = args.length > 1 && typeof args[0] === 'string' ? args[1] : args[0];
   const p = new Promise((resolve, reject) => {
-    // 和浏览器一样异步投递
+    // 消息异步投递，参数和来源必须属于调用时的会话。序列化失败也要交还调用者。
+    const msg = clone(message), from = sender();
     setTimeout(() => {
-      const msg = clone(message), from = sender();
       let answered = false, waiting = false;
-      const reply = v => { if (answered) return; answered = true; resolve(clone(v)); };
+      const reply = v => {
+        if (answered) return;
+        answered = true;
+        try { resolve(clone(v)); } catch (error) { reject(error); }
+      };
       for (const f of [...onMessage.list]) {
         let r; try { r = f(msg, from, reply); } catch (e) { console.error('[bt] message listener', e); continue; }
         if (answered) return;

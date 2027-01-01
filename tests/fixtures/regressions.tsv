@@ -350,3 +350,62 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 794-C5	P0	Signal 资料或备注被锁时两份内容都要保留并支持重试	tests/signal-panel-store/ReadDiffTests.cs	followup: retry after unlock commits both changes once
 794-S1	P1	Signal 拦下残缺表情且正常表情只发送一次	tests/signal-panel-store/ReadDiffTests.cs	paired emoji reaches bridge once
 794-G8	P0	普通草稿核对与稳定等待同时执行，等待期间改稿或核对失败不能发送	tests/e2e/sites-send-safety.cjs	const rejected=['settle-changed','write-denied'].includes(mode);
+874-S1	P0	按下编辑保存后才到达的译文必须重新确认	tests/e2e/wa-send-safety.cjs	held native edit confirmed unseen translation
+874-S2	P0	核验时替换引用表情撤销旧许可	tests/e2e/wa-send-safety.cjs	if(scenario==='quote emoji')document.querySelector
+874-S3	P0	最终点击时再次核对相册及文件	tests/e2e/sites-send-safety.cjs	recheck selected thumbnail without an attachment ID
+874-S4	P0	六站复用节点会话与路径变化时草稿及语言隔离	tests/e2e/route-identity.cjs	reused thread changed recipient without isolating draft and language
+874-S5	P0	后台不能刷新只有附件标识或图片表情的草稿	tests/e2e/sites-send-safety.cjs	keep a staged attachment with an ID but no preview label
+874-S6	P2	停放配文不能阻止旧输入行回收	tests/e2e/composer-lifetime.cjs	parked text must not retain detached composers
+874-S7	P2	空抽屉无右侧竖线	tests/e2e/wa-sidebar.cjs	whitespace-only drawer divider
+874-S8	P0	编辑消息保存时核对原消息的无文字表情	tests/e2e/safe-composer.cjs	if(kind==='sprite')
+874-S9	P0	未识别收件人不能沿用旧中文设置	tests/e2e/safe-composer.cjs	unresolved recipient must not inherit the last chat Chinese target
+874-S10	P0	发送设置变更时保留修订、选字、暂存稿	tests/e2e/safe-composer.cjs	settings invalidate translation approval without erasing manual corrections
+874-S11	P0	按住确认时撤销修订不得放行另一份内容	tests/e2e/safe-composer.cjs	the held confirmation must not submit text changed by undo
+874-S12	P0	同步切换本机通道不能把上一会话智能回复发往其他服务	tests/e2e/sites-bubbles.cjs	reply for the previous chat used an external channel after switching to local
+874-S13	P2	只含文件控件的上传按钮与不明正文分开	tests/e2e/sites-send-safety.cjs	a noneditable upload control with only a file input has no caption
+874-B1	P0	Signal 编辑回执不能覆盖新修订	tests/e2e/signal-translation.mjs	afterEdit:['Original','m1']
+874-B2	P0	图片编码等待和停放附件的更新顺序	tests/e2e/signal-translation-panels.cjs	only the newly encoded image can leave
+874-B3	P0	编辑时拒绝动图的有无配文发送入口	tests/e2e/signal-translation.mjs	gifWithEdit:false,gifEmptyEdit:false
+874-B4	P1	编辑请求失败后同一对象可再次确认	tests/e2e/signal-translation.mjs	busy:false,retry:true,wrongEdit:false
+874-B5	P0	网页桥翻译时按住按钮不能确认尚未看到的译文	tests/e2e/signal-translation-panels.cjs	release confirmed unseen content
+874-B6	P0	无配文动图要求引用仍与预览一致	tests/e2e/signal-translation.mjs	emptyReply:false,emptyStable:true
+874-B7	P2	网页桥连接不长期保留峰值帧缓冲	tests/signal-panel-store/CdpTests.cs	idle connection releases large frame before disconnect
+874-C1	P0	迟到回执不得丢失重建面板后输入的草稿	tests/e2e/crm-no-loss.cjs	CRM 迟到的回执不能删除重建后输入的跟进草稿
+874-C2	P2	反复显示客户面板只运行一个客户时钟	tests/e2e/crm-no-loss.cjs	CRM 重建后只保留一个客户时钟
+874-C3	P2	行内操作回执必须同步当前面板	tests/e2e/crm-no-loss.cjs	CRM 旧行回执应同步当前时间线
+874-C4	P2	更新跟进记录时保留另一行的选字	tests/e2e/crm-no-loss.cjs	CRM 另一行回执不能替换正在选字的编辑器
+874-H1	P1	保护模式下拒绝接管没有注入通道的分身	tests/launch/BrowserProfiles.cs	Protected Chrome accepted a window without an injection pipe
+874-H2	P2	空闲配置保存失败不得提前轮换备份	tests/launch/NativeMigration.cs	Failed idle save rotated the previous backup
+874-H3	P2	目标销毁时释放导航记录	tests/launch/Program.cs	Destroyed targets retained navigation state or evicted the live session
+874-H4	P2	Signal 支持未读后缀的本地化数字	tests/launch/BrowserProfiles.cs	Localized Signal suffix did not respect the unread badge format
+874-H5	P2	比特打开请求只在明确拒绝时重试	tests/launch/BrowserProfiles.cs	BitBrowser response {receipt} caused {count} open requests
+874-H6	P2	移除主题准备中的窗口时清理样式	tests/launch/BrowserProfiles.cs	Removed window retained its theme activation guard
+874-H7	P2	停止或卸载后旧探测不能重新启动本机服务	tests/launch/LocalModelLifecycle.cs	attempted startup after shutdown during port probe
+874-H8	P0	右键菜单指定的资料页不得打开在其他账号	tests/launch/DataPageOwnership.cs	过期或不完整的窗口请求打开了其他分身资料页
+874-T1	P2	异步运行时请求和来源不能被调用者事后改写	tests/e2e/runtime-queue.cjs	each queued call must keep its own payload and sender
+874-U1	P2	旧下载回执不能覆盖新版本且已有下载不能丢失	tests/e2e/settings-layout.cjs	late progress replaced the latest update
+874-U2	P2	延迟解码不覆盖后来保存的壁纸	tests/e2e/personalization.cjs	late wallpaper import replaced a newer choice
+874-G1	P3	丢失或变换站点样本时拒绝性能比较	tests/performance-budget.cjs	assert.throws(()=>gate(pairs),/route coverage/);
+874-S14	P0	按住快捷回复时切换会话不得向新收件人发送	tests/e2e/held-reply.cjs	held quick reply submitted to the next chat
+874-H9	P1	拖动辅助进程退出必须结束当前拖动	tests/launch/WindowReady.cs	守护退出未结束拖动
+874-T2	P1	两次提示词展开失败仍能接受新翻译	tests/e2e/prompt-budget.cjs	two rejected prompt expansions release both translation slots
+874-T3	P2	接近上限的回复术语备份可原样恢复	tests/e2e/replies-import.cjs	assert.deepEqual(writes[2].next,library);
+874-U3	P2	锁屏后隐藏原有弹窗提示和迟到的异步提示	tests/e2e/settings-layout.cjs	locked:false,late:false,pin:true,after:true
+874-G2	P3	构建检查纳入网页桥面板关闭与重试回归	tests/panel-services.mjs	closing the pipe settles pending calls
+874-G3	P3	英文单位不能匹配普通单词以及不同量级的容量	tests/test_eval_score.py	test_liter_unit_is_not_part_of_bottle
+874-G4	P3	模型配置缺项必须体现在评测报告和摘要中	tests/test_eval_score.py	test_variant_report_discloses_missing_systems
+874-G5	P3	翻译评测各组和报告使用同一来源	tests/release-version.cjs	translation report and both workers share the resolved source revisions
+874-G6	P3	缺少任一媒体格式不能报告转码验证通过	tests/media-format.cjs	media smoke requires every input format before reporting a pass
+874-G7	P3	重开 Signal 入口必须对新查询实际比较工作区	tests/e2e/signal-entry.cjs	reopened.length > 0 && reopened.every
+874-H10	P1	缺失 Signal 目录时升级中断仍恢复旧程序	installer/Test-RunningUpgrade.ps1	Host-only installation must save and restore
+874-H11	P2	未显示的窗口直接释放时归还自定义图标	tests/launch/Program.cs	owned icon kept alive after direct dispose
+874-U4	P2	网络读取超时不误报为磁盘或权限错误	tests/launch/TransportChecks.cs	Download timeout, transport and file errors must be distinct
+874-C5	P2	客户整表超限导入不能解码或覆盖旧表	tests/e2e/crm-no-loss.cjs	CRM oversized backup refused before decode or replacement
+874-C6	P2	切至后台后停止排队的客户摘要扫描	tests/e2e/crm-no-loss.cjs	CRM cancels deferred scans on hide
+874-S15	P2	多行编辑不重复压缩高度且按实际可用宽度重新排版	tests/e2e/composer-render.cjs	width, font and text independently invalidate wrapped lines
+874-B8	P3	端口切换时提示实际探测端口	tests/signal-panel-store/CdpTests.cs	port switch invalidates response and names the attempted port
+874-B9	P2	网页桥会话列表变动按帧合并	tests/e2e/signal-translation-panels.cjs	Signal list mutation bursts use one visible frame
+874-T4	P2	隐藏页暂停非必要样式轮询	tests/patch-inject.cjs	background sweep does not walk styles
+874-S16	P2	安全框覆盖时减少重复绘制表情，暂停后恢复网站显示	tests/e2e/composer-render.cjs	covered editor avoids duplicate color glyphs
+874-G8	P2	旧版增长须公开且新版双机逐一满足内存目标	tests/stability-registry.cjs	paired soak records old growth
+874-G9	P3	模拟自动检查时保持下载版本与最新正式版一致	tests/e2e/settings-layout.cjs	periodic check retains the current verified installer

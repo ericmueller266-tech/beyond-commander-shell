@@ -160,6 +160,51 @@ function control(value=''){
     }});
 }
 {
+  // Dispatch the capture phase as well as the final action. The same button
+  // stays mounted when the translation replaces its source under the pointer.
+  const results={};
+  for(const kind of ['draft','caption','emptyReply','emptyStable']){
+    const input=control('说明'),caption=control(kind.startsWith('empty')?'':'说明'),button=control(),gif=control();
+    const state={activeId:'fixture',composerId:'fixture',pendingAttachments:[],replyTo:{messageId:'one'}};
+    const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
+    const reply=Promise.withResolvers();
+    const ctx=vm.createContext({input,caption,button,gif,document,state,HTMLTextAreaElement:Textarea,
+      configRev:1,confirmed:null,epoch:1,busy:false,composing:false,imeUntil:0,draftStatus:{},
+      cfg:{draft:'edge',lang:'en',profiles:{edge:{name:'Edge'}},reverse:'off'},
+      snap:()=>({text:input.value,id:state.activeId,epoch:1}),isSameDraft,chineseProblem,
+      shortcutEnabled:()=>false,productivity:{isOpen:()=>false},needsReview:()=>false,reviewGuard:()=>false,
+      translateText:()=>reply.promise,writeDraft:value=>{input.value=value;},isAIProvider:()=>false,
+      nativeVariant:()=>'',toast(){},setTimeout(){},clearTimeout(){},updateUndo(){}});
+    const gate=vm.runInContext(guards+'\n'+draftCode+'\n'+gateCode+'\nsignalInputGate()',ctx);
+    const release=vm.runInContext('protectCaption(caption,[gif])',ctx);
+    const target=kind==='draft'?button:gif;
+    const gesture={button:0,pointerId:1,currentTarget:target,detail:1};
+    const down=()=>target.fire('pointerdown',gesture);
+    const up=async()=>{
+      await target.fire('pointerup',gesture);
+      const click=await target.fire('click',gesture);
+      return !click.stopped && (kind==='draft'?gate.authorize(click)&&!gate.beforeSend():release(click));
+    };
+    if(kind.startsWith('empty')){
+      if(kind==='emptyReply')state.replyTo={messageId:'another'};
+      await down();results[kind]=await up();
+    }else{
+      const translating=kind==='draft'?ctx.translateDraft():caption.fire('keydown');
+      await down();
+      reply.resolve('Caption');
+      await translating;
+      assert.equal((kind==='draft'?input:caption).value,'Caption');
+      results[kind]=await up();
+      if(!results[kind]){
+        await down();
+        assert.equal(await up(),true,'a fresh press must confirm the visible translation '+kind);
+      }
+    }
+  }
+  assert.deepEqual(results,{draft:false,caption:false,emptyReply:false,emptyStable:true});
+  console.log('PASS Signal press before translation, fresh confirmation and captionless reply identity');
+}
+{
   const {TranslationScheduler}=await load('public/translation-scheduler.js');
   const scheduler=new TranslationScheduler({limit:1});
   const translateCode=ui.slice(ui.indexOf('async function translateText('),ui.indexOf('let draftRequest=0;'));
@@ -653,4 +698,96 @@ console.log('PASS Signal translation bar and independent panel layout');
   assert.equal(context.cfg.defaultSendMode,'shortcut');
   assert.equal(context.cfg.chatSendModes.first,'quick');
   console.log('PASS Signal global defaults preserve conversation language, provider and send mode');
+}
+
+// Release each real packaged handler's asynchronous dependency explicitly.
+// The image dialog has already closed by the time its bytes are encoded.
+{
+  const section=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
+  const observed={};
+  {
+    const input=control('Retry edit'),button=control();
+    const state={activeId:'test',composerId:'test',pendingAttachments:[],editing:{messageId:'m1'}};
+    const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
+    const ctx=vm.createContext({input,document,state,button,HTMLTextAreaElement:Textarea,configRev:1,confirmed:null,
+      composing:false,imeUntil:0,busy:false,applyingDraft:false,draftRequest:0,draftStatus:{},
+      productivity:{isOpen:()=>false},needsReview:()=>false,reviewGuard:()=>false,
+      toast(){},isSameDraft,chineseProblem,snap:()=>({text:input.value,id:state.activeId,epoch:1})});
+    const gate=vm.runInContext(guards+'\n'+gateCode+'\nsignalInputGate()',ctx);
+    const click={type:'click',isTrusted:true,detail:1,currentTarget:button};
+    for(const body of ['','Retry edit']){
+      ctx.caption=control(body);
+      const approve=vm.runInContext('protectCaption(caption,[button])',ctx);
+      observed[body?'gifWithEdit':'gifEmptyEdit']=approve(click);
+    }
+    const attempt=()=>gate.authorize(click)&&!gate.beforeSend();
+    observed.first=attempt();
+    observed.replay=!gate.beforeSend();
+    state.sending=true;
+    observed.busy=attempt();
+    state.sending=false;
+    observed.retry=attempt();
+    state.editing.messageId='other';
+    observed.wrongEdit=attempt();
+  }
+  const input=Object.assign(new EventTarget(),{value:'First revision'});
+  const state={activeId:'test',composerId:'test',editing:{messageId:'m1',original:'Original'}};
+  const edits=[];
+  let ack;
+  const edit=vm.createContext({state,$:q=>q==='#composerInput'?input:{classList:{add(){}}},
+    requireSendTarget:()=>true,blockChinese:()=>false,parseFormatting:text=>({text}),
+    validateOutgoingDraft:()=>true,rowByMid:()=>null,scheduleRefreshActive(){},updateSendEnabled(){},
+    restoreComposerDraft(){input.value='Parked draft';},toast(){},
+    api:(path,{body})=>{edits.push([path,JSON.parse(body).text]);return new Promise(done=>{ack=done;});}});
+  vm.runInContext(section('function cancelEdit(', '// ----- delete -----'),edit);
+  const first=edit.submitEdit();
+  input.value='Original';
+  ack({ok:true});
+  await first;
+  observed.afterEdit=[input.value,state.editing?.messageId];
+  if(state.editing){
+    const next=edit.submitEdit();
+    ack({ok:true});
+    await next;
+  }
+  observed.edits=edits;
+  observed.afterSave=input.value;
+
+  const mediaCode=section('const editingAttachmentIds =','function removePending(')+manual;
+  for(const change of ['encode','park','other']){
+    const item={id:1,fileName:'before.png',contentType:'image/png',base64:'AQID'};
+    const state={activeId:'test',composerId:'test',conversations:[],pendingAttachments:[item]};
+    const conversationDrafts=new Map(),sent=[],revoked=[];
+    let finish;
+    const ctx=vm.createContext({state,conversationDrafts,File,atob,MAX_PENDING_FILE_BYTES:1024,fileReads:new Map(),
+      editImage:async()=>new File(['edited'],'after.png',{type:'image/png'}),
+      readFileAsBase64:()=>new Promise(done=>{finish=done;}),imageDims:async()=>({width:1,height:1,url:'new'}),
+      renderPending(){},updateSendEnabled(){},revokePreview:file=>revoked.push(file.fileName),toast(){},
+      workspaceTools:{authorize:()=>true},typingReady:true,
+      liveSync492:{snapshot:()=>({transport:'open',status:'ready',desktop:'online'})},
+      sendMessage(){sent.push(state.pendingAttachments[0].fileName);}});
+    vm.runInContext(mediaCode,ctx);
+    const pending=ctx.editPendingImage(item);
+    await new Promise(done=>setImmediate(done));
+    assert.equal(typeof finish,'function');
+    const gesture={type:'click',isTrusted:true,detail:1};
+    if(change==='encode')ctx.handleSendGesture(gesture);
+    else{
+      conversationDrafts.set('test',{attachments:[item]});
+      if(change==='park'){state.editing={messageId:'m1'};state.pendingAttachments=[];}
+      else{state.activeId=state.composerId='second';state.pendingAttachments=[{id:2,fileName:'other.png'}];ctx.handleSendGesture(gesture);}
+    }
+    finish('BAUG');
+    await pending;
+    if(change==='encode')ctx.handleSendGesture(gesture);
+    observed[change]=[sent,revoked,conversationDrafts.get('test')?.attachments[0].fileName??null];
+  }
+  const path='/api/conversations/test/messages/m1/edit';
+  assert.deepEqual(observed,{
+    gifWithEdit:false,gifEmptyEdit:false,first:true,replay:false,busy:false,retry:true,wrongEdit:false,
+    afterEdit:['Original','m1'],edits:[[path,'First revision'],[path,'Original']],afterSave:'Parked draft',
+    encode:[['after.png'],['before.png'],null],park:[[],['before.png'],'after.png'],
+    other:[['other.png'],['before.png'],'after.png']
+  });
+  console.log('PASS Signal delayed edit receipts, pending image replacement and parked attachments');
 }

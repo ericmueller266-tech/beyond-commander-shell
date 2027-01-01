@@ -1,4 +1,4 @@
-    let refreshVersion=0;
+    let refreshVersion=0, activeRecordEditor=null;
     async function refresh() {
         const version=++refreshVersion;
         stopTimer();
@@ -8,6 +8,7 @@
         if(version!==refreshVersion)return;
 
         const displayName = getCurrentName();
+        activeRecordEditor=null;
         body.textContent = '';
 
         if (!displayName) {
@@ -56,9 +57,9 @@
             key: displayName, base: normalizeContact(loadAll()[displayName]),
             contact: normalizeContact(loadAll()[displayName]),
             dirty: false, dirtyFields: new Set(),
-            editing: {}, newRecord: drafts.get(displayName) || ''
+            editing: {}, recordWrites: new Map(), newRecord: drafts.get(displayName) || '', recordRevision: 0
         };
-        for(const [key,old] of sessions)if(key!==displayName&&!old.dirty&&!old.saving&&!old.newRecord&&!Object.keys(old.editing).length)sessions.delete(key);
+        for(const key of sessions.keys())if(key!==displayName)discardIdleSession(key);
         sessions.set(displayName,s);
         if (CRM_SITE==='wa' && displayLabel && isObj(loadAll()[displayLabel])) {
             const old=make('button','关联旧版同名资料（需确认）',body);old.className='crm-btn small secondary';old.type='button';
@@ -101,26 +102,43 @@
         const draftBox = make('textarea', null, composer);
         draftBox.placeholder = '填写本次跟进内容…';
         draftBox.value = s.newRecord || '';
+        draftBox.addEventListener('compositionstart', () => { s.recordRevision++; });
         draftBox.addEventListener('input', () => {
+            s.recordRevision++;
             s.newRecord = draftBox.value;
             if (draftBox.value) drafts.set(s.key, draftBox.value); else drafts.delete(s.key);
             reportStatus();
         });
         const addBtn = make('button', '添加记录', composer);
         addBtn.type = 'button'; addBtn.className = 'crm-btn';
+        // Reopening the panel replaces both controls. Keep a single live view,
+        // never a reference to a detached editor in each contact's session.
+        activeRecordEditor={session:s,draftBox,addBtn,renderRecords,updateRecordControls};
+        addBtn.disabled=!!s.adding;
         addBtn.addEventListener('click', async () => {
-            if(addBtn.disabled)return;addBtn.disabled=true;
-            try {
+            if(s.adding || activeRecordEditor?.addBtn!==addBtn)return;
             const content = draftBox.value.trim();
             if (!content) return;
             const rec = { time: Date.now(), content, id: newId() };
-            const updated = await mutateContact(s.key, ct => { ct.records.unshift(rec); },s.base);
-            if (!updated) return;
-            rememberRecord(s,updated,rec.id);
-            if(draftBox.value.trim()===content){draftBox.value = ''; s.newRecord = ''; drafts.delete(s.key);}
-            filter.value = '';
-            renderRecords(); reportStatus();
-            } finally {addBtn.disabled=false;}
+            const revision=s.recordRevision;
+            s.adding=addBtn.disabled=true;
+            try {
+                const updated = await mutateContact(s.key, ct => { ct.records.unshift(rec); },s.base);
+                if (!updated) return;
+                rememberRecord(s,updated,rec.id);
+                const view=activeRecordEditor?.session===s ? activeRecordEditor : null;
+                // A newly typed draft can have the same text as the submitted one.
+                if(s.recordRevision===revision && sessions.get(s.key)===s){
+                    s.newRecord = ''; drafts.delete(s.key);
+                    if(view)view.draftBox.value='';
+                }
+                if(view?.addBtn===addBtn)filter.value='';
+                view?.renderRecords();
+                reportStatus();
+            } finally {
+                s.adding=addBtn.disabled=false;
+                if(activeRecordEditor?.session===s)activeRecordEditor.addBtn.disabled=false;
+            }
         });
 
 // #include crm/contact/filter.js
@@ -130,6 +148,5 @@
 // #include crm/contact/backup.js
 
         reportStatus();
-        clock();
-        timeInterval = setInterval(clock, 1000);
+        startTimer();
     }

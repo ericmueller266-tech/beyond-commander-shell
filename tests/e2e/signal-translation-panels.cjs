@@ -121,6 +121,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
           if(url==='/api/workspace')return {account:'test'};
           if(url==='/api/translate'){
             const data=JSON.parse(opts.body);
+            if(data.text==='核对正文'||data.text==='核对配文')
+              return new Promise(resolve=>{window.releaseGesture=()=>resolve({text:'Review'});});
             return data.provider==='openai'?{text:'Retry OK',trail:['openai：模型没有翻译，而是回答或拒绝了这条消息']}:{text:'Revised'};
           }
           if(url.startsWith('/api/local-info?'))return new Promise((resolve,reject)=>cityQueries.push({url,resolve,reject}));
@@ -591,6 +593,48 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     assert.equal(await input.inputValue(),'Keep this draft 😄');
     assert.equal(await page.evaluate(()=>sent.length),5);
     console.log('PASS Signal Web edit, cancel, switch, restore and save');
+    // The fixture loads the packaged workspace without the outer app. Bind
+    // the same final callbacks to real controls and force a response mid-press.
+    await page.evaluate(()=>{
+      const {tools}=workspaceFixture;
+      window.confirmedGestures=[];
+      const send=document.querySelector('#sendBtn');
+      send.disabled=false;
+      send.addEventListener('click',event=>{
+        if(tools.authorize(event) && !tools.beforeSend())confirmedGestures.push('draft');
+      });
+      const preview=document.createElement('div');
+      preview.id='gesture-preview';
+      preview.style.cssText='position:fixed;left:20px;top:20px;z-index:2147483647;background:white';
+      preview.innerHTML='<input class="gif-caption" id="gesture-caption"><button type="button">GIF</button>';
+      document.body.append(preview);
+      const button=preview.querySelector('button');
+      const approve=tools.protectCaption(preview.querySelector('input'),[button]);
+      button.onclick=e=>{if(approve(e))confirmedGestures.push('caption');};
+    });
+    const confirmed=[];
+    for(const [kind,source,selector,target] of [
+      ['draft','核对正文','#composerInput','#sendBtn'],
+      ['caption','核对配文','#gesture-caption','#gesture-preview button']
+    ]){
+      const box=page.locator(selector),button=page.locator(target);
+      await page.evaluate(()=>window.releaseGesture=null);
+      await box.fill(source);
+      await box.press('Enter');
+      await page.waitForFunction(()=>!!window.releaseGesture);
+      await button.hover();
+      await page.mouse.down();
+      await page.evaluate(()=>window.releaseGesture());
+      await page.waitForFunction(sel=>document.querySelector(sel).value==='Review',selector);
+      assert(await button.evaluate(n=>n.matches(':hover')),kind+' held control moved');
+      await page.mouse.up();
+      assert.deepEqual(await page.evaluate(()=>confirmedGestures),confirmed,kind+' release confirmed unseen content');
+      await button.click();
+      confirmed.push(kind);
+      assert.deepEqual(await page.evaluate(()=>confirmedGestures),confirmed,kind+' fresh confirmation');
+    }
+    await page.locator('#gesture-preview').evaluate(n=>n.remove());
+    console.log('PASS Signal held pointer cannot confirm draft or caption before review');
     await page.setViewportSize({width:1000,height:720});
     await page.evaluate(async()=>{
       const {editImage}=await import('/image-editor.js');
@@ -681,6 +725,7 @@ async function checkSignalWebSend(browser,origin){
   const sample=path.join(temp,'sample.txt');
   page.setDefaultTimeout(5000);
   const errors=[],requests=[],typing=[];
+  const edits=[],editUrl=origin+'/api/conversations/b/messages/previous/edit';
   const conversations=['a','b'].map(id=>({id,title:'Thread '+id,isMe:true,type:'direct'}));
   page.on('pageerror',e=>errors.push(e.message));
   let pending;
@@ -697,6 +742,10 @@ async function checkSignalWebSend(browser,origin){
       timestamp:Date.now()-1000,attachments:[],reactions:[]
     }]:[]};
     if(action==='typing'){typing.push([id,request.postDataJSON().isTyping]);json={ok:true};}
+    if(request.url()===editUrl){
+      edits.push(request.postDataJSON().text);
+      json=pending?await pending.promise:{ok:true};
+    }
     if(action==='send'){
       const body=request.postDataJSON();
       requests.push([id,body.expectedConversationId,body.text]);
@@ -710,6 +759,27 @@ async function checkSignalWebSend(browser,origin){
       const state=window.BTSignalSync492?.snapshot();
       return state?.transport==='open' && state.status==='ready' && state.desktop==='online';
     });
+    const scans=await page.evaluate(async()=>{
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await frame();
+      const list=document.getElementById('conversationList');
+      let count=0;
+      const original=document.querySelectorAll;
+      document.querySelectorAll=function(selector){
+        if(selector==='.conv-preview[data-peek-id]')count++;
+        return original.call(this,selector);
+      };
+      try{
+        for(let i=0;i<16;i++){
+          const marker=document.createComment('row change');
+          list.append(marker);marker.remove();
+          await Promise.resolve();
+        }
+        await frame();
+        return count;
+      }finally{delete document.querySelectorAll;}
+    });
+    assert.equal(scans,1,'Signal list mutation bursts use one visible frame');
     const input=page.locator('#composerInput'),send=page.locator('#sendBtn'),trigger=page.locator('#replyClockBtn');
     const focused=element=>element.evaluate(n=>document.activeElement===n);
     const open=async id=>{
@@ -796,7 +866,7 @@ async function checkSignalWebSend(browser,origin){
     await page.evaluate(()=>{
       const read=FileReader.prototype.readAsDataURL;
       FileReader.prototype.readAsDataURL=function(file){
-        if(file.name!=='sample.txt')return read.call(this,file);
+        if(!['sample.txt','手机截屏.png'].includes(file.name))return read.call(this,file);
         window.finishRead=()=>{delete window.finishRead;read.call(this,file);};
       };
     });
@@ -852,6 +922,70 @@ async function checkSignalWebSend(browser,origin){
     assert.equal(requests.length,5,'a synthetic change cannot authorize the previous caption');
     assert.equal(await input.inputValue(),'Another caption');
     console.log('PASS Signal synthetic file selection does not revalidate an existing caption');
+    await tray.locator('.attach-prev-remove').click();
+    await input.fill('');
+    await input.press('ArrowUp');
+    await page.locator('#editBanner').waitFor();
+    await page.locator('#gifBtn').click();
+    await toast('请先结束消息编辑');
+    assert.equal(await page.locator('.gif-overlay').count(),0);
+    await page.locator('#bt-rail [data-bt-action=more]').click();
+    await page.locator('#bt-more-tools').getByText('18禁',{exact:true}).click();
+    assert.equal(await page.locator('.gif-overlay').count(),0);
+    assert.equal(await input.inputValue(),'Earlier message');
+    await input.fill('First revision');
+    pending=Promise.withResolvers();
+    await Promise.all([page.waitForRequest(editUrl),input.press('Enter')]);
+    await input.fill('Earlier message');
+    pending.resolve({ok:true});
+    await toast('新的修改已保留');
+    pending=undefined;
+    assert.equal(await input.inputValue(),'Earlier message');
+    assert.equal(await page.locator('#editBanner').isVisible(),true);
+    await Promise.all([page.waitForRequest(editUrl),send.click()]);
+    await page.locator('#editBanner').waitFor({state:'hidden'});
+    assert.deepEqual(edits,['First revision','Earlier message']);
+    assert.equal(await input.inputValue(),'');
+    assert.equal(requests.length,5,'an edit cannot turn into a new message');
+    console.log('PASS Signal delayed edit receipt keeps a newer edit, including reverting to the original');
+    await input.press('ArrowUp');
+    await page.locator('#editBanner').waitFor();
+    await input.fill('Retry this edit');
+    pending=Promise.withResolvers();
+    await Promise.all([page.waitForRequest(editUrl),send.click()]);
+    pending.resolve({ok:false,error:'offline'});
+    await toast('编辑失败');
+    pending=undefined;
+    assert.equal(await input.inputValue(),'Retry this edit');
+    await Promise.all([page.waitForRequest(editUrl),input.press('Enter')]);
+    await page.locator('#editBanner').waitFor({state:'hidden'});
+    assert.deepEqual(edits,['First revision','Earlier message','Retry this edit','Retry this edit']);
+    assert.equal(requests.length,5);
+    console.log('PASS Signal failed edit retry requires a new gesture and cannot send a GIF from the editor');
+
+    const originalImage=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=360;canvas.height=640;
+      return canvas.toDataURL().split(',')[1];
+    });
+    await upload.setInputFiles({name:'before.png',mimeType:'image/png',buffer:Buffer.from(originalImage,'base64')});
+    await tray.locator('.attach-prev-edit').click();
+    await page.getByRole('button',{name:'苹果截屏'}).click();
+    await page.getByRole('dialog',{name:'手机截屏'}).getByText('插入聊天框').click();
+    await page.waitForFunction(()=>typeof window.finishRead==='function');
+    await input.press('Enter');
+    await toast('正在读取附件');
+    await send.click();
+    assert.equal(requests.length,5,'do not send the original while the edited image is still encoding');
+    await page.evaluate(()=>window.finishRead());
+    await tray.getByText('手机截屏.png',{exact:true}).waitFor();
+    const [imagePost]=await Promise.all([page.waitForRequest(origin+'/api/conversations/b/send'),send.click()]);
+    await waitForResponses(6);
+    const images=imagePost.postDataJSON().attachments;
+    assert.equal(images.length,1);
+    assert.ok(images[0].base64 && images[0].base64!==originalImage,'only the newly encoded image can leave');
+    assert.deepEqual(requests.slice(5),[['b','b','']]);
+    console.log('PASS Signal native image editor blocks both sends during encoding and releases the edited image once');
     assert.deepEqual(errors,[]);
   }catch(error){
     console.error('Signal full app',errors,requests,typing,await page.evaluate(()=>[document.activeElement?.id,window.BTSignalSync492?.snapshot(),sessionStorage.getItem('sb.recipientTrace.v1')]));

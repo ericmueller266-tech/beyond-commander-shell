@@ -24,7 +24,7 @@ const UI = path.resolve(process.argv[2]);
       impl.copyText=async url=>{window.manualActions.push(['copy',url]);return !window.failManual;};
       impl.releaseDownload=async build=>{window.downloaded=build;return window.job={phase:'download',bytes:63*1366213,total:100*1366213,build};};
       impl.releaseInstall=async build=>{window.installed=build;return window.job={phase:'install',build};};
-      impl.releaseProgress=async()=>window.job;
+      impl.releaseProgress=async()=>window.progressProbe?.promise ?? window.job;
       impl.releaseCancel=async()=>{window.job={phase:'cancelled'};return true;};
       impl.releaseNotes=async seen=>{if(seen){window.seen=seen;window.notice='';}return window.notice||'';};
       impl.downloadFolder=async reset=>({path:reset?'':'D:/client files'});
@@ -56,6 +56,24 @@ const UI = path.resolve(process.argv[2]);
     const notice=page.locator('#modalBody .notice');
     for(const text of ['Shift + Enter','绿色模式下没有翻译和发送保护','下载列表','谷歌小窗','重新载入补丁'])
       assert.ok((await notice.textContent()).includes(text),text);
+    const visibility=await page.evaluate(()=>{
+      const visible=()=>document.getElementById('modalToast')?.checkVisibility({checkVisibilityCSS:true})??false;
+      status('synthetic warning','warn');
+      const before=visible();
+      renderLock({locked:true});
+      const locked=visible();
+      status('delayed result','warn');
+      const late=visible();
+      const pin=document.getElementById('lockPin').checkVisibility({checkVisibilityCSS:true});
+      renderLock({locked:false});
+      status('after unlock','ok');
+      const after=visible();
+      document.getElementById('modalToast').hidden=true;
+      status('');
+      return {before,locked,late,pin,after};
+    });
+    console.log('::notice::Lock screen visibility '+JSON.stringify(visibility));
+    assert.deepEqual(visibility,{before:true,locked:false,late:false,pin:true,after:true});
     await page.locator('#modalActions button').first().click();
     await page.evaluate(()=>{void commanderTour()});
     await page.getByText('下一步',{exact:true}).click();
@@ -174,7 +192,24 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await page.locator('.set-panel').getByText('重试更新',{exact:true}).isVisible(),true);
     await page.evaluate(()=>{document.querySelector('#releaseBanner button').click();return checkCommanderRelease();});
     assert.equal(await page.locator('#releaseBanner').count(),0);
-    await page.evaluate(()=>{window.releaseFixture.latest=512;return checkCommanderRelease();});
+    // A slow startup poll may still refer to a previously prepared build.
+    // An answer for that build must not replace a newer successful check.
+    await page.evaluate(async()=>{
+      window.progressProbe=Promise.withResolvers();
+      const old=pollRelease();
+      window.releaseFixture.latest=512;
+      await checkCommanderRelease();
+      progressProbe.resolve({phase:'ready',build:511});
+      await old;
+      delete window.progressProbe;
+    });
+    assert.equal(await page.evaluate(()=>releaseOffer),512,'late progress replaced the latest update');
+    await page.evaluate(async()=>{
+      window.job={phase:'ready',build:511};
+      await pollRelease();
+    });
+    assert.equal(await page.evaluate(()=>releaseOffer),512,'startup found a superseded installer');
+    assert.equal(await page.locator('.set-panel').getByText('现在安装',{exact:true}).count(),0);
     assert.match(await page.locator('#releaseBanner').textContent(),/67\.0\.512/);
     assert.equal(await page.locator('.set-panel').getByText('更新未完成',{exact:true}).count(),0);
     await page.evaluate(()=>{window.releaseFixture={error:'网络暂时不可用'};});
@@ -187,6 +222,40 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await manual.getByRole('textbox').inputValue(),publicLink);
     assert(await manual.getByRole('textbox').evaluate(n=>n.readOnly && n.selectionEnd-n.selectionStart===n.value.length));
     console.log('PASS official manual download and copy on connection failure, retry and clipboard fallback');
+    await page.evaluate(async()=>{
+      const receipt=Promise.withResolvers();
+      window.releaseFixture=receipt.promise;
+      const checking=checkCommanderRelease(true);
+      window.job={phase:'download',build:512,bytes:1,total:4};
+      await pollRelease();
+      window.progressProbe=Promise.withResolvers();
+      const progress=pollRelease();
+      receipt.resolve({current:510,latest:513});
+      await checking;
+      progressProbe.resolve({phase:'ready',build:512});
+      await progress;
+      delete window.progressProbe;
+    });
+    await page.locator('.set-panel').getByText('现在安装',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>releaseJob.build),512,'ongoing transfer lost its poll');
+    await page.getByRole('button',{name:'稍后安装'}).click();
+    await page.evaluate(()=>checkCommanderRelease());
+    assert.equal(await page.evaluate(()=>releaseOffer),513);
+    assert.equal(await page.locator('.release-confirm').count(),0);
+    // A newly loaded workspace can already have an active host transfer.
+    // Its first progress response may trail the version check.
+    await page.evaluate(async()=>{
+      window.progressProbe=Promise.withResolvers();
+      const progress=pollRelease();
+      await checkCommanderRelease(true);
+      window.job={phase:'download',build:513,bytes:1,total:4};
+      progressProbe.resolve(window.job);
+      delete window.progressProbe;
+      await progress;
+    });
+    assert.equal(await page.evaluate(()=>releaseJob?.phase),'download','startup lost an ongoing transfer after the check');
+    await page.locator('.set-panel').getByText('取消下载',{exact:true}).click();
+    await page.locator('.set-panel').getByText(/已取消下载/).waitFor();
     await page.locator('.set-search').fill('备份');
     const visible = await page.locator('.set-panel:not([hidden]) > .setrow:not([hidden]) > b').allTextContents();
     assert.ok(visible.includes('自动备份') && !visible.includes('主题') && !visible.includes('流畅模式'), 'search: ' + visible.join('|'));
@@ -247,10 +316,17 @@ const UI = path.resolve(process.argv[2]);
     assert.deepEqual(await page.evaluate(()=>[typeof recoveryCenter,typeof healthPanel]),['undefined','undefined']);
     await page.evaluate(() => { void settings(); });
     await nav.getByRole('button', { name:'外观', exact:true }).click();
-    await page.evaluate(() => {
-      showReleaseJob({phase:'verify', build:516});
-      showReleaseJob({phase:'ready', build:516});
+    // A startup check can land during the deferred install prompt. Publish
+    // the same release to the simulated server and to the local downloader.
+    await page.evaluate(async () => {
+      window.releaseFixture={current:510,latest:516};
+      await checkCommanderRelease();
+      showReleaseJob(window.job={phase:'verify', build:516});
+      showReleaseJob(window.job={phase:'ready', build:516});
+      await checkCommanderRelease();
     });
+    assert.deepEqual(await page.evaluate(()=>[releaseOffer,releaseJob?.build,releaseJob?.phase]),
+      [516,516,'ready'],'periodic check retains the current verified installer');
     assert.equal(await page.locator('.release-confirm').count(), 0, '更新完成提示不能放在隐藏的分类里');
     assert.equal(await nav.isVisible(), true, '等待用户完成当前设置');
     await page.keyboard.press('Escape');

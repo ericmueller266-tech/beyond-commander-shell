@@ -26,11 +26,20 @@ function threadIdFor(el) {
 }
 function messageAdapter(site) {
   const rules = site.messages();
-  // 只有聊天地址和 DOM 标识同时存在时才补充范围。联系人、提醒及旧记录的标识保持原样。
+  // 路由可能先于复用的会话节点切换。地址里的收件人和 DOM 编号一致时沿用原键，
+  // 冲突时同时绑定两个编号，避免另一人的草稿和中文发送偏好随旧节点恢复。
   function sessionKey(el, mark) {
-    if (!rules.draftAddress || !threadIdFor(el)) return mark;
-    const address = rules.draftAddress(true);
-    return address ? JSON.stringify([mark, address]) : mark;
+    if (!rules.draftAddress && !rules.draftRoute) return mark;
+    const thread=threadIdFor(el);
+    if (!thread) return mark;
+    if (rules.draftAddress) {
+      const address=rules.draftAddress(true);
+      return address ? JSON.stringify([mark,address]) : mark;
+    }
+    if (!rules.draftRoute.test(location.pathname)) return mark;
+    // All registered draftRoute patterns end in the recipient segment.
+    const id=location.pathname.replace(/\/$/,'').split('/').pop();
+    return id===thread ? mark : JSON.stringify([mark,id]);
   }
   const picker = ['[data-testid*="emoji-picker" i]','[role=dialog][aria-label*="emoji" i]',
     '[role=dialog][aria-label*="表情"]','emoji-picker','[class*="emoji-picker" i]',

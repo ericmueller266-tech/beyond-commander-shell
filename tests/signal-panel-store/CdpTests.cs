@@ -85,6 +85,13 @@ static class CdpTests
             finally { sendLock.Release(); }
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        public void PushLargeBinding(int length) => Push(new JsonObject
+        {
+            ["method"] = "Runtime.bindingCalled",
+            ["params"] = new JsonObject { ["payload"] = new string('x',length) }
+        }).GetAwaiter().GetResult();
+
         public Task Created(JsonObject ctx) => Push(new JsonObject { ["method"] = "Runtime.executionContextCreated", ["params"] = new JsonObject { ["context"] = ctx } });
         public Task Destroyed(int id) => Push(new JsonObject { ["method"] = "Runtime.executionContextDestroyed", ["params"] = new JsonObject { ["executionContextId"] = id } });
 
@@ -224,6 +231,24 @@ static class CdpTests
             Barrier(cdp);
             Check(cdp.IsolatedContextId == 41 && cdp.IsConnected, "cdp: after reload, Signal's new world is picked up");
             Check(disconnects == 0 && connectedEvents == 1, "cdp: reload handled on the same connection (no reconnect)");
+
+            // A long-lived connection should not keep a media-sized frame
+            // alive after decoding. Compare the same warmed process on either
+            // side of a peer disconnect so shared pools are already populated.
+            const int payloadSize = 6 * 1024 * 1024;
+            int received = 0;
+            cdp.Binding += data => Interlocked.Exchange(ref received, ((string)data["payload"]).Length);
+            page.PushLargeBinding(payloadSize);
+            Barrier(cdp);
+            Check(received == payloadSize && (int)cdp.Evaluate("1").Result == 41,
+                "cdp: fragmented media-sized event and subsequent small command arrive intact");
+            long live = GC.GetTotalMemory(forceFullCollection:true);
+            page.Dispose();
+            Check(WaitFor(() => Volatile.Read(ref disconnects) == 1), "cdp: remote socket closed after large frame");
+            cdp.Close();
+            long afterDisconnect = GC.GetTotalMemory(forceFullCollection:true);
+            Check(live - afterDisconnect < payloadSize / 2,
+                $"cdp: idle connection releases large frame before disconnect, live={live}, closed={afterDisconnect}, delta={live-afterDisconnect}");
         }
 
         // ---- 没有叫 Electron Isolated Context 的环境（Signal 将来改名）----
@@ -443,7 +468,9 @@ static class CdpTests
                     return Task.FromResult(new JsonArray(Target("file:///signal/background.html","ws://127.0.0.1:9557/devtools/page/T")).ToJsonString());
                 };
                 try{dynamicPort.FindRendererTarget().GetAwaiter().GetResult();Check(false,"port switched mid-probe");}
-                catch(CdpException){Check(true,"cdp: port switch during discovery invalidates response");}
+                catch(CdpException e){
+                    Check(e.Message.Contains("not found on port 9556."),"cdp: port switch invalidates response and names the attempted port");
+                }
                 dynamicPort.FetchJson=(_,_)=>{Interlocked.Increment(ref attempts);return Task.FromResult("[]");};
                 int before=attempts;
                 dynamicPort.Start();

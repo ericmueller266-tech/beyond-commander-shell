@@ -68,7 +68,7 @@ body.rail .tool { border-color: transparent; background: none; }
 .lock-help .btn-row { justify-content: center; }
 .lock-forgot { position: absolute; right: 18px; bottom: 14px; padding: 4px 6px; border: 0; background: none; color: var(--ink-3); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .lock-forgot:hover { color: var(--ink); }
-body.locked .side, body.locked .main, body.locked .modal-root, body.locked .cm { visibility: hidden; }
+body.locked .side, body.locked .main, body.locked .modal-root, body.locked .modal-toast, body.locked .cm { visibility: hidden; }
 
 /* PIN：6 个格子，输一位亮一个圆点；当前格描边 */
 .pin { position: relative; display: flex; gap: 10px; cursor: text; }

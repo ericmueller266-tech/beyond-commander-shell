@@ -29,7 +29,9 @@ def main():
     items = load_items()
     recs = load_results(a.results, "hymt-v-*.jsonl")
     comet = load_comet(a.results, "comet-hymt-v-*.json")
-    systems = [s for s in ["hymt-" + k for k in NAMES] if s in recs]
+    expected = ["hymt-" + k for k in NAMES]
+    systems = [s for s in expected if s in recs]
+    missing = [s for s in expected if s not in recs]
     common = sorted(set.intersection(*[set(recs[s]) for s in systems])) if systems else []
     rows, lines = [], []
     for s in systems:
@@ -50,8 +52,10 @@ def main():
         rows.append(row)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "summary.json"), "w", encoding="utf-8") as f:
-        json.dump({"common_items": len(common), "rows": rows}, f, ensure_ascii=False, indent=1)
+        json.dump({"common_items": len(common), "missing_systems": missing, "rows": rows}, f, ensure_ascii=False, indent=1)
     lines.append("# 混元配置对比（自动指标，未经人工校对）\n")
+    if missing:
+        lines.append("**配置不完整**，以下系统没有结果，仅展示已收到系统的交集。\n\n" + "、".join(missing) + "\n")
     lines.append("同一批 %d 道题、同一份产品代码；COMET-22 越高越好（0–1），chrF++ 越高越好（0–100）。\n" % len(common))
     lines.append("| 配置 | 翻出来 | COMET | chrF++ | 耗时中位 | 耗时 P90 | 采样内存最大值 |")
     lines.append("|---|---|---|---|---|---|---|")

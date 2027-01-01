@@ -425,19 +425,28 @@ internal static partial class Core
         var saved=config;
         config=new Config{downloadFolder=Path.GetTempPath()};
         Cdp client=null;
-        client=new Cdp(raw=>client.Receive(J.Stringify(new{id=(int)J.Parse(raw)["id"],result=new{}})));
+        client=new Cdp(raw=>{
+            var request=J.Parse(raw);
+            string sessionId="nav-"+J.S(request["params"],"targetId");
+            client.Receive(J.Stringify(new{id=(int)request["id"],result=new{sessionId}}));
+        });
         const string live="repair-live";
         try {
             await followTheme(client,"fixture",true);
             var at=Now;
             injectRepairs[live]=at;
             guardMisses[live]=1;
+            var current=navSession(client,live);
+            client.checkedGeminiPins.Add(live);
             client.pages.Add("old-session");
             client.pageTarget["old-session"]=live;
             client.Receive(J.Stringify(new{method="Target.detachedFromTarget",@params=new{sessionId="old-session",targetId=live}}));
             int repairs=injectRepairs.Count, misses=guardMisses.Count;
             for(int i=0;i<256;i++){
                 string targetId="repair-closed-"+i;
+                if(await navSession(client,targetId)!="nav-"+targetId)
+                    throw new Exception("Missing navigation session");
+                client.checkedGeminiPins.Add(targetId);
                 injectRepairs[targetId]=at;
                 guardMisses[targetId]=2;
                 client.Receive(J.Stringify(new{method="Target.targetDestroyed",@params=new{targetId}}));
@@ -446,6 +455,9 @@ internal static partial class Core
                 throw new Exception("destroyed targets retained repair state");
             if(injectRepairs[live]!=at||guardMisses[live]!=1)
                 throw new Exception("session detach reset the live target cooldown");
+            Console.WriteLine($"Target churn: {client.navSess.Count} sessions and {client.checkedGeminiPins.Count} pin checks after 256 closures, one target still live");
+            if(client.navSess.Count!=1 || navSession(client,live)!=current || !client.checkedGeminiPins.SetEquals([live]))
+                throw new Exception("Destroyed targets retained navigation state or evicted the live session");
         } finally {
             client.Close();config=saved;injectRepairs.Remove(live);guardMisses.Remove(live);
         }
@@ -1483,7 +1495,16 @@ internal static partial class Core
             File.WriteAllText(marker,"default");
             win.RefreshWindowIcon(iconDir.FullName,original);
             if(win.Icon==custom||win.Icon==null||SendMessageW(win.Handle,0x7f,1,0)!=win.Icon.Handle)throw new Exception("icon reset missed");
+            using var unopened=new MainForm(640,480,false);
+            unopened.RefreshWindowIcon(iconDir.FullName,original);
+            var owned=unopened.Icon;
+            if(owned==null || owned.Handle==IntPtr.Zero)throw new Exception("missing unopened window icon");
+            unopened.Dispose();
+            try {
+                if(owned.Handle!=IntPtr.Zero)throw new Exception("owned icon kept alive after direct dispose");
+            } catch(ObjectDisposedException) { }
             Console.WriteLine("PASS live window icon and reset without activation");
+            Console.WriteLine("PASS unopened window icon released on direct dispose");
         }finally{win.RefreshWindowIcon();iconDir.Delete(true);}
     }
 
@@ -1692,9 +1713,12 @@ internal static partial class Core
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
-        if(args is ["--window-ready"]){CheckWindowReady().GetAwaiter().GetResult();return 0;}
-        if(args is ["--config-recovery"]){CheckConfigRecovery();return 0;}
-        if(args is ["--client-fixture", var clientToken])
+        if(args is ["--model-fixture", var root]){CheckModelLifecycle(root).GetAwaiter().GetResult();return 0;}
+        if(args is ["--model-lifecycle"]){RunModelFixture();return 0;}
+        if(args is ["--window-ready"]){RunModelFixture();CheckWindowReady().GetAwaiter().GetResult();return 0;}
+        if(args is ["--config-recovery"]){CheckConfigRecovery();IdleConfigSaver.CheckResponsive();return 0;}
+        if(args is ["--chrome-recovery"]){CheckChromeRecovery().GetAwaiter().GetResult();return 0;}
+        if(args is ["--client-fixture", var clientToken, ..])
         {
             using var done = EventWaitHandle.OpenExisting(clientToken);
             return done.WaitOne(15000) ? 0 : 1;

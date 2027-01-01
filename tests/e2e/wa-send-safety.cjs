@@ -431,11 +431,37 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       if(scenario==='ime')assert.equal(await box.innerText(),english,'IME suffix Enter translates without auto-send');
     }
 
+    // The legacy in-footer editor keeps its Save button during translation.
+    // Releasing a press started on the old body must not confirm the result.
+    {
+      await start('en',english,'edge','quick');
+      const fetch=hooks.fetch;
+      let resume;
+      const paused=new Promise(resolve=>{resume=resolve;});
+      hooks.fetch=async d=>{await paused;return fetch(d);};
+      await box.press('Enter');
+      await page.locator('#ct-toast').filter({hasText:'正在翻译'}).waitFor();
+      await send.hover();
+      await page.mouse.down();
+      resume();
+      await page.locator('#ct-toast').filter({hasText:'已替换'}).waitFor();
+      await page.mouse.up();
+      await page.waitForTimeout(950);
+      assert.deepEqual(await page.evaluate(()=>sent),[],'held native edit confirmed unseen translation');
+      assert.equal(await box.innerText(),english);
+      await send.click();
+      await page.waitForFunction(()=>sent.length>0);
+      await expectSent('fresh click confirms translated native edit',[english]);
+    }
+
     for (const [scenario,recheck] of [
-      ...['disconnect','quote','quote restored','space','stale model','different recipient'].map(name=>[name,false]),
-      ...['quote restored','space','stale model','different recipient'].map(name=>[name,true])
+      ...['disconnect','quote','quote restored','quote emoji','space','stale model','different recipient'].map(name=>[name,false]),
+      ...['quote restored','quote emoji','space','stale model','different recipient'].map(name=>[name,true])
     ]){
       await start('en',english);
+      if(scenario==='quote emoji')await page.locator('[data-testid=reply-context]').evaluate(n=>{
+        n.innerHTML='<img class="emoji" alt="👍🏻">';
+      });
       if(recheck){
         await box.fill('Checking in');
         await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
@@ -447,6 +473,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
           await page.evaluate(scenario=>{
             const n=document.querySelector('#box');
             if(scenario==='quote')document.querySelector('[data-testid=reply-context]').dataset.replyTo='changed';
+            if(scenario==='quote emoji')document.querySelector('[data-testid=reply-context] img').alt='👎🏽';
             if(scenario==='quote restored'){
               const reply=document.querySelector('[data-testid=reply-context]');
               reply.dataset.replyTo='another';
@@ -528,6 +555,15 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       await page.waitForTimeout(300);
       await expectSent(lang+' explicit review',[output]);
     }
+    await start('zh-CN',source);
+    await page.locator('[data-testid=reply-context]').evaluate(n=>n.remove());
+    await page.locator('#main [data-id]').evaluate(n=>n.removeAttribute('data-id'));
+    await page.locator('#bt-rail .bt-rail-brand svg').waitFor({state:'attached'});
+    await box.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'会话尚未确认'}).waitFor();
+    await send.click();
+    await expectSent('native edit cannot apply a stale Chinese target during a same-name switch');
+    assert.equal(await box.innerText(),source);
     store['bt:hanMode:v1']={'web.whatsapp.com':true};
     await start('en',english,'off');
     await page.locator('[data-testid=reply-context]').evaluate(n=>n.remove());

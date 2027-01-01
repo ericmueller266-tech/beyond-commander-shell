@@ -108,6 +108,9 @@ internal static partial class Core
             {
                 injectRepairs.Remove(closedTarget);
                 guardMisses.Remove(closedTarget);
+                // 网站自行关闭窗口、浏览器快捷键关页都不会经过顶栏的关闭操作。
+                cdp.navSess?.Remove(closedTarget);
+                cdp.checkedGeminiPins.Remove(closedTarget);
             }
             if (((method is "Target.targetInfoChanged" or "Target.targetCreated") && J.S(J.Get(p, "targetInfo"), "type") == "page") ||
                 method == "Target.targetDestroyed") unreadTargetChanged(cdp);

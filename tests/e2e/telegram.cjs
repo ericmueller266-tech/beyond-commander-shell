@@ -66,6 +66,13 @@ const fixtures={
         await ui.until(s=>s.field.clickable && s.shield.visible);
         return ui;
       };
+      if(process.argv.includes('--platform-soak')){
+        await require('../fixtures/platform-soak.cjs')(page,session,await widePanel(),'Telegram-'+version,
+          ()=>({count:sent.length,last:sent.at(-1),draft:viewForTest.state.doc.textContent}),()=>clearDraft());
+        assert.deepEqual(errors,[]);
+        await page.close();
+        continue;
+      }
       for(const method of ['enter','click']){
         await require('../fixtures/reply-clock.cjs')(page,await widePanel(),'Telegram '+version,method,'Hello');
         await reloadEditor();

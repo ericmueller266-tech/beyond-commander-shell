@@ -51,7 +51,9 @@ function signalInputGate() {
         if(!once || blocked() || once.until<Date.now() || !once.safe() || !signalValueMatches(input)) return true;
         if(!input.value) return false;
         if(!verified(once.result) || (!once.recovered && confirmed!==once.result) || chineseProblem(input.value))return true;
-        confirmed=null;
+        // Edits stay in the same input on failure. Retain only the exact
+        // comparison snapshot for a fresh gesture. The permit was consumed.
+        if(!state.editing)confirmed=null;
         restored=null;
         plain.clear();
         return false;
@@ -147,6 +149,7 @@ function signalInputGate() {
         e.preventDefault();
     },true);
     const button=document.querySelector('#sendBtn');
+    if(button)bindSignalPress(button,input,blocked);
     for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keypress','keyup']){
         button?.addEventListener(type,e=>{
             if(type.startsWith('key')&&!['Enter',' '].includes(e.key))return;

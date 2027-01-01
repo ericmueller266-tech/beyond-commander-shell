@@ -285,13 +285,24 @@ internal static partial class Core
                 return Task.FromResult<object>(null);
             });
         });
-        // 翻译器的“资料与备份”页：翻译设置、话术、客户资料存在每个浏览器自己的扩展里，所以在当前窗口里打开那一页
-        h("openDataPage", a => OpenDataPage());
-        async Task<object> OpenDataPage()
+        // 只有设置页的无参数入口允许选取默认浏览器。右键菜单可能晚于窗口关闭，
+        // 必须在同一次调用内核对窗口和分身，不能将过期请求转给其他账号。
+        h("openDataPage", OpenDataPage);
+        async Task<object> OpenDataPage(A args)
         {
-            var t = activeTab() ?? tabs.FirstOrDefault(x => x.type is "chrome" or "ads" or "bit");
-            if (t == null || !(t.type is "chrome" or "ads" or "bit")) { toast("先打开一个 Chrome 分身、ADS 或比特环境：资料存在每个窗口自己里面，在哪个窗口打开就是哪个窗口的资料。", "warn"); return null; }
+            Tab t;
+            if (args.Count == 0) t = activeTab() ?? tabs.FirstOrDefault(isBrowserTab);
+            else
+            {
+                var key = args.IsStr(1) ? args.S(1) : null;
+                var id = args.IsInt(0) ? args.N(0) : 0;
+                t = args.Count == 2 && id > 0 && !string.IsNullOrEmpty(key)
+                    ? tabs.FirstOrDefault(x => x.id == id && x.key == key) : null;
+                if (t == null) { toast("指定窗口已变化，请重新选择要查看资料的窗口。", "warn"); return null; }
+            }
+            if (!isBrowserTab(t)) { toast("先打开一个 Chrome 分身、ADS 或比特环境：资料存在每个窗口自己里面，在哪个窗口打开就是哪个窗口的资料。", "warn"); return null; }
             if (activeId != t.id) select(t.id, true);
+            if (activeTab() != t || appLock?.Locked == true) return null;
             if (t.ordinary)
             {
                 // 兼容模式（普通 Chrome）没有指挥舱提供的内置页面：打开手动装的翻译补丁里的同一页

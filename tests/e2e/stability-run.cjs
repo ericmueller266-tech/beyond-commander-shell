@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const {spawnSync} = require('node:child_process');
-const {verifyLoad,verifySoak,verifyRelease} = require('./performance-evidence.cjs');
+const {verifyLoad,verifySoak,verifyRelease,assessSoak} = require('./performance-evidence.cjs');
 
 const levels = {
   load:    {load:true},
@@ -32,12 +32,22 @@ function checkResult(option, output) {
       assert(Number.isFinite(row[metric]) && row[metric]>=0,metric+' at '+row.pages+' pages');
     return verifyLoad(lines);
   } else if (option.startsWith('--soak=')) {
-    const rounds = Number(option.split('=')[1]);
+    return readSoak(lines,Number(option.split('=')[1]),verifySoak);
+  } else if (option.startsWith('--seed=')) {
+    const seed = option.split('=')[1];
+    assert(lines.some(l=>l.startsWith('PASS '+seed+' ') && / [1-9]\d* operations 12 independent simulated submissions$/.test(l)));
+  } else {
+    assert.equal(option,'--fixed');
+    assert(lines.includes('PASS 12 pages, 60 selections, independent stale drafts, native clear, isolated edits and simulated submits while scrolling'));
+  }
+}
+
+function readSoak(lines,rounds,assess) {
     const done = lines.filter(l=>l.startsWith('PASS round '));
     assert.equal(done.length,rounds);
     done.forEach((l,i)=>assert(l.startsWith('PASS round '+(i+1)+' events '+(i+1)*12+' elapsedMs ') &&
       / elapsedMs \d+$/.test(l)));
-    verifySoak(lines,rounds);
+    const result=assess(lines,rounds);
     const readOnce=prefix=>{
       const found=lines.filter(line=>line.startsWith(prefix));
       assert.equal(found.length,1,'expected one '+prefix);
@@ -47,13 +57,16 @@ function checkResult(option, output) {
     assert(Array.isArray(retained)&&retained.length===12&&retained.every(size=>Number.isFinite(size)&&size>0));
     verifyRelease(readOnce('RELEASE '),12);
     assert(readOnce('AFTER_CLOSE ').processes>0);
-  } else if (option.startsWith('--seed=')) {
-    const seed = option.split('=')[1];
-    assert(lines.some(l=>l.startsWith('PASS '+seed+' ') && / [1-9]\d* operations 12 independent simulated submissions$/.test(l)));
-  } else {
-    assert.equal(option,'--fixed');
-    assert(lines.includes('PASS 12 pages, 60 selections, independent stale drafts, native clear, isolated edits and simulated submits while scrolling'));
-  }
+    return result;
+}
+
+function auditSoak(lines) {
+  const {samples,failures}=readSoak(lines,834,assessSoak);
+  const rows=samples.map(({index,values})=>({...values,index}));
+  const first=rows.find(row=>row.index===450).privateMiB;
+  const increase=rows.at(-1).privateMiB-first;
+  assert(Number.isFinite(increase) && first>0);
+  return {samples:rows,failures,increase,growth:100*increase/first};
 }
 
 function run(level, day=new Date().toISOString().slice(0,10), comparison=process.env.BEYOND_REPLAY_INJECT) {
@@ -84,4 +97,4 @@ if (require.main === module) {
   assert(process.argv.length===3 || process.argv.length===4);
   run(...process.argv.slice(2));
 }
-module.exports = {plan,checkResult,run};
+module.exports = {plan,checkResult,run,auditSoak};

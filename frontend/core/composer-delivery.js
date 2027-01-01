@@ -1,9 +1,10 @@
     async function deliver(){
         const el=sync();
-        refresh();
+        if(refresh())return;
         if(!el || busy || ime || !requireReady(el))return;
         const text=clean(outgoingText(field.value)),source=original ?? field.value;
         if(!text || text.length>12000)return say('请分段发送，每段最多 12000 个字符。',true);
+        if(pendingChineseTarget(text))return say(pendingLanguageMessage,true);
         const targetHan=leaksChinese(text) && (cfg.lang==='zh-CN' ||
             hanTarget() && original!==null && initialTranslation===field.value && hanOk(text));
         if(leaksChinese(text) && !targetHan)return say('含中文或中文标点，请修改后发送。',true);

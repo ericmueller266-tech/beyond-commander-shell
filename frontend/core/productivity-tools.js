@@ -1,5 +1,7 @@
 // Shared UI and data rules. This module never makes network requests.
 const PRODUCTIVITY_LIMITS={phrases:200,terms:300,bytes:1048576};
+// 导出文件另含格式标记和最多 500 行记录的缩进。导入和合并后的数据仍分别按 1 MB 校验。
+const PRODUCTIVITY_BACKUP_BYTES=PRODUCTIVITY_LIMITS.bytes+32*1024;
 const TERM_LANGUAGES=[['en','英语'],['zh-CN','简体中文'],['yue','粤语（香港）'],['ja','日语'],['ko','韩语'],['es','西班牙语'],['fr','法语'],['de','德语'],['pt','葡萄牙语'],['ru','俄语'],['it','意大利语'],['nl','荷兰语'],['pl','波兰语'],['tr','土耳其语'],['ar','阿拉伯语'],['id','印尼语'],['vi','越南语'],['th','泰语'],['ms','马来语'],['hi','印地语'],['tl','菲律宾语'],["da","丹麦语"],["sv","瑞典语"],["fi","芬兰语"],["el","希腊语"],["ga","爱尔兰语"],["cs","捷克语"],["sk","斯洛伐克语"],["hu","匈牙利语"],["ro","罗马尼亚语"],["bg","保加利亚语"],["hr","克罗地亚语"],["sl","斯洛文尼亚语"],["et","爱沙尼亚语"],["lv","拉脱维亚语"],["lt","立陶宛语"],["mt","马耳他语"],["uk","乌克兰语"],["be","白俄罗斯语"],["no","挪威语"],["se","萨米语（北萨米语）"],["is","冰岛语"],["sr","塞尔维亚语"],["bs","波斯尼亚语"],["cnr","黑山语"],["mk","马其顿语"],["sq","阿尔巴尼亚语"],["lb","卢森堡语"],["rm","罗曼什语"],["ca","加泰罗尼亚语"],["la","拉丁语"],["cy","威尔士语"],["eu","巴斯克语"],["gl","加利西亚语"],["gd","苏格兰盖尔语"],["fo","法罗语"],["hy","亚美尼亚语"],["ka","格鲁吉亚语"],["az","阿塞拜疆语"],["kk","哈萨克语"],['*','所有目标语言']];
 const prodText=(v,max,label,optional=false)=>{if(typeof v!=='string'||v.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v)||(!optional&&!v.trim()))throw Error(label+'格式无效，最多 '+max+' 个字符');return v.trim();};
 function normalizeProductivity(value={}){
@@ -12,7 +14,7 @@ function normalizeProductivity(value={}){
 }
 function exportProductivity(value){const p=normalizeProductivity(value);return JSON.stringify({format:'beyond-translation-tools',version:1,phrases:p.phrases,terms:p.terms},null,2);}
 function mergeProductivity(current,raw){
- const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576)throw Error('请选择不超过 1 MB 的工具备份');
+ const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>PRODUCTIVITY_BACKUP_BYTES)throw Error('备份文件过大，请选择工具数据不超过 1 MB 的备份');
  let data;try{data=JSON.parse(raw);}catch{throw Error('备份不是有效 JSON');}
  if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('这不是出海指挥舱的术语 / 快捷回复备份文件');const incoming=normalizeProductivity(data);let added=0,skipped=0;
  for(const kind of ['phrases','terms']){const key=r=>JSON.stringify(kind==='phrases'?[r.title,r.body,r.group]:[r.source.toLowerCase(),r.target,r.language]),ids=new Set(out[kind].map(r=>r.id)),content=new Set(out[kind].map(key));for(const r of incoming[kind]){if(ids.has(r.id)||content.has(key(r))){skipped++;continue;}out[kind].push(r);ids.add(r.id);content.add(key(r));added++;}}

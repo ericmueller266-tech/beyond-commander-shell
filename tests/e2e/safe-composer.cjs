@@ -48,8 +48,102 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     const title=document.querySelector('header span');
     title.title=title.textContent='Bob';
   });
+  const returnToFirst=()=>page.evaluate(()=>{
+    document.querySelector('#message').dataset.id='false_123456789@c.us_NEW';
+    const title=document.querySelector('header span');
+    title.title=title.textContent='Alice';
+  });
   try {
     await host.attach(session,log);
+    if(process.argv.includes('--platform-soak')){
+      await load();
+      await require('../fixtures/platform-soak.cjs')(page,session,ui,'WhatsApp',
+        ()=>({count:sent.length,last:sent.at(-1),draft:bodyText()}));
+      assert.deepEqual(errors,[]);
+      return;
+    }
+    {
+      // Deliver a host setting while the field still owns focus. Opening a
+      // menu instead would let Chromium finish composition before the change.
+      const applyLanguage=async lang=>{
+        const {frameTree}=await session.send('Page.getFrameTree');
+        const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+        const changes={'commander:apply':{newValue:{lang}}};
+        const response=await session.send('Runtime.evaluate',{contextId:executionContextId,
+          expression:'__btEvent("storage",'+JSON.stringify(changes)+')'});
+        assert(!response.exceptionDetails,response.exceptionDetails?.exception?.description);
+        assert.equal(response.result.value,true);
+        await page.waitForFunction(lang=>document.querySelector('#bt-rail .bt-rail-brand')?.dataset.language===lang,lang);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      };
+      const cases=[];
+      for(const kind of ['unchanged','manual','ime','parked']){
+        await load();
+        if(kind==='manual')await require('../fixtures/translation-pane.cjs')(page);
+        await fill('最初的原文');await enter();await wait('Hello');
+        if(kind==='manual'||kind==='parked')await fill('Hello 新内容');
+        if(kind==='parked'){await change();await wait('');}
+        if(kind==='ime'){
+          await page.keyboard.press('End');
+          await session.send('Input.imeSetComposition',{text:'xin',selectionStart:3,selectionEnd:3});
+          await wait('Helloxin');
+        }
+        if(kind==='manual')await page.locator('select[aria-label="发送语言"]').selectOption('de',{force:true});
+        else await applyLanguage('de');
+        if(kind==='parked'){
+          assert.equal((await ui.snapshot()).field.value,'');
+          await returnToFirst();await ui.until(s=>!!s.field.value);
+        }
+        if(kind==='ime'){
+          const before=await ui.snapshot();
+          cases.push([kind+' before commit',before.field.value,before.field.focused]);
+          await page.keyboard.insertText('新内容');
+        }
+        const state=await ui.until(s=>s.shield.label==='安全输入');
+        cases.push([kind,state.field.value,state.send.label]);
+        assert.deepEqual(await sent(),[]);
+        assert.equal(await native(),'');
+      }
+      assert.deepEqual(cases,[
+        ['unchanged','最初的原文','翻译'],['manual','Hello 新内容','翻译'],
+        ['ime before commit','Helloxin',true],['ime','Hello新内容','翻译'],['parked','Hello 新内容','翻译']
+      ],'settings invalidate translation approval without erasing manual corrections');
+      output='Guten Tag';attempts=0;
+      await ui.click('field');await enter();await wait(output);
+      assert.equal(attempts,1);
+      assert.deepEqual(await sent(),[]);assert.equal(await native(),'');
+      const checked=log.filter(op=>op==='verifyDraft').length;
+      await enter();await expectSent(output);
+      assert(log.filter(op=>op==='verifyDraft').length>checked);
+      output='Hello';
+      console.log('PASS changed send language preserves corrections and IME, parked drafts require fresh review');
+    }
+    {
+      // Restoring a chat recreates its undo step programmatically. Undoing
+      // a correction leaves the confirmation label unchanged and emits no input.
+      await load();
+      await fill('要翻译的内容');await enter();await wait('Hello');
+      await fill('Hello corrected');
+      await change();await wait('');
+      await returnToFirst();await wait('Hello corrected');
+      await ui.click('field');
+      const start=await ui.until(s=>s.field.focused && s.send.clickable && s.send.label==='确认发送');
+      const checked=log.filter(op=>op==='verifyDraft').length;
+      await page.mouse.move(start.send.x,start.send.y);
+      await page.mouse.down();
+      try{
+        await page.keyboard.press('Control+z');
+        const next=await ui.until(s=>s.field.value==='Hello' && s.send.label==='确认发送');
+        assert.equal(next.send.x,start.send.x);
+        assert.equal(next.send.y,start.send.y);
+      }finally{await page.mouse.up();}
+      const settled=await ui.until(s=>!s.field.busy);
+      assert.deepEqual(await sent(),[],'the held confirmation must not submit text changed by undo');
+      assert.equal(settled.field.value,'Hello');assert.equal(await native(),'');
+      assert.equal(log.filter(op=>op==='verifyDraft').length,checked);
+      await enter();await expectSent('Hello');
+      console.log('PASS a held confirmation does not authorize a restored undo step');
+    }
     await load();
     await page.evaluate(()=>{
       pickImageEmoji();
@@ -321,11 +415,6 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     console.log('PASS delayed toolbar focus and blur, real next keys, IME isolation and deliberate focus changes');
     await load();
     await ui.until(s=>s.field.visible);
-    const returnToFirst=()=>page.evaluate(()=>{
-      document.querySelector('#message').dataset.id='false_123456789@c.us_NEW';
-      const title=document.querySelector('header span');
-      title.title=title.textContent='Alice';
-    });
     await fill('第一段\n第二段 😄');await change();await wait('');
     await fill('Reply in B');
     for(const mode of ['root','tab-and-root','partial','children']){
@@ -584,6 +673,32 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     assert.deepEqual(await sent(),[]);assert.equal(await native(),'');
     await ui.click('field');await enter();await expectSent('切换前的中文');
     console.log('PASS changing the target to Chinese and back overrides stale preferences without reload');
+    // A new thread can legitimately start without any message IDs.
+    const noHistory=r=>r.fulfill({contentType:'text/html; charset=utf-8',
+      body:html.replace('data-id="false_123456789@c.us_ABC"','')});
+    await page.route(url,noHistory);
+    try{
+      await load();
+      await fill('First message');await enter();await expectSent('First message');
+      await load('quick','zh-CN');
+      await fill('首次对话');await enter();await expectSent('首次对话');
+    }finally{await page.unroute(url,noHistory);}
+    // A previously identified chat loses its ID during a same-name switch.
+    // The rail already hides its old language. It cannot authorize the next body.
+    await load();
+    await require('../fixtures/translation-pane.cjs')(page);
+    await language.selectOption('zh-CN',{force:true});
+    assert.equal(await badge.getAttribute('data-language'),'zh-CN');
+    await page.locator('#message').evaluate(n=>n.removeAttribute('data-id'));
+    await badge.locator('svg').waitFor({state:'visible'});
+    await fill('上一人的语言不可沿用');await enter();
+    await ui.until(s=>!s.field.busy && (!s.field.value || s.status.visible));
+    assert.deepEqual(await sent(),[],'unresolved recipient must not inherit the last chat Chinese target');
+    assert.equal(await native(),'');
+    await wait('上一人的语言不可沿用');
+    await change();
+    await page.waitForFunction(()=>document.querySelector('#bt-rail .bt-rail-brand')?.dataset.language==='en');
+    await fill('Ready again');await enter();await expectSent('Ready again');
     for(const [language,message] of [['tr','Yarın görüşürüz!'],['ko','감사합니다'],['ar','مرحبا!'],['fr','Merci！'],
         ['en','Hello，Tom！'],['es','¡Hola!'],['pt','Olá'],['de','Grüße'],['ru','Привет']]){
       await load('quick',language);attempts=0;await fill(message);await enter();
@@ -1324,7 +1439,9 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
             '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
             '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
           dialog.querySelector('.message-out span').prepend(initial+' ');
-          if(splitPreview){
+          if(splitPreview==='sprite'){
+            dialog.querySelector('.message-out img').outerHTML='<span role="img" data-emoji="😍" aria-label="😍" style="display:inline-block;width:1em;height:1em"></span>';
+          }else if(splitPreview){
             const bubble=dialog.querySelector('.message-out');
             const first=document.createElement('p'),second=document.createElement('p');
             first.append(bubble.firstChild.firstChild);
@@ -1397,7 +1514,7 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     await fill('Revised amount');await enter();await checkEdit('Revised amount');
     assert.equal(await page.evaluate(()=>window.reverted),0,'the edit must never become an empty message');
     console.log('PASS native editor restores empty edits, direct replacement keeps the full revision');
-    for(const [glyph,label] of [['wds-ic-checkmark-medium','发送'],['wds-ic-checkmark-bold',''],['checkmark','Save changes']]){
+    for(const [glyph,label] of [['wds-ic-checkmark-medium','发送'],['wds-ic-checkmark-bold',''],['wds-ic-checkmark','确认编辑'],['checkmark','Save changes']]){
       await openEdit('编辑消息',glyph);
       await page.locator('#save-edit').evaluate((n,label)=>{if(label)n.ariaLabel=label;},label);
       await fill('修订文字');
@@ -1587,17 +1704,24 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     pendingEdit.resume();
     await ui.until(s=>!s.field.busy);
     assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
-    for(const change of ['body','emoji','identity','paragraph','blank-paragraph','wrapper','metadata']){
+    for(const change of ['body','emoji','identity','paragraph','blank-paragraph','wrapper','metadata','removed','withdrawn','sprite']){
       if(change==='blank-paragraph')await openEdit('编辑消息','wds-ic-checkmark','Morning',false,true);
+      else if(change==='sprite')await openEdit('编辑消息','wds-ic-checkmark','Morning',false,'sprite');
       else await openEdit();
       await fill('My revision');
       const check=holdCheck('send');
-      if(change==='emoji')await page.locator('#save-edit svg').click();
+      if(['emoji','sprite','removed'].includes(change))await page.locator('#save-edit svg').click();
       else await enter();
       await check.ready();
       await page.locator('#edit-dialog .message-out').evaluate((bubble,kind)=>{
         if(kind==='body')bubble.querySelector('span').firstChild.data='Different message ';
         if(kind==='emoji')bubble.querySelector('img').alt='😅';
+        if(kind==='removed')bubble.remove();
+        if(kind==='withdrawn')bubble.innerHTML='<span data-icon="recalled"></span>This message was deleted';
+        if(kind==='sprite'){
+          const emoji=bubble.querySelector('[data-emoji]');
+          emoji.ariaLabel=emoji.dataset.emoji='😅';
+        }
         if(kind==='identity')bubble.dataset.messageId='different-id';
         if(kind==='blank-paragraph')bubble.firstChild.insertAdjacentHTML('afterend','<p><br></p>');
         if(kind==='paragraph'||kind==='wrapper'){
@@ -1918,6 +2042,41 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     await ui.until(s=>!s.field.busy && s.field.value==='Reviewed caption');
     assert.deepEqual(await sent(),[]);assert.equal(await native(),'Unrelated draft');
     console.log('PASS ambiguous or replaced media control keeps the caption and never targets the chat');
+    // A reused thumbnail can outlive its attachment. No node or image URL
+    // changes when the app swaps a media ID or the browser replaces a FileList.
+    for(const variant of ['stable','media id','file']){
+      await load();await openMedia('image',true);
+      await page.locator('#preview').evaluate(panel=>{
+        panel.dataset.mediaId='asset-a';
+        const input=document.createElement('input');
+        input.type='file';input.hidden=true;
+        panel.append(input);
+        window.replaceFile=content=>{
+          const data=new DataTransfer();
+          data.items.add(new File([content],'photo.png',{type:'image/png',lastModified:123}));
+          input.files=data.files;
+        };
+        replaceFile('a');
+      });
+      await fill('Reviewed caption');
+      const check=holdCheck('send');
+      if(variant==='file')await page.locator('#mediaSend').click();else await enter();
+      await check.ready();
+      await page.locator('#preview').evaluate((panel,kind)=>{
+        if(kind==='media id')panel.dataset.mediaId='asset-b';
+        if(kind==='file')replaceFile('b');
+      },variant);
+      check.resume();
+      await ui.until(s=>!s.field.busy);
+      assert.deepEqual(await sent(),variant==='stable'?[['image','Reviewed caption']]:[],variant);
+      if(variant!=='stable'){
+        await wait('Reviewed caption');
+        await enter();await page.waitForFunction(()=>sent.length===1);
+        assert.deepEqual(await sent(),[['image','Reviewed caption']]);
+      }
+      assert.equal(await native(),'');
+    }
+    console.log('PASS caption approval follows the original media and FileList, explicit retry targets the replacement');
     await splitPreview('gif','selected');
     await fill('Reviewed caption');
     const action=page.locator('#mediaSend');
@@ -2006,6 +2165,17 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     await page.locator('#preview img').evaluate(n=>n.replaceWith(n.cloneNode()));
     await page.locator('#mediaSend').click();await wait('旧的图片说明');
     assert.deepEqual(await sent(),[]);
+    // Reverting to the original is safe only before the user edits the
+    // translation. Reject the changed attachment without losing those edits.
+    await enter();await wait(output);
+    await fill('Reviewed caption with changes');
+    await page.locator('#preview img').evaluate(n=>n.replaceWith(n.cloneNode()));
+    await page.locator('#mediaSend').click();
+    const retainedCaption=await ui.until(s=>!s.field.busy && s.status.value.includes('附件已变化'));
+    assert.equal(retainedCaption.field.value,'Reviewed caption with changes');
+    assert.deepEqual(await sent(),[]);
+    await enter();await page.waitForFunction(()=>sent.length===1);
+    assert.deepEqual(await sent(),[['image','Reviewed caption with changes']]);
     await load();await fill('保留聊天草稿');await openMedia('gif');
     await fill('旧配文');
     let finishCaption;

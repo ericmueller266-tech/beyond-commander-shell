@@ -51,6 +51,9 @@
         else{
           if(n.matches('[data-id],[data-message-id]'))parts.push([n.dataset.id,n.dataset.messageId]);
           if(n.matches('img'))fragment=n.alt || n.dataset.emoji || n.getAttribute('src');
+          // A sprite can carry the original emoji without a text node.
+          // A wrapper with visible children already contributes their text.
+          else if(!n.childNodes.length && n.dataset.emoji)fragment=n.dataset.emoji;
           else if(n.matches('br'))fragment='\n';
         }
         if(!fragment)continue;
@@ -105,19 +108,13 @@
       site.watchCaption = el => site.watchStaged?.(el) || watchPreviewMedia(el,captionArea);
     }
   }
-  function watchPreviewMedia(el,captionArea,exclude='button,[role=button],[data-emoji],[data-tr-owned]') {
+  function watchPreviewMedia(el,captionArea,buttonThumbnails=false) {
     const area = captionArea(el);
     if (!area) return null;
-    const attachment = area.dataset.attachmentId;
-    const media = () => [...area.querySelectorAll('img,video,canvas,source,[aria-selected=true],[aria-current=true],[data-attachment-id]')]
-      .filter(n=>!el.contains(n) && !n.closest(exclude));
     // 复用相册按钮切换图片时，节点、附件编号和 src 可能都没有变化。
-    const key = n => JSON.stringify([n.getAttribute('src'),n.getAttribute('srcset'),n.dataset.attachmentId,
-      n.getAttribute('aria-selected'),n.getAttribute('aria-current')]);
-    const before = media(), keys = before.map(key);
-    return () => {
-      const now = media();
-      return area===captionArea(el) && attachment===area.dataset.attachmentId && now.length===before.length &&
-        now.every((n,i)=>n===before[i] && key(n)===keys[i]);
-    };
+    const media = () => [area,...[...area.querySelectorAll(mediaIdentitySelector+',[aria-selected=true],[aria-current=true]')]
+      .filter(n=>!el.contains(n) && !n.closest('[data-emoji],[data-tr-owned]') &&
+        (buttonThumbnails || !n.closest('button,[role=button]') || identifiesMedia(n)))];
+    const same=bindMediaIdentity(media());
+    return () => area===captionArea(el) && same(media());
   }

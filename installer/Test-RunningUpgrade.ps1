@@ -24,6 +24,25 @@ function Install($name,$closeRunning) {
 function State { Invoke-RestMethod -Uri "$base/api/state" -TimeoutSec 3 -MaximumRedirection 0 }
 try {
     [void][IO.Directory]::CreateDirectory($root)
+    # A host without the optional bridge still needs the independent file snapshot.
+    $partial = Join-Path $root 'Host only'
+    [void][IO.Directory]::CreateDirectory((Join-Path $partial 'uninstall'))
+    $oldHost = Join-Path $partial '出海指挥舱.exe'
+    $oldRestore = Join-Path $partial 'uninstall\Restore-Previous.ps1'
+    $busy = Join-Path $partial 'uninstall\Update-RunningBridge.ps1'
+    foreach ($name in $oldHost, $oldRestore, $busy) { [IO.File]::WriteAllText($name,'old-host') }
+    $held = [IO.File]::Open($busy,'Open','Read','Read')
+    try {
+        $abortLog = Join-Path $root 'host-only.log'
+        $abort = Start-Process $setup -WindowStyle Hidden -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $partial + '" /LOG="' + $abortLog + '"') -PassThru
+        if (!$abort.WaitForExit(180000) -or $abort.ExitCode -ne 5 -or
+            @(Select-String -LiteralPath $abortLog -SimpleMatch 'Save-UpgradeFiles.ps1 exit status 0').Count -ne 2 -or
+            [IO.File]::ReadAllText($oldHost) -ne 'old-host' -or [IO.File]::ReadAllText($oldRestore) -ne 'old-host') {
+            Get-Content -LiteralPath $abortLog -Tail 50
+            throw 'Host-only installation must save and restore on interrupted replacement'
+        }
+    } finally { $held.Dispose() }
+    Write-Host 'PASS interrupted upgrade restored program without Signal-web'
     Install 'initial' $false
     # Renamed main shortcut (what ShortcutAppearance.ps1 -RenameOnly does after the customer renames the commander):
     # an overlay install must not add a second default-named one, and uninstall must not leave the renamed one behind.

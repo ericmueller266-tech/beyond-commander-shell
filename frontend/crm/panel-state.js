@@ -1,3 +1,11 @@
+    // A visibility change can restart the clock during an asynchronous
+    // refresh. Repaint the new panel without losing the existing timer.
+    function startTimer() {
+        if (collapsed || document.hidden) return;
+        clock();
+        timeInterval ??= setInterval(clock, 1000);
+    }
+
     function stopTimer() {
         clearInterval(timeInterval);
         timeInterval = null;

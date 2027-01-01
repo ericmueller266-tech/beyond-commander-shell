@@ -51,7 +51,49 @@ async function run(){
   await page.locator('.setrow').filter({hasText:'壁纸主题'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'电脑安全'}).count(),0);
   assert.equal(await page.getByRole('button',{name:'查看连接与例外'}).count(),0);
-  await page.locator('.setrow').filter({hasText:'壁纸主题'}).locator('input[type=file]').setInputFiles(image);
+  const wallpaper=page.locator('.setrow').filter({hasText:'壁纸主题'}).locator('input[type=file]');
+  // Hold a real decode across a settings rebuild. The older row can still
+  // finish its promise after a different row or the appearance editor saved.
+  const delayImage=async()=>{
+    await wallpaper.evaluate(input=>{
+      const decode=window.createImageBitmap,change=input.onchange;
+      input.onchange=function(e){window.wallTask=change.call(this,e);};
+      window.createImageBitmap=async(...args)=>{
+        window.createImageBitmap=decode;
+        const gate=Promise.withResolvers();
+        window.resumeWall=gate.resolve;
+        const bitmap=await decode(...args);
+        await gate.promise;
+        return bitmap;
+      };
+    });
+    await wallpaper.setInputFiles({...image,name:'old.png'});
+    await until(()=>typeof window.resumeWall==='function');
+  };
+  const finish=()=>page.evaluate(async()=>{
+    window.resumeWall();delete window.resumeWall;
+    await window.wallTask;
+    return JSON.parse(localStorage.getItem('cmd:appearance:v1')).wall;
+  });
+  await delayImage();
+  await page.evaluate(()=>closeModal(null));
+  await page.locator('#btnSettings').evaluate(n=>n.click());
+  const png=await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=c.height=16;
+    const ctx=c.getContext('2d');ctx.fillStyle='#138073';ctx.fillRect(0,0,16,16);
+    return c.toDataURL().split(',')[1];
+  });
+  await wallpaper.setInputFiles({...image,name:'new.png',buffer:Buffer.from(png,'base64')});
+  await until(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1'))?.wall);
+  const recent=await page.evaluate(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1')).wall);
+  const fromSettings=await finish()===recent;
+  await delayImage();
+  await page.getByRole('button',{name:'壁纸、标志与布局'}).click();
+  await page.getByRole('button',{name:'恢复默认',exact:true}).click();
+  await page.getByRole('button',{name:'保存',exact:true}).click();
+  assert.deepEqual([fromSettings,await finish()===''],[true,true],'late wallpaper import replaced a newer choice');
+  await page.locator('#btnSettings').evaluate(n=>n.click());
+  await wallpaper.setInputFiles(image);
   await until(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1'))?.wall);
   await page.evaluate(icon=>{
     const host=window.bt;

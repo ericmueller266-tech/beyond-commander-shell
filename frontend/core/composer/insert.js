@@ -23,10 +23,18 @@
     }
     function refresh(){
         if(settings!==configRev){
+            // Assigning value during composition discards the candidate.
+            // The committed text must be checked under the new settings.
+            if(ime && original!==null)return true;
             settings=configRev;stop();preview='';
             if(original!==null){
-                field.value=original;original=null;
-                say(needsTranslation(field.value)?'设置改变，请重新翻译':'已恢复原文，请核对后发送');
+                const keep=hasCorrection(field.value,edited,initialTranslation);
+                if(!keep)field.value=original;
+                original=reviewAttachment=recoveredEdit=null;initialTranslation='';edited=false;
+                say(keep?'设置改变，已保留修改，请重新核对。':
+                    needsTranslation(field.value)?'设置改变，请重新翻译':'已恢复原文，请核对后发送');
+                // A gesture on the previous review cannot send its replacement.
+                return true;
             }else if(!busy && !error)notice='';
         }
     }

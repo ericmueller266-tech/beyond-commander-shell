@@ -209,7 +209,7 @@ internal sealed partial class CdpClient : IDisposable
             catch (OperationCanceledException) { errors.Add(host + ": The operation was aborted due to timeout"); }
             catch (Exception e) { errors.Add(host + ": " + e.Message); }
         }
-        throw new CdpException("Signal renderer (background.html) not found on port " + Port + ". Is Signal running with --remote-debugging-port? (" + string.Join("; ", errors) + ")");
+        throw new CdpException("Signal renderer (background.html) not found on port " + expected + ". Is Signal running with --remote-debugging-port? (" + string.Join("; ", errors) + ")");
     }
 
     Task ConnectAsync()

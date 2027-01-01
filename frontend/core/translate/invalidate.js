@@ -1,6 +1,8 @@
     function cancelReply() {
         replyTask.cancel();
         if (replyBox) replyBox.hidden = true;
+        // Hidden choices still hold their source row and previous editor.
+        replyList?.replaceChildren();
     }
     function invalidate(settingsChanged=false) {
         if(settingsChanged){

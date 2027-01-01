@@ -4,6 +4,7 @@
 // callbacks. Bind authorization to the exact preview node and reply.
 function protectCaption(caption, buttons) {
     const plain=trackPlain(caption);
+    const preview=signalScope(state,caption);
     let version=0, result, composing=false, until=0, translating=false;
     const invalidate=()=>{version++;result=null;};
     const hint=text=>toast(text,true);
@@ -42,6 +43,8 @@ function protectCaption(caption, buttons) {
         } catch {if(version===current)hint('说明翻译失败，未发送');}
         finally {translating=false;}
     },true);
+    const blocked=()=>translating||composing||Date.now()<until||document.hidden||!caption.isConnected||state.threadLoading||state.sending;
+    for(const b of buttons)bindSignalPress(b,caption,blocked);
     for(const b of buttons)for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keypress','keyup']){
         b.addEventListener(type,e=>{
             if(type.startsWith('key')&&!['Enter',' '].includes(e.key))return;
@@ -50,8 +53,9 @@ function protectCaption(caption, buttons) {
         },true);
     }
     return e=>{
-        if(!e?.isTrusted||e.type!=='click'||e.detail!==1||!buttons.includes(e.currentTarget)||
-            translating||composing||Date.now()<until||document.hidden||!caption.isConnected||state.threadLoading||state.sending)return false;
+        if(!e?.isTrusted||e.type!=='click'||e.detail!==1||!buttons.includes(e.currentTarget)||blocked())return false;
+        if(state.editing){hint('请先结束消息编辑再发送动图');return false;}
+        if(!caption.value && !preview('')){hint('会话或引用已变化，请重新选择动图');return false;}
         if (caption.value && !result) result=plain();
         if(!signalValueMatches(caption) || caption.value && (!result?.safe() || result.rev!==configRev || chineseProblem(caption.value))){
             hint('请先在说明框翻译，核对后点击发送');return false;

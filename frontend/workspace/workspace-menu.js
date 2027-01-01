@@ -170,7 +170,7 @@ async function wsMenu(w) {
   else if (id && id.startsWith('grp:')) api.setGroup(w.key, id.slice(4));
   else if (id === 'adsui') { status(`在 AdsPower 里找到编号 ${w.serial || '-'} 的环境，点“编辑”即可改代理和指纹。`); api.adsEditor(); }
   else if (id === 'bitui') { status(`在比特浏览器里找到编号 ${w.seq || '-'} 的环境，点“编辑”即可改代理和指纹。`); api.bitEditor(); }
-  else if (id === 'data') { await api.select(w.tabId); api.openDataPage(); }
+  else if (id === 'data') await api.openDataPage(w.tabId, w.key);
   else if (id === 'del') confirmDeleteChrome(w);
   else if (id === 'remove') (w.type === 'bit' ? confirmRemoveBit(w) : confirmRemoveAds(w));
 }

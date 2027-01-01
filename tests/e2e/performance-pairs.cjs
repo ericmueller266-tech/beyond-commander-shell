@@ -43,6 +43,12 @@ function compare(pairs, report=console.log){
       if(metric.endsWith('MiB') || ['sendP95Ms','cpuMs','nodes'].includes(metric))assert(value>0,metric+' is zero');
     }
   }
+  // A changed route mix can make both the overall and per-site comparisons
+  // look faster even when the slowest site's samples were simply omitted.
+  const coverage=row=>Object.fromEntries(Object.entries(row.byRoute).map(([route,xs])=>[route,xs.length]));
+  const reference=pairs[0].A.map(coverage);
+  for(const {A,B} of pairs)for(const rows of [A,B])
+    assert.deepEqual(rows.map(coverage),reference,'route coverage differs between runs');
   const errors=[];
   for(const pages of [30,50]){
     const index=sizes.indexOf(pages);

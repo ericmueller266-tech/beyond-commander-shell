@@ -70,4 +70,24 @@ function trackPlain(field) {
     return check;
 }
 
-module.exports = {signalValueMatches,signalEdits,trackPlain};
+// Send, edit and GIF buttons can keep the same icon as a translation arrives.
+// Capture before the normal click callback, including the manual review route.
+function bindSignalPress(button, field, blocked) {
+    let press;
+    button.addEventListener('pointerdown', e => {
+        press = e.isTrusted && e.button===0 && !blocked() && signalValueMatches(field)
+            ? {pointer:e.pointerId,rev:configRev,safe:signalScope(state,field)} : null;
+    },true);
+    button.addEventListener('pointercancel',()=>{press=null;},true);
+    button.addEventListener('pointerleave',e=>{if(e.buttons)press=null;},true);
+    button.addEventListener('click',e=>{
+        const start=press;
+        press=null;
+        if(e.isTrusted && e.detail===1 && start && (e.pointerId==null || start.pointer===e.pointerId) &&
+            start.rev===configRev && !blocked() && start.safe() && signalValueMatches(field))return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+    },true);
+}
+
+module.exports = {signalValueMatches,signalEdits,trackPlain,bindSignalPress};

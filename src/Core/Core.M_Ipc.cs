@@ -93,6 +93,11 @@ internal static partial class Core
                 config.extra["greenOverrides"] = ov;
                 msg = greenFor(key) ? "这个窗口已开启绿色模式，网页发送保护已关闭。" : "这个窗口已恢复补丁，请等待发送保护就绪。";
             }
+            // 从外部接回的绿色分身没有私有管道，不能靠刷新恢复发送保护。
+            string scope = J.Has(o, "global") ? null : J.S(o, "key");
+            if (pending.Concat(tabs).Any(t => t.type == "chrome" && !t.ordinary && t.pipe == null && t.child == null &&
+                (scope == null || scope == t.key) && !greenFor(t.key)))
+                throw new InvalidOperationException("请先保存草稿，关闭从外部接回的绿色 Chrome 分身，再关闭绿色模式并重新打开分身。");
             persist();
             return msg;
         }

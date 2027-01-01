@@ -19,7 +19,7 @@ const invoke=fs.existsSync(launcher) && fs.readFileSync(launcher,'utf8').match(/
 const readerFile=path.join(core,'Core.DraftVerification.cs');
 const readEditor=fs.readFileSync(fs.existsSync(readerFile)?readerFile:path.join(core,'Core.R2_Inject.cs'),'utf8')
   .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
-async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false,editorContext,openChat=false}={}){
+async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false,editorContext,openChat=false,activity}={}){
   await s.send('Page.enable');
   await s.send('Fetch.enable',{patterns:[{urlPattern:'https://beyond-commander.invalid/*',requestStage:'Request'}]});
   s.on('Fetch.requestPaused',async e=>{const rel=new URL(e.request.url).pathname.slice(1)||'home.html';const f=path.join(inj,'..',rel);
@@ -93,7 +93,12 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
             await reply(ctx,m.id,false,'当前窗口发送保护未就绪');
             continue;
           }
-          handle(m,ctx).catch(()=>{});
+          if(activity){
+            // Count host work without retaining a draft, operation payload or response.
+            activity.peak=Math.max(activity.peak,++activity.pending);
+            activity.burst=Math.max(activity.burst,msgs.length);
+            handle(m,ctx).catch(()=>{}).finally(()=>{activity.pending--;});
+          }else handle(m,ctx).catch(()=>{});
         }
       }
       contexts.delete(ctx);
