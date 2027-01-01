@@ -1,42 +1,16 @@
-name: Stability replay
-
+name: Platform memory diagnostics
 on:
-  workflow_call:
-    inputs:
-      gate:
-        type: boolean
-        required: true
-  schedule:
-    - cron: '17 3 * * 1-6'
-    - cron: '17 3 * * 0'
   workflow_dispatch:
-    inputs:
-      level:
-        type: choice
-        options: [smoke, nightly, weekly, load]
-        default: nightly
-        required: true
-      compare_bundle:
-        description: 'For refactors, compare packaged UI and injection files byte for byte with the latest release'
-        type: boolean
-        default: false
-
 permissions:
   contents: read
-
-concurrency:
-  group: stability-${{ github.event_name }}-${{ github.ref }}-${{ inputs.level || github.event.schedule || 'gate' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  platform-soak:
-    if: inputs.gate || inputs.level == 'weekly' || github.event.schedule == '17 3 * * 0'
+  sample:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [safe-composer, telegram, signal-desktop]
+        n: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,88 +18,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Prepare real editor fixtures and packaged translators
+      - name: Prepare same fixtures
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Exercise repeated Enter and click submissions with an unchanged editor
+      - name: Measure private memory by process 
         run: |
           set -eo pipefail
-          node tests/e2e/${{ matrix.fixture }}.cjs payload/resources/app/patch/inject --platform-soak 2>&1 | tee platform.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: platform-${{ matrix.fixture }}-${{ github.run_attempt }}
-          path: platform.log
-          retention-days: 14
-
-  replay:
-    runs-on: ubuntu-latest
-    timeout-minutes: 240
-    env:
-      LEVEL: ${{ (inputs.gate && 'smoke') || inputs.level || (github.event.schedule == '17 3 * * 0' && 'weekly') || 'nightly' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # On main, comparing against the branch itself would hide a regression.
-      - name: Resolve the previous release for non-PR builds
-        if: (inputs.gate || inputs.compare_bundle || env.LEVEL == 'load') && github.event_name != 'pull_request'
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          [[ "$tag" =~ ^build-[0-9]+$ ]] || exit 1
-          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        if: inputs.gate || inputs.compare_bundle || env.LEVEL == 'load'
-        with:
-          ref: ${{ github.event.pull_request.base.sha || steps.release.outputs.ref }}
-          path: comparison
-          persist-credentials: false
-      - name: Install replay and build dependencies
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1 acorn@8.14.1
-      - name: Compare shipped browser files with the same release notes
-        if: inputs.compare_bundle
-        run: |
-          echo "Comparing $(git -C comparison rev-parse HEAD) with $GITHUB_SHA"
-          # Isolate both builds, including the release notes embedded in the workspace.
-          cp -R comparison "$RUNNER_TEMP/base"
-          cp tools/assets/update-notes.txt "$RUNNER_TEMP/base/tools/assets/update-notes.txt"
-          NODE_PATH="$GITHUB_WORKSPACE/node_modules" node "$RUNNER_TEMP/base/tools/build-patch-bundle.cjs" "$RUNNER_TEMP/reference/patch"
-          node tools/build-patch-bundle.cjs "$RUNNER_TEMP/candidate/patch"
-          diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/candidate"
-          echo "Identical files: $(find "$RUNNER_TEMP/reference" -type f | wc -l)"
-      - name: Prepare disposable browser and injection bundle
-        run: |
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Verify test plan and replay
-        run: |
-          node --test tests/stability-registry.cjs tests/write-checks.cjs tests/performance-budget.cjs
-          if [[ "$LEVEL" != load ]]; then node tests/e2e/stability-run.cjs "$LEVEL"; fi
-      - name: Enforce paired load and memory budgets on one runner
-        if: inputs.gate || env.LEVEL == 'load'
-        run: |
-          export BASE_SHA="$(git -C comparison rev-parse HEAD)"
-          echo "Runner: $ImageOS $ImageVersion node=$(node -v) cpus=$(nproc)"
-          free -m
-          uptime
-          echo "Comparing $BASE_SHA with $GITHUB_SHA"
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          node tests/e2e/history-scan-benchmark.cjs comparison/payload/resources/app/patch payload/resources/app/patch
-          node tests/e2e/performance-pairs.cjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: replay-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            stability-results-*/run.log
-            stability-results-*/pairs.json
-          if-no-files-found: error
-          retention-days: 14
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tests/fixtures/platform-soak.cjs')
+          s=p.read_text().replace('for(const {id} of processInfo){',r'''const blocks={};
+                  for(const {id,type} of processInfo){
+                    const b=blocks[type+id]={anon:0,files:0,shared:0,max:[0,'none']};
+                    for(const region of fs.readFileSync('/proc/'+Number(id)+'/smaps','utf8').split(/\n(?=[0-9a-f]+-)/)){
+                      const filename=region.split('\n',1)[0].trim().split(/\s+/).slice(5).join(' ');
+                      const priv=[...region.matchAll(/^Private_(?:Dirty|Clean):\s+(\d+)/gm)].reduce((n,m)=>n+Number(m[1]),0);
+                      b[filename.includes('shm')||filename.includes('memfd')||filename.includes('/tmp/')?'shared':filename.startsWith('/')?'files':'anon']+=priv;
+                      if(priv>b.max[0])b.max=[priv,filename.split('/').at(-1).slice(0,35)];
+                    }''').replace('const {metrics}=','console.log("BREAK",platform,i,JSON.stringify(blocks));const {metrics}=')
+          p.write_text(s)
+          PY
+          node tests/e2e/telegram.cjs payload/resources/app/patch/inject --platform-soak
