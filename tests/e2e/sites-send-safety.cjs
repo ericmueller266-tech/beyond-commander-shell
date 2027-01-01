@@ -856,6 +856,24 @@ async function checkSubmission(page,site) {
   await page.waitForFunction(()=>document.querySelector('#portal canvas').dataset.attachmentId==='second');
   assert.deepEqual(await take(),[],site+' no permission for a replaced captionless attachment');
   assert.deepEqual(reads.splice(0),[['media','']]);
+  // The upload button's decorative image is not a file. Its hidden file
+  // input is, even if the selection changes after the final event starts.
+  await page.evaluate(()=>{
+    document.querySelector('#portal').insertAdjacentHTML('afterbegin',
+      '<button type="button" aria-label="Upload"><input hidden type="file" id="upload"></button>');
+    const change=body=>{
+      const dt=new DataTransfer();
+      dt.items.add(new File([body],'same.png',{type:'image/png',lastModified:123}));
+      document.querySelector('#upload').files=dt.files;
+    };
+    change('a');
+    document.addEventListener('bt-final-click',()=>change('b'),{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(async()=>await document.querySelector('#upload').files[0].text()==='b');
+  assert.deepEqual(await take(),[],site+' no permission for a replacement file inside an upload control');
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.locator('#upload').evaluate(n=>n.parentElement.remove());
   await photo.click();
   await page.waitForFunction(()=>deliveries.length===2);
   assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');
@@ -1328,6 +1346,13 @@ async function checkBackgroundRefresh(page, session, ui) {
   await upload.evaluate(n=>n.insertAdjacentHTML('afterend','<div data-testid="attachment-preview"><canvas></canvas></div>'));
   assert.equal(await expire(),1,'keep a staged preview after the file input is cleared');
   await page.locator('[data-testid="attachment-preview"]').evaluate(n=>n.remove());
+  await upload.evaluate(n=>n.insertAdjacentHTML('afterend','<div data-attachment-id="pending"><img alt="photo"></div>'));
+  assert.equal(await expire(),1,'keep a staged attachment with an ID but no preview label');
+  await page.locator('[data-attachment-id="pending"]').evaluate(n=>n.remove());
+  await upload.evaluate(n=>n.insertAdjacentHTML('afterend',
+    '<div id="rich" role="textbox" contenteditable="true" aria-label="Message"><img class="emoji" alt="👍🏼"></div>'));
+  assert.equal(await expire(),1,'keep an image-only emoji draft with empty textContent');
+  await page.locator('#rich').evaluate(n=>n.remove());
   await page.locator('#conversation-message-list').evaluate(n=>n.insertAdjacentHTML('beforeend','<li><div data-testid="attachment-preview"></div></li>'));
   assert.deepEqual(await page.evaluate(()=>sent),[],'refresh must never submit a file');
   const [navigation]=await Promise.all([page.waitForEvent('framenavigated'),expire()]);

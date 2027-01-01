@@ -83,7 +83,7 @@ function whatsapp() {
     },
     watchCaption(el){
       // Album thumbnails can be buttons. Keep them in the attachment snapshot.
-      return watchPreviewMedia(el,captionArea,'[data-emoji],[data-tr-owned]');
+      return watchPreviewMedia(el,captionArea,true);
     },
     inlineComposer(el) {
       const preview=captionArea(el);

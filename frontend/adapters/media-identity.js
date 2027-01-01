@@ -1,7 +1,8 @@
 // Captioned and captionless submissions must observe the same media identity.
 // A file input can acquire different contents without a DOM mutation or a
 // filename change. Keep the File objects, never the mutable FileList.
-const mediaIdentitySelector='img,video,audio,source,canvas,input[type=file],[data-attachment-id],[data-media-id],[data-gif-id],[data-sticker-id]';
+const mediaInputs='input[type=file],[data-attachment-id],[data-media-id],[data-gif-id],[data-sticker-id]';
+const mediaIdentitySelector='img,video,audio,source,canvas,'+mediaInputs;
 function bindMediaIdentity(nodes,selection=false){
   const attributes=['data-attachment-id','data-media-id','data-gif-id','data-sticker-id','src','srcset','poster'];
   if(selection)attributes.push('aria-selected','aria-current');

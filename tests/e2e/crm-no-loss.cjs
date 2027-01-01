@@ -232,6 +232,59 @@ async function briefRefresh(browser) {
     await text(page).fill('');
   }
 
+  // Visibility can resume while the newly reopened view awaits a profile
+  // receipt. Count live clocks in the packaged isolated world, not ticks.
+  {
+    const {frameTree}=await s.send('Page.getFrameTree');
+    const {executionContextId:contextId}=await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+    const inPage=async expression=>{
+      const result=await s.send('Runtime.evaluate',{contextId,expression,returnByValue:true});
+      if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
+      return result.result.value;
+    };
+    await inPage(`(()=>{
+      const start=globalThis.setInterval,stop=globalThis.clearInterval,active=new Set();
+      globalThis.setInterval=(fn,ms,...args)=>{
+        const id=start.call(window,fn,ms,...args);
+        if(ms===1000 && fn.name==='clock')active.add(id);
+        return id;
+      };
+      globalThis.clearInterval=id=>{active.delete(id);stop.call(window,id);};
+      globalThis.clockProbe={active,restore(){globalThis.setInterval=start;globalThis.clearInterval=stop;delete globalThis.clockProbe;}};
+    })()`);
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    try{
+      await page.getByLabel('职业',{exact:true}).fill('clock fixture');
+      const reopening=rebuild();
+      await started.promise;
+      await inPage(`(()=>{
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      })()`);
+      check(await inPage('clockProbe.active.size')===1,'CRM 等待回执期间回到前台，客户时钟恢复');
+      pending.resolve();
+      await reopening;
+      const open=await inPage('clockProbe.active.size');
+      await page.evaluate(()=>document.getElementById('wa-crm-toggle').click());
+      const closed=await inPage('clockProbe.active.size');
+      check(open===1 && closed===0,'CRM 重建后只保留一个客户时钟，关闭后全部释放 '+open+' / '+closed);
+    }finally{
+      pending.resolve();
+      delete hooks.beforeStorageSet;
+      await inPage('clockProbe.restore()');
+    }
+    await page.evaluate(()=>document.getElementById('wa-crm-toggle').click());
+    await text(page).waitFor();
+  }
+
   const fixtureBytes=data=>Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));
   const invalidBytes=data=>{
     const bytes=fixtureBytes(data);

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [wa-sidebar, wa-send-safety, safe-composer, sites-send-safety, crm-no-loss, composer-lifetime, runtime-queue, route-identity]
+        sample: [crm-no-loss, route-identity, sites-send-safety, composer-lifetime, pof-baseline, crm-baseline]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
-        if: matrix.sample == 'route-identity'
+        if: endsWith(matrix.sample, '-baseline')
         with:
           ref: ${{ env.BASE }}
           persist-credentials: false
@@ -40,95 +40,69 @@ jobs:
         run: |
           set -o pipefail
           inject=payload/resources/app/patch/inject
-          if [[ '${{ matrix.sample }}' == route-identity ]]; then
+          sample=${{ matrix.sample }}
+          if [[ $sample == *-baseline ]]; then
             (cd baseline && node tools/build-patch-bundle.cjs payload/resources/app/patch)
             inject=baseline/$inject
-          elif [[ '${{ matrix.sample }}' == runtime-queue ]]; then
-            node --test tests/performance-budget.cjs tests/module-boundaries.cjs tests/adapters.cjs
-            node tests/e2e/runtime-queue.cjs "$inject" --desktop
           fi
-          node tests/e2e/${{ matrix.sample }}.cjs "$inject" 2>&1 | tee result.log
+          if [[ $sample == pof-baseline ]]; then
+            node - "$inject" <<'JS' 2>&1 | tee result.log
+          const {chromium}=require('playwright');
+          const {fixture,checkBackgroundRefresh}=require('./tests/e2e/sites-send-safety.cjs');
+          const {attach,store}=require('./tests/e2e/inject-host.cjs');
+          (async()=>{
+            const browser=await chromium.launch();
+            try{
+              const origin='https://www.pof.com',page=await browser.newPage({serviceWorkers:'block'});
+              store['gm:translate:chat-tr-all-v3:'+origin]={draft:'edge',lang:'en',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+              await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:fixture('www.pof.com/inbox',true)}):r.abort());
+              const session=await page.context().newCDPSession(page);
+              await attach(session,[]);
+              await page.goto(origin+'/inbox');
+              const ui=await require('./tests/fixtures/safe-panel.cjs')(page,session);
+              await checkBackgroundRefresh(page,session,ui);
+            }finally{await browser.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          else
+            if [[ $sample == crm-baseline ]]; then sample=crm-no-loss; fi
+            node "tests/e2e/$sample.cjs" "$inject" 2>&1 | tee result.log
+          fi
       - if: failure()
-        run: echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
+        run: |
+          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
+          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ${{ matrix.sample }}
           path: result.log
           retention-days: 60
-  bridge:
-    runs-on: windows-latest
-    timeout-minutes: 15
+  digest:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          path: stage
-          sparse-checkout: Signal-web
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - shell: pwsh
+      - name: Read diagnostic excerpts on GitHub only
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright-core@1.49.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs stage/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web *>&1 | Tee-Object -FilePath result.log
-          $probe=Join-Path $env:RUNNER_TEMP 'bridge-probe'
-          Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe
-          $env:BEYOND_TEST_BROWSER="${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main') *>&1 | Tee-Object -FilePath result.log -Append
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - if: failure()
-        shell: bash
-        run: echo "::error::$(tail -100 result.log | tr -d '\r' | cut -c1-180 | paste -sd' ' - | tail -c2100)"
+          mkdir logs
+          for job in 164403232548 164403232775 164403232763 164402831998 164403232975; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > logs/$job.log; then
+              python3 - "$job" <<'PY'
+          from pathlib import Path
+          import sys,re
+          rows=Path('logs/'+sys.argv[1]+'.log').read_text(errors='replace').splitlines()
+          lines=[re.sub(r'\x1b\[[0-9;]*m','',row[29:]) for row in rows]
+          i=next((i for i,s in enumerate(lines) if re.search(r'^FAIL |Failed idle|\berror [A-Z]*\d+|not ok|Missing expected|Exception:|Target churn|AssertionError|Error:|Timeout|terminal escape|##\[error\]',s)),len(lines)-10)
+          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+10])[-2000:])
+          PY
+            else
+              echo "::warning::Job $job not ready"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bridge
-          path: result.log
-          retention-days: 60
-  lifecycle:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.408'
-      - name: Build the isolated host
-        run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
-      - name: Isolated file recovery
-        run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
-      - name: Independent host scenarios
-        if: always()
-        shell: pwsh
-        run: |
-          $failed = @()
-          foreach ($mode in 'send-guard','browser-profiles','config-recovery') {
-            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
-            if ($LASTEXITCODE) {
-              $failed += $mode
-              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
-            }
-          }
-          if ($failed.Count) { throw ($failed -join ',') }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: host
-          path: '*.log'
+          name: history
+          path: logs/
           retention-days: 60
