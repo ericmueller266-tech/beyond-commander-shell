@@ -406,3 +406,6 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 874-B8	P3	端口切换时提示实际探测端口	tests/signal-panel-store/CdpTests.cs	port switch invalidates response and names the attempted port
 874-B9	P2	网页桥会话列表变动按帧合并	tests/e2e/signal-translation-panels.cjs	Signal list mutation bursts use one visible frame
 874-T4	P2	隐藏页暂停非必要样式轮询	tests/patch-inject.cjs	background sweep does not walk styles
+874-S16	P2	安全框覆盖时减少重复绘制表情，暂停后恢复网站显示	tests/e2e/composer-render.cjs	covered editor avoids duplicate color glyphs
+874-G8	P2	旧版增长须公开且新版双机逐一满足内存目标	tests/stability-registry.cjs	paired soak records old growth
+874-G9	P3	模拟自动检查时保持下载版本与最新正式版一致	tests/e2e/settings-layout.cjs	periodic check retains the current verified installer

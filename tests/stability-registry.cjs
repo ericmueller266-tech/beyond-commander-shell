@@ -90,6 +90,41 @@ test('truncated or unrelated output cannot pass a stress check',()=>{
     assert.throws(()=>checkResult('--load-full',report.replace(key,'missing')));
 });
 
+test('paired soak records old growth and requires a strict improvement on the candidate',()=>{
+  const {auditSoak}=require('./e2e/stability-run.cjs');
+  const {verify874Pair}=require('./e2e/performance-evidence.cjs');
+  const base='a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110';
+  const report=(increase,anon=20)=>{
+    const lines=[];
+    for(let n=1;n<=834;n++){
+      lines.push('PASS round '+n+' events '+n*12+' elapsedMs '+n);
+      if(n===1||n%50===0||n===834){
+        const late=Math.max(0,n-450)/384;
+        lines.push('RESOURCES '+n+' '+JSON.stringify({rssMiB:2000,privateMiB:800+Math.round(increase*late),
+          anonymousMiB:850+Math.round(anon*late),heapMiB:80,listeners:30,nodes:100,processes:15,cpuMs:n}));
+      }
+    }
+    return lines.concat('SOAK_RETAINED '+JSON.stringify(Array(12).fill(100)),
+      'RELEASE {"pages":12,"closed":12,"contexts":0,"targets":0}','AFTER_CLOSE {"processes":3}');
+  };
+  const old=report(110),A=auditSoak(old),B=auditSoak(report(80));
+  assert.equal(B.growth,10);
+  verify874Pair(base,A,B);
+  assert.throws(()=>verify874Pair(base,B,B),/must reduce/);
+  assert.throws(()=>verify874Pair(base,A,auditSoak(report(81))),/10%/);
+  assert.throws(()=>verify874Pair(base,A,{...B,increase:110}),/actual MiB/);
+  assert.throws(()=>verify874Pair('0'.repeat(40),A,B));
+  assert.throws(()=>auditSoak(old.slice(0,-1)),/AFTER_CLOSE/);
+  assert.throws(()=>auditSoak(old.filter(s=>!s.startsWith('PASS round 834 '))));
+  assert.throws(()=>auditSoak(old.filter(s=>!s.startsWith('RESOURCES 450 '))),/missing soak/);
+  if(process.platform==='linux'){
+    assert(A.failures.some(reason=>reason.includes('sustained late private')));
+    assert.throws(()=>checkResult('--soak=834',old.join('\n')),/sustained late private/);
+    assert.throws(()=>checkResult('--soak=834',report(81).join('\n')),/10%/);
+    assert.throws(()=>verify874Pair(base,A,auditSoak(report(50,150))),/sustained late anonymous/);
+  }
+});
+
 test('distinguishes warm-up from sustained late memory growth',()=>{
   const {verifySoak}=require('./e2e/performance-evidence.cjs');
   const rows=(step,privateStep=4)=>[1,...Array.from({length:16},(_,i)=>50*(i+1)),834].map((r,i)=>

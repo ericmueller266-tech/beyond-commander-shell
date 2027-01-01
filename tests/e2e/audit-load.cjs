@@ -4,8 +4,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {execFileSync,spawnSync}=require('node:child_process');
-const {verifyLoad,verifyBuilds,auditSizes}=require('./performance-evidence.cjs');
-const {checkResult}=require('./stability-run.cjs');
+const {verifyLoad,verifyBuilds,auditSizes,verify874Pair}=require('./performance-evidence.cjs');
+const {auditSoak}=require('./stability-run.cjs');
 const {compare}=require('./performance-pairs.cjs');
 const {GITHUB_SHA:head,BASE:base,RUNNER_NAME:runner,ImageVersion:image}=process.env;
 const mode=process.argv[2], order=process.argv[3];
@@ -37,15 +37,6 @@ function load(lines){
       tails:Object.fromEntries(['fill','send','switch','scrollFrame'].map(k=>[k,stat(sample[k].flat())]))};
   });
 }
-function soak(lines){
-  const samples=lines.filter(s=>s.startsWith('RESOURCES ')).map(s=>{
-    const [,index,json]=/^RESOURCES (\d+) (.+)$/.exec(s);
-    return {index:+index,...JSON.parse(json)};
-  });
-  const tail=samples.filter(r=>r.index>834/2);
-  const growth=100*(tail.at(-1).privateMiB/tail[0].privateMiB-1);
-  return {samples,growth};
-}
 const runs=mode==='load'?['AB','BA','BA','AB']:[order];
 const errors=[];
 for(const sequence of runs){
@@ -72,10 +63,10 @@ for(const sequence of runs){
         const fifty=trial[side].find(r=>r.pages===50);
         console.log(filename,JSON.stringify(fifty.tails),fifty.privateMiB);
       }else{
-        trial[side]=soak(lines);
+        trial[side]=auditSoak(lines);
         console.log('::notice::'+side+' private memory growth '+trial[side].growth.toFixed(2)+'%');
-        checkResult(flag,raw);
-        if(side==='B')assert(trial[side].growth<=10,'candidate exceeds 10% late private growth');
+        if(side==='A' && trial.A.failures.length)
+          console.log('::warning::Build 874 baseline failed: '+trial.A.failures.join(', '));
       }
     }catch(error){
       errors.push(filename+' '+error.message);
@@ -86,6 +77,11 @@ for(const sequence of runs){
   }
 }
 assert.deepEqual(errors,[]);
+if(mode==='soak'){
+  const {A,B}=evidence.trials[0];
+  try{verify874Pair(base,A,B);}
+  catch(error){errors.push(error.message);save();throw error;}
+}
 if(mode==='load'){
   // Apply the established budget to all seven reference sizes. The two extra
   // sizes have full evidence but no invented historical budgets.
