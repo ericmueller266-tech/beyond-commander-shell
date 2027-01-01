@@ -243,6 +243,23 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await isolated.waitForTimeout(400);
    assert.equal(await evaluate('delivered.length'),2,'nonempty underlying Quill draft cannot accompany a picture');
    await evaluate("delete q.getText;void 0");
+   const staged=isolated.locator('.module-staged-attachment');
+   await staged.evaluate(n=>n.dataset.mediaId='first');
+   await isolated.locator('#ct-toast').evaluate(n=>n.textContent='');
+   await session.send('Runtime.evaluate',{contextId:patch,expression:'__sdGate.beat()'});
+   const stages=[];
+   hooks.verifyDraft=async d=>{
+     stages.push(d.stage);
+     if(d.stage==='media')await staged.evaluate(n=>n.dataset.mediaId='second');
+     return 'ok';
+   };
+   try{
+     await input.press('Enter');
+     await isolated.waitForFunction(()=>document.querySelector('.ql-editor').dataset.sent==='3' ||
+       document.querySelector('#ct-toast')?.textContent.includes('无法确认附件说明为空'));
+     assert.deepEqual(stages,['media']);
+     assert.equal(await evaluate('delivered.length'),2,'Signal cannot send a different staged media ID with the same thumbnail');
+   }finally{delete hooks.verifyDraft;}
    await input.press('Enter');
    await isolated.locator('.ql-editor[data-sent="3"]').waitFor();
    assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text','']);
@@ -452,6 +469,15 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await wide.keyboard.press('Enter');
    await panel.until(s=>s.field.value==='附图文字');
    assert.equal(await wide.evaluate(()=>sent),1);
+   const staged=wide.locator('.module-staged-attachment');
+   await staged.evaluate(n=>n.dataset.mediaId='first');
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='Hello');
+   await staged.evaluate(n=>n.dataset.mediaId='second');
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>!s.field.busy && s.field.value!=='Hello');
+   assert.equal(await wide.evaluate(()=>sent),1,'Signal cannot confirm a translated caption for a different media ID');
+   await panel.until(s=>s.field.value==='附图文字');
    await wide.keyboard.press('Enter');
    await panel.until(s=>s.field.value==='Hello');
    await wide.keyboard.press('Enter');

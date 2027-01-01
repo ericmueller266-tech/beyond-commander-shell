@@ -435,7 +435,7 @@ internal static partial class Core
             address.SetValue(bit, "http://" + api.LocalEndpoint);
             engines.bit = true;
             config = new Config { bitWorkspaces = [new BitWs { id = id }] };
-            async Task Check(string receipt, int expected)
+            async Task Check(string receipt, int expected, bool accepted = false)
             {
                 int count = 0;
                 var open = openBit(id, "fixture", quiet: true);
@@ -466,7 +466,8 @@ internal static partial class Core
                     await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(reply), timeout.Token);
                 }
                 await open;
-                if (count != expected || pending.Any(p => p.bitId == id))
+                var owner = pending.SingleOrDefault(p => p.bitId == id);
+                if (count != expected || accepted != (owner != null) || (accepted && owner.pidHint != 123))
                     throw new Exception($"BitBrowser response {receipt} caused {count} open requests, expected {expected}");
             }
             await Check("""{"success":false,"msg":"unsupported args"}""", 3);
@@ -474,6 +475,7 @@ internal static partial class Core
             await Check("null", 1);
             await Check("""{"success":"true"}""", 1);
             await Check("""{"success":true}""", 1);
+            await Check("""{"success":true,"data":{"pid":123}}""", 1, true);
         }
         finally
         {
@@ -484,9 +486,52 @@ internal static partial class Core
         Console.WriteLine("PASS BitBrowser retries opening only after an explicit rejection");
     }
 
+    static void CheckRetiredThemeWindows()
+    {
+        var saved = (config, SynchronizationContext.Current);
+        try
+        {
+            config = new Config();
+            foreach (bool gone in new[] { true, false })
+            {
+                using var page = new Form { ShowInTaskbar = false };
+                var tab = new Tab { type = "chrome", key = "chrome:theme-fixture", hwnd = page.Handle,
+                    windowPid = (uint)Environment.ProcessId };
+                tab.pipe = new Cdp(raw => tab.pipe.Receive(J.Stringify(new { id = (int)J.Parse(raw)["id"], result = new { } })));
+                tabs.Add(tab);
+                try
+                {
+                    // 后台主题准备和用户关窗交错，晚到的完成通知只能看见剩余标签。
+                    guardThemeActivation(tab);
+                    if (!themeActivationGuards.ContainsKey(tab.hwnd) || (W.ExStyle(tab.hwnd) & WS_EX_NOACTIVATE) == 0)
+                        throw new Exception("Theme activation fixture was not guarded");
+                    if (gone) { page.Dispose(); vanish(tab, false); }
+                    else closeTab(tab, false).GetAwaiter().GetResult();
+                    releaseThemeActivationFor(tab.pipe);
+                    if (tabs.Contains(tab) || themeActivationGuards.ContainsKey(tab.hwnd) ||
+                        (!gone && (W.ExStyle(tab.hwnd) & WS_EX_NOACTIVATE) != 0))
+                        throw new Exception($"Removed window retained its theme activation guard, gone={gone}");
+                }
+                finally
+                {
+                    tabs.Remove(tab);
+                    themeActivationGuards.Remove(tab.hwnd);
+                    tab.pipe.Close();
+                }
+            }
+        }
+        finally
+        {
+            config = saved.config;
+            SynchronizationContext.SetSynchronizationContext(saved.Current);
+        }
+        Console.WriteLine("PASS closed and vanished windows release theme activation guards");
+    }
+
     static async Task CheckBrowserProfiles()
     {
         CheckBitLoginPrompt();
+        CheckRetiredThemeWindows();
         await CheckBitOpenReceipt();
         await CheckChromeRecovery();
         await CheckReleaseHandoff();

@@ -55,12 +55,15 @@ internal sealed class BitBrowser
             if (!res.IsSuccessStatusCode) throw new Exception($"比特浏览器 HTTP 请求失败（{(int)res.StatusCode}），操作结果未确认，请检查客户端。");
             JsonNode data;
             try { data = JsonNode.Parse(await res.Content.ReadAsStringAsync(cts.Token)); } catch { throw new Exception("比特浏览器响应格式无效，操作结果未确认。"); }
-            if (data == null || !J.IsTrue(J.Get(data, "success")))
+            // 只有明确的业务拒绝才允许 openBit 降级重试，回执缺失时原启动可能已经生效。
+            var success = J.Get(data, "success");
+            if (J.IsFalse(success))
             {
                 var m = J.Get(data, "msg");
                 string msg = J.IsStr(m) && J.Str(m).Trim() != "" ? Js.Slice(J.Str(m).Trim(), 0, 160) : "接口返回失败";
                 throw new BitError(msg);
             }
+            if (!J.IsTrue(success)) throw new Exception("比特浏览器响应格式无效，操作结果未确认。");
             return J.Get(data, "data");
         }
     }

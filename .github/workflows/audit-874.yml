@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [crm-no-loss]
+        sample: [signal-desktop, deepl]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,63 +33,49 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          path=payload/resources/app/patch/inject
-          if [[ '${{ matrix.sample }}' == settings-layout ]]; then path=payload/resources/app/ui; fi
-          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
+          args=()
+          if [[ '${{ matrix.sample }}' = deepl ]]; then args+=(--deepl); fi
+          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject "${args[@]}" 2>&1 | tee result.log
       - if: failure()
-        run: |
-          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
-          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
+        run: echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ${{ matrix.sample }}
           path: result.log
           retention-days: 60
-  paired:
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [load]
-        pair: [AB]
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
+  lifecycle:
+    runs-on: windows-latest
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          ref: ${{ env.BASE }}
-          path: comparison
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Prepare both builds on this runner
+          dotnet-version: '8.0.408'
+      - name: Build the isolated host
         run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1 acorn@8.14.1
-          npx playwright install --with-deps chromium
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node --test tests/performance-budget.cjs tests/stability-registry.cjs
-      - name: Measure both builds
-        shell: bash
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
+      - name: Independent host scenarios
+        shell: pwsh
         run: |
-          set -o pipefail
-          mkdir -p evidence
-          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --load-audit >evidence/pilot.log
-          node - <<'JS'
-          const text=require('node:fs').readFileSync('evidence/pilot.log','utf8');
-          const rows=require('./tests/e2e/performance-evidence.cjs').verifyLoad(text.split('\n'),true);
-          console.log('::notice::Pilot sizes '+rows.map(r=>r.pages).join(','));
-          JS
-      - if: failure()
-        run: echo "::error::$(tail -4 evidence/pilot.log | cut -c1-200 | paste -sd' ' -)"
+          $failed = @()
+          foreach ($mode in 'browser-profiles') {
+            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
+            if ($LASTEXITCODE) {
+              $failed += $mode
+              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
+            }
+          }
+          if ($failed.Count) { throw ($failed -join ',') }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: audit-${{ matrix.mode }}-${{ matrix.pair }}
-          path: evidence/
-          if-no-files-found: error
+          name: host
+          path: '*.log'
           retention-days: 60
