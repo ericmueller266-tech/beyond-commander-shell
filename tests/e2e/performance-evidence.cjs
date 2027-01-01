@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const sizes=[1,5,10,20,25,30,50];
+const standardSizes=[1,5,10,20,25,30,50];
 const precise=(value,expected,name)=>{
   assert(Number.isFinite(value)&&Math.abs(value-expected)<.011,name+' differs from samples');
 };
@@ -10,7 +10,9 @@ const precise=(value,expected,name)=>{
 function verifyRelease(info,pages){
   assert.deepEqual(info,{pages,closed:pages,contexts:0,targets:0},'incomplete page release');
 }
-function verifyLoad(lines){
+const auditSizes=Object.freeze([1,5,10,20,25,30,40,50,60]);
+function verifyLoad(lines,extended=false){
+  const sizes=extended?auditSizes:standardSizes;
   const events=lines.filter(l=>l.startsWith('SAMPLES ')||l.startsWith('LOAD '));
   assert.equal(events.length,2*sizes.length,'missing samples or duplicate load');
   const releases=lines.filter(l=>l.startsWith('RELEASE '));
@@ -131,4 +133,4 @@ function verifyBuilds(base,head,git){
   assert.equal(git('comparison'),base,'comparison checkout mismatch');
   assert.equal(git('.'),head,'candidate checkout mismatch');
 }
-module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease,checkSoakPage};
+module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease,checkSoakPage,auditSizes};

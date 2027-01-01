@@ -102,6 +102,7 @@
         const draftBox = make('textarea', null, composer);
         draftBox.placeholder = '填写本次跟进内容…';
         draftBox.value = s.newRecord || '';
+        draftBox.addEventListener('compositionstart', () => { s.recordRevision++; });
         draftBox.addEventListener('input', () => {
             s.recordRevision++;
             s.newRecord = draftBox.value;

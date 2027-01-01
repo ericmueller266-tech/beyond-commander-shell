@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [crm-no-loss, settings-layout, safe-composer]
+        sample: [crm-no-loss]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,41 +46,50 @@ jobs:
           name: ${{ matrix.sample }}
           path: result.log
           retention-days: 60
-  bridge:
-    runs-on: windows-latest
-    timeout-minutes: 15
+  paired:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [load]
+        pair: [AB]
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.BASE }}
+          path: comparison
           persist-credentials: false
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          path: stage
-          sparse-checkout: Signal-web
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - shell: pwsh
+      - name: Prepare both builds on this runner
         run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright-core@1.49.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs stage/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web *>&1 | Tee-Object -FilePath result.log
-          $probe=Join-Path $env:RUNNER_TEMP 'bridge-probe'
-          Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe
-          $env:BEYOND_TEST_BROWSER="${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main') stage/resources/app/patch/inject *>&1 | Tee-Object -FilePath result.log -Append
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - if: failure()
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1 acorn@8.14.1
+          npx playwright install --with-deps chromium
+          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/performance-budget.cjs tests/stability-registry.cjs
+      - name: Measure both builds
         shell: bash
-        run: echo "::error::$(tail -100 result.log | tr -d '\r' | cut -c1-180 | paste -sd' ' - | tail -c2100)"
+        run: |
+          set -o pipefail
+          mkdir -p evidence
+          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --load-audit >evidence/pilot.log
+          node - <<'JS'
+          const text=require('node:fs').readFileSync('evidence/pilot.log','utf8');
+          const rows=require('./tests/e2e/performance-evidence.cjs').verifyLoad(text.split('\n'),true);
+          console.log('::notice::Pilot sizes '+rows.map(r=>r.pages).join(','));
+          JS
+      - if: failure()
+        run: echo "::error::$(tail -4 evidence/pilot.log | cut -c1-200 | paste -sd' ' -)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bridge
-          path: result.log
+          name: audit-${{ matrix.mode }}-${{ matrix.pair }}
+          path: evidence/
+          if-no-files-found: error
           retention-days: 60

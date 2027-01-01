@@ -33,7 +33,15 @@
                 }
             }
         }
+        let composingRow, deferredRecords=false;
         function renderRecords() {
+            // Removing even a different record rebuilds the entire timeline.
+            // Keep the browser's live candidate until this IME commits it.
+            if (composingRow?.isConnected && document.activeElement === composingRow) {
+                deferredRecords=true;
+                return;
+            }
+            deferredRecords=false;
             list.textContent = '';
             entries.length = 0;
             filter.hidden = !s.contact.records.length;
@@ -86,6 +94,23 @@
                     content.textContent = '';
                     const edit = make('textarea', null, content);
                     edit.value = s.editing[r.id] ?? r.content;
+                    edit.addEventListener('compositionstart', () => {
+                        composingRow = edit;
+                        const pending = s.recordWrites.get(r.id);
+                        if (pending) pending.changed = true;
+                    });
+                    edit.addEventListener('compositionend', () => {
+                        if (composingRow !== edit) return;
+                        composingRow = null;
+                        if (!deferredRecords || activeRecordEditor?.renderRecords !== renderRecords) return;
+                        const focused = document.activeElement === edit;
+                        renderRecords();
+                        const current = entries.find(e => e.id === r.id)?.card.querySelector('textarea');
+                        if (focused && current) {
+                            current.focus({preventScroll:true});
+                            current.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+                        }
+                    });
                     edit.addEventListener('input', () => {
                         const pending = s.recordWrites.get(r.id);
                         if (pending) pending.changed = true;
