@@ -75,6 +75,9 @@
             if(recoveredEdit?.atStart && edited){
                 e.preventDefault();
                 if(!e.repeat){
+                    // Programmatic undo emits no input and can leave the
+                    // same confirmation label under an already held pointer.
+                    press=null;
                     field.value=initialTranslation;
                     edited=false;recoveredEdit=null;
                     cancelReverse();scheduleReverse();say('');
