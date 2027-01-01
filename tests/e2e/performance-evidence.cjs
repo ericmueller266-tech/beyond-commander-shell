@@ -86,6 +86,19 @@ function verifyLoad(lines){
       switchP95Ms:row.latency.switch.p95,scrollP95Ms:row.latency.scrollFrame?.p95};
   });
 }
+// Runs in the fixture. Check every earlier event at both checkpoints, but
+// return only a scalar. Copying an ever-growing list through Playwright twice
+// per round made the measuring tool allocate quadratically inside the renderer.
+function checkSoakPage({count,prefix,before},events=globalThis.sent,body=globalThis.draft){
+  if(before && body!=='')throw Error('native draft changed before approval');
+  if(!Array.isArray(events) || events.length!==count)throw Error('unexpected number of submissions');
+  for(let i=0;i<count;i++){
+    const event=events[i];
+    if(!Array.isArray(event) || event.length!==2 || event[0]!=='click' || event[1]!==prefix+' '+i)
+      throw Error('unexpected submission at index '+i);
+  }
+  return events.length;
+}
 function verifySoak(lines, rounds){
   const expected=[];
   for(let i=1;i<=rounds;i++)if(i===1||i===rounds||i%50===0)expected.push(i);
@@ -118,4 +131,4 @@ function verifyBuilds(base,head,git){
   assert.equal(git('comparison'),base,'comparison checkout mismatch');
   assert.equal(git('.'),head,'candidate checkout mismatch');
 }
-module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease};
+module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease,checkSoakPage};

@@ -2,6 +2,28 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {compare,measurements} = require('./e2e/performance-pairs.cjs');
+const {checkSoakPage}=require('./e2e/performance-evidence.cjs');
+test('soak probes recheck every submission and the native draft before each approval',()=>{
+  const prefix='Approved 2 😊';
+  const input={count:834,prefix,before:true};
+  const rows=Array.from({length:input.count},(_,i)=>['click',prefix+' '+i]);
+  assert.equal(checkSoakPage({...input,count:0},[],''),0);
+  assert.equal(checkSoakPage(input,rows,''),834);
+  assert.throws(()=>checkSoakPage(input,rows,'未确认'),/draft/);
+  for(const before of [true,false]){
+    const probe=events=>checkSoakPage({...input,before},events,'');
+    assert.throws(()=>probe(rows.slice(1)),/number/);
+    assert.throws(()=>probe([...rows,rows.at(-1)]),/number/);
+    for(const index of [0,416,833]){
+      for(const replacement of [rows[(index+1)%834],['keydown',rows[index][1]],
+        ['click','中文'],['click','Approved 3 😊 '+index],[...rows[index],'extra'],null]){
+        const events=rows.slice();
+        events[index]=replacement;
+        assert.throws(()=>probe(events),new RegExp('index '+index+'$'));
+      }
+    }
+  }
+});
 function sample(change=()=>{}) {
   const lines=[JSON.stringify({inject:'baseline',day:'2026-12-29',level:'load',options:['--load-full']})];
   for(const pages of [1,5,10,20,25,30,50]){
