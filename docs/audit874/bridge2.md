@@ -84,15 +84,15 @@
 | `frontend/workspace/wall-display.js` | 全文 | 加载票据绑定目标视频，读取 AbortError 最多重开一次。替换时暂停、移除视频及 URL。 |
 | `frontend/workspace/wall-playback.js` | 全文 | 隐藏、耗电、缩放和动态效果偏好判定播放；更换源回收电池、定时器和可见性监听。卡帧最多尝试两次修复。 |
 | `frontend/workspace/wall-sharing.js` | 全文 | 持久化失败先恢复复选框，成功再启用跨窗口共享。 |
-| `frontend/workspace/wall-row.js` | 全文 | 同一组件的 selection 能拒绝旧结果，关闭重开后不同实例的计数独立。慢导入跨弹窗覆盖晚选择是静态风险，需合成文件延迟回读验证。 |
+| `frontend/workspace/wall-row.js` | 全文 | 复读修复版。wallSelection 移至设置外，关闭重开后拒绝较早选择的解码与提示，旧视频走 release。 |
 | `frontend/patch/contentscript/wbx-translate.js.in` | 全文 | 检查一次性初始化、适配器和发送模块顺序、共享状态范围。include 文件众多，仍有词法共享变量耦合。 |
 | `frontend/core/rail-shell.js` | 全文 | 工具栏重挂复用监听与草稿；共享话术按 revision 串行交换，术语变更递增配置并失效缓存。 |
 | `frontend/core/rail-language.js` | 全文 | 未确定会话时显示图标，已确定时缩略和常规标签共用语种。 |
 | `frontend/core/rail-refresh.js` | 全文 | 稳定值避免重复 DOM 写入，懒建翻译面板，不覆盖小窗与倒计时开关。 |
 | `frontend/core/translation-accounts.js` | 全文 | 先按命令行应用保存的服务商筛选旧 Signal 快照，重读密钥比 revision 后清理受影响缓存。 |
-| `frontend/core/translate/quick-replies.js` | 全文 | 工具先交给安全框，否则通过原生编辑器 forceSetText 和 gate.remember；插入与发送分开判断。 |
-| `frontend/core/rail-replies.js` | 全文 | 检索、固定排序和键盘选取共用当前结果，输入法期间不响应 Enter，列表单击只填入。 |
-| `frontend/core/reply-import.js` | 全文 | 检查 1 MiB 限制、文件对象和保存状态，读取完成才基于当前列表合并。 |
+| `frontend/core/translate/quick-replies.js` | 全文 | 复读 d66070c。安全框和原生 forceSetText 两个分支，用户按下时的收件人和代次带到插入阶段，写回后再核实。 |
+| `frontend/core/rail-replies.js` | 全文 | 复读 d66070c。检索、固定排序和键盘选取共用当前结果，组合输入排除，按下至释放期间改聊天或配置须重试。 |
+| `frontend/core/reply-import.js` | 全文 | 文件先按带包装上限检查，重选时旧读取作废，完成后基于当前列表合并。 |
 
 ## 工作台交互与窗口归属
 
@@ -222,7 +222,9 @@
 
 ## 翻译调度、缓存、工具与数据
 
-待云端验证的边界有两项。接近 12000 字的有效自定义提示经短域名占位或称呼扩展后，可能在请求启动时同步抛错，检查执行位是否仍能释放。另一个边界是接近 1 MiB 的回复库，内部校验按紧凑 JSON 算，导出会加缩进和外层字段，重新导入按文件字节数校验。两者均不作为已复现故障统计。
+[提示词回归](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53095642200/job/164416891841)中，12000 字合法设置含短域名，遮盖后超过组合上限，连续两次停在“正在翻译…”，改回短提示词也收不到结果。请求准备先占并发位又同步抛出，未走 finish。修复沿用原有上限，把同步失败排入微任务走同一结束流程，避免连续失败触发递归调度。
+
+[备份回归](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53095642200/job/164416892139)中，130 条回复和 1 条术语的合规库导出后为 1051042 字节，导入被文件大小阻止。网页端与 Signal 在读取前和解析前均只额外预留 32 KiB。每条记录的缩进、空格和换行低于 64 字节，500 条加外层字段可容纳。标准化后的导入库和合并结果仍各限制在 1 MiB，宿主校验不变。
 
 | 文件 | 实际阅读范围 | 复核证据与边界 |
 | --- | --- | --- |
@@ -352,3 +354,127 @@
 | `frontend/patch/background/worker.js.in` | 全文 | 后台脚本引入顺序、顶层本地 Signal 工作区来源检查。 |
 | `frontend/patch/drawer-relay.html` | 全文 | 嵌入中转页，持有者标签、票据、消息编号和断连。 |
 | `frontend/patch/drawer-relay.js` | 全文 | 嵌入中转页，持有者标签、票据、消息编号和断连。 |
+
+## 媒体上传和注入入口
+
+| 文件 | 实际阅读范围 | 复核证据与边界 |
+| --- | --- | --- |
+| `frontend/media/connect.js` | 全文 | 服务未返回时才尝试旧版中转页面，已返回业务错误时保留原因。 |
+| `frontend/media/connection.js` | 全文 | 端口请求编号、断连、超时和清理。 |
+| `frontend/media/grid.js` | 全文 | 搜索代次、三个预览工作任务和 URL 回收。 |
+| `frontend/media/selection.js` | 全文 | 预览代次、格式转换互斥、文件类型和平台能力。 |
+| `frontend/media/whatsapp-attachment.js` | 全文 | 页脚按钮唯一性、浮层菜单复核和同步文件选择。 |
+| `frontend/media/draft-target.js` | 全文 | 核对手机号与聊天编号，缺编号时要求选中行和消息锚点，识别 GIF 和视频预览时排除历史消息。 |
+| `frontend/patch/contentscript/wbx-media-draft.js.in` | 全文 | 媒体抽屉创建和关闭、WhatsApp 解析调用、列表和预览的资源释放。 |
+| `frontend/patch/contentscript/bt-clipboard.js` | 全文 | 只写显式传入的文本。回退方式要求网页仍有焦点，临时选择结束后恢复原焦点与选区。 |
+| `frontend/patch/contentscript/bt-contact-key.js` | 全文 | 电话号码、LID、群组分开，拒绝相互矛盾的多键，页面模块与同步回应作为后备。姓名不用于建立长期别名。 |
+| `frontend/patch/contentscript/bt-media-return.js` | 全文 | 限定路径、顶层、源窗口和票据。对 frontend、tools、src、installer 搜索未见按文件名注册，旧外部加载方式待核对，不据此删除。 |
+| `frontend/patch/contentscript/bt-signal-integration.js` | 全文 | 仅本地端口、顶层同源、两种命令和限长 nonce。 |
+| `frontend/patch/contentscript/bt-translate-core.js.in` | 全文 | 网页、桥和测试公共入口的导出、include 顺序、模型默认参数和限长。 |
+| `frontend/patch/contentscript/wbx-input-lock.js.in` | 全文 | HTTPS、早期哨兵和注册站点条件，按顺序接 IME 与启动保护。 |
+| `frontend/patch/contentscript/wbx-main-send-guard.js.in` | 全文 | 取消事件探测已安装实例，调用适配器和 MAIN 保护。 |
+| `frontend/patch/contentscript/wbx-scripts.json` | 全文 | 三组兼容注册，CRM 和翻译隔离，发送保护在 MAIN。 |
+| `frontend/send-guard/manifest.json` | 全文 | 旧版保护在 document_start 各 frame 装载，由 registry、controls 和 send-legacy 组合。 |
+| `frontend/send-guard/wbx-input-lock.js.in` | 全文 | 旧版保护在 document_start 各 frame 装载，由 registry、controls 和 send-legacy 组合。 |
+| `frontend/patch/manifest.json` | 全文 | 扩展权限、四类图标、旧版主后台及五组脚本，区分顶层和所有 frame。普通兼容扩展的站点权限宽，仍依赖后台按调用方限制。 |
+
+## 交叉复验和大输入边界
+
+[撤销复验](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53093158388/job/164409135913)、[指定资料宿主](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53093449750/job/164410039745)和[指定资料工作台](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53093449750/job/164410039830)均通过。
+
+| 文件 | 实际阅读范围 | 复核证据与边界 |
+| --- | --- | --- |
+| `installer/signal-branding.patch` | 全文 | 页面品牌、错误说明和备份导入旧补丁，校验 Signal 的 raw 文件上限与共用 onChange 所需常量一致。 |
+| `tools/shared-replies.cjs` | 全文 | 网页与桥的串行交换、重试、离线补交、锚点替换、桥本地请求和管道限长。 |
+| `tests/e2e/prompt-budget.cjs` | 全文 | 实际设置页保存满长提示词，两个不同输入均保留并检查无网络调用，改回短提示后仅请求一次且不自动提交。 |
+| `tests/e2e/replies-import.cjs` | 全文 | 并行刷新、损坏 JSON、二次选择、近限库完整往返与超限阻断，使用合成共享库并核对写入次数。 |
+| `tests/e2e/signal-translation-panels.cjs` | L1–69 | 核对准备后的 Signal 公共文件引入及复用回复导入回归。 |
+| `tests/translation-cache.cjs` | 全文 | 调度器在测试中的提取、上下文、缓存失效和取消条件。 |
+| `tests/translation-dialogue.cjs` | L1–50 | 请求构造及对话模式 fixture。 |
+| `tests/stability.cjs` | L1–99、L363–368 | 核查 provider-request.js 字符串提取边界和测试入口。 |
+| `tests/fixtures/safe-editors.cjs` | L1–80 | 测试原生编辑框模拟、聊天列表和收发记录。 |
+
+## 首页、工作台外壳与手机截屏
+
+| 文件 | 实际阅读范围 | 复核证据与边界 |
+| --- | --- | --- |
+| `frontend/home/actions.js` | 全文 | 回车排除组合输入、URL 补全、添加时检查协议和重复。注释写只剩一个结果，实际有多个时也直接打开首项，行为待产品核对。 |
+| `frontend/home/links.js` | 全文 | 加载有损则只读，跨页通过同源锁和提交前重读拒绝旧列表。无 navigator.locks 的老内核仍有读写间隙。 |
+| `frontend/home/signal.js` | 全文 | 已有和新建分别跳转 manage、bind，弹窗互斥并回收三个监听。 |
+| `frontend/home/icons.js` | L1–24、L25 开头、L26–52 | 扩展和本地存储兼容、DOM 构造、内建图标回退和自定义入口本地生成、初始禁用编辑。未逐字查嵌入图标。 |
+| `frontend/patch/home.js.in` | 全文 | 内置平台、使用次数排序、工具和个性化网址渲染、删除前阻止跳转。 |
+| `frontend/patch/home.html` | 全文 | 查询框、入口、添加表单和脚本依赖。 |
+| `frontend/ui/index.html` | 全文 | CSP、主题加载顺序、侧栏、导航、对话框、锁定和解锁控件，含窗口最小化、最大化与退出。 |
+| `frontend/ui/menu.html` | 全文 | 仅加载本地样式脚本，核对根容器。 |
+| `frontend/ui/theme-transition.html` | 全文 | 不含脚本、跟随深浅色及减少动效偏好。 |
+| `frontend/ui/brand-icons.js` | L1–5 声明、注释与数据行开头 | 静态品牌与 Chrome 内嵌资源，未解码。 |
+| `frontend/ui/fast-average-color.js` | 全文 | 第三方压缩依赖的三种算法、透明像素、载入失败、Canvas 生命周期与 destroy。 |
+| `frontend/ui/fast-average-color.js.LICENSE` | 全文 | 包内 MIT 声明和保留要求。 |
+| `frontend/fonts/README.md` | 全文 | 字形回退、通知索引用途、资源来源及复现说明。未解析二进制字体或索引。 |
+| `frontend/core/phone-shot.js` | 全文 | 文件类型与输入、输出字节限制，像素限制在解码之后，超大压缩图片峰值有待专测。重选和关窗时清理位图，插入仅响应可信点击。 |
+| `frontend/core/phone-shot/canvas.js` | 全文 | 取色、缩放、三种合成方式、侧边宽度判断和图标绘制。 |
+| `frontend/core/phone-shot/battery.js` | 全文 | 三种电量显示，低电和充电优先顺序，裁剪和上下文恢复。 |
+| `frontend/core/phone-shot/network.js` | 全文 | 单卡、双卡、无线网络、蜂窝制式，占位计算按字体测量。 |
+| `frontend/core/phone-shot/status-icons.js` | 全文 | 定位、月亮、VPN、闹钟和蓝牙矢量路径绘制，独立离屏月亮掩模。 |
+
+## 安全框呈现、气泡和资料页
+
+修复后的[网页回归一](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53095888870/job/164417657682)及[网页回归二](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53095888870/job/164417658249)均通过。[Signal 备份恢复](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53095888870/job/164417657920)断言通过，但页面关闭时出现 TargetClosedError，该作业不计为通过。
+
+| 文件 | 实际阅读范围 | 复核证据与边界 |
+| --- | --- | --- |
+| `frontend/core/translation-design.js` | 全文 | 色值和 WebP 数据校验、模式范围、按钮避开时间戳、ResizeObserver、实时预览和持久化。图片解码后检查控件是否仍连接，同一控件连续选图的先后竞争未动态验证。 |
+| `frontend/core/safe-composer-ui.js` | 全文 | 独立失效告警、封闭影子树、按键冒泡隔离、可信点击聚焦及字形缓存。每页最多一次字库读取，失败保持可输入。 |
+| `frontend/patch/beyond-shell-v2/data.html` | 全文 | 导出原始勾选项、密码和确认、导入预览、默认合并和撤销入口，按 bt-pack.js、data.js 顺序加载。 |
+
+## 样式入口和残留副本
+
+工作台 index.html 顺序为 app → glass → brand → personalize，menu.html 顺序为 app → glass → menu。tools/build-patch-bundle.cjs 先整目录复制 ui，再用 tools/frontend-source.cjs 的 workspaceStyles 按两个清单重写 app 和 glass，拒绝重复或跨目录导入。下面末六项随目录复制，未见工作台 HTML、脚本、宿主、工作流或本地装配脚本按该路径加载。列为清理候选，仍需排查旧客户端或外部资源动态入口，未删除文件。以下均为源码层叠复核，不等同于各种 DPI、系统模式的实际截图验收。
+
+| 文件 | 实际阅读范围 | 复核证据与边界 |
+| --- | --- | --- |
+| `frontend/ui/app.css` | 全文 | 工作台与菜单共用的 12 个 app 子片段，基础变量和布局先于折叠、对比度和紧凑模式。 |
+| `frontend/ui/glass.css` | 全文 | 6 个 glass 子片段在 app 之后展开，后续对视觉覆盖需按工作台、菜单两套入口分别判断。 |
+| `frontend/ui/brand.css` | 全文 | 根据显式深浅主题选取两张 PNG，长名称省略和 logo 不收缩，后续主题自定义可改写 --beyond-mark。 |
+| `frontend/ui/personalize.css` | 全文 | 背景视频和静态帧、分身占位区域、窗口尺寸变化暂停动画、场景网格、选择框降级。signalPlus 克隆按钮常驻隐藏，导航脚本仍维护其状态，signal-tab-row.cjs 明确断言隐藏，不能只删 CSS。 |
+| `frontend/ui/menu.css` | 全文 | 独立菜单窗口根节点透明，菜单内部纵向滚动，下载列表专用 348px 宽度、标题吸顶，需连同宿主测量。 |
+| `frontend/crm/panel.css` | 全文 | theme.js 中按深浅主题展开变量，聊天顶栏留白、区域宽高、历史编辑和列表、弹层及窄屏单栏，尾部还展开共用 rail-shared。 |
+| `frontend/ui/google-voice.svg` | 全文 | 纯矢量图标，无脚本或外部引用。build-patch-bundle.cjs 按站点 ID 编成启动页 data URL。 |
+| `frontend/ui/beyond.css` | 全文 | 旧海军蓝边栏与首页，和现行主题有同名 ws、hero 选择器，但当前两个 HTML 入口都未引用本文件。 |
+| `frontend/ui/design-system.css` | 全文 | 按 data-ui-revision 定义 ds 主题变量、别名和基础控件，未见工作台加载。Signal 外部包有同名引用，不可仅凭文件名视作本地依赖。 |
+| `frontend/ui/foundation.css` | 全文 | 旧配色、显式暗色和系统暗色分支，与现行 workspace/styles/app/foundation.css 同名，app 的 import 指向后者。 |
+| `frontend/ui/unified.css` | 全文 | v17 工作台视觉覆盖，包括合并标题栏、原 hero 与统计卡片和 1150px 断点，未见工作台加载。 |
+| `frontend/ui/product-ui.css` | 全文 | R7 工作台布局、菜单、分身标识、窗口断点，使用旧 ds 变量。与网页桥同名文件是否同源需对装配后的实际文件核实。 |
+| `frontend/ui/product-menu.css` | 全文 | 旧 ds 变量的菜单增量，和启用的 menu.css 对按钮字号、边距存在不同定义，当前入口仅加载后者。 |
+
+## app 样式片段
+
+需复核锁屏瞬间的弹窗提示。workspace/display.js 的 status 在 modalRoot.hidden 为假时把 modalToast 直接加到 body，八秒后才隐藏。workspace/lock.js 的 renderLock 关闭菜单并重置 PIN，未清理该节点。menu-lock.css 把主区、侧栏、弹窗和菜单隐藏，未包括此提示。glass/palette.css 把锁层 z-index 从 300 改成 50，低于 settings.css 提示层的 70。交互复核 874-U3 已在打包页面证实此窗口，加入提示选择器后，已有和迟到提示均不可见。未认定用户信息已泄露。
+
+| 文件 | 实际阅读范围 | 复核证据与边界 |
+| --- | --- | --- |
+| `frontend/workspace/styles/app/foundation.css` | 全文 | 浅色与暗色初值，内置海图 SVG 遮罩，页面栅格和动效开关。头部“这一份文件就是全部样式”已与分片和后续主题覆盖不符。 |
+| `frontend/workspace/styles/app/sidebar.css` | 全文 | 顶部可拖动区、仪表盘、搜索、可滚动列表和折叠控制。deck 仍有 HTML 和样式，后续 sidebar-theme 将其隐藏。 |
+| `frontend/workspace/styles/app/accounts.css` | 全文 | 窗口状态灯、未读闪烁、分身头像、自定义表情、列宽拖柄、底部通知和连接状态。普通行隐藏头像角标，折叠才恢复。 |
+| `frontend/workspace/styles/app/frame.css` | 全文 | 标题栏与嵌入区、切窗遮罩、加载占位。busy.shown 压制加载动画，背景由后续 personalize 接管。 |
+| `frontend/workspace/styles/app/home.css` | 全文 | 未读读数、声呐目标和六秒扫描、未读列表、窗口网格和添加控件。glass 明确隐藏旧扫描层，不能推断其余目标交互均可删。 |
+| `frontend/workspace/styles/app/dialogs.css` | 全文 | 三行弹窗布局，中间可滚动，按钮、勾选框、双栏设置、图标编辑，宽弹窗按内容选择器再调整。 |
+| `frontend/workspace/styles/app/menu-lock.css` | 全文 | 备用菜单、折叠栏显示、PIN 输入和锁屏隐藏。原版漏掉追加到 body 的提示，874-U3 补齐。 |
+| `frontend/workspace/styles/app/sidebar-theme.css` | 全文 | 遮掉旧仪表、锁定框和刻度，更新选中、分身状态和未读数。普通行伪元素隐藏，后续 compact 单独恢复折叠选中框。 |
+| `frontend/workspace/styles/app/navigation.css` | 全文 | 导航模式两行和固定宿主第 3 行，地址栏、下载、标签横向滚动。时钟 font 简写回退为 inherit 嵌在字号后，当前未见 --font-ui 定义，指定字号可能无效。 |
+| `frontend/workspace/styles/app/contrast.css` | 全文 | 卡片对比度、页面溢出、置顶标签位置提示、顶部缩放命中区及 Signal iframe。拖动分隔线样式在 glass/window 内再次覆盖。 |
+| `frontend/workspace/styles/app/settings.css` | 全文 | 模型和密钥、版本更新、快捷方式、设置分类、节能与浮动提示。第 55 行释放态 .name 与 site-choices.js 生成的 .ws-name 不匹配。搜索与选择框的 --ds-accent 和 --tide 在工作台实际加载链中均未见定义。 |
+| `frontend/workspace/styles/app/compact.css` | 全文 | 折叠侧栏整行点击与图标方形选中区分离，固定标签、嵌入 Signal 的边距及未应用翻译设置提示。 |
+
+## glass 样式片段
+
+可先用工作台现有的两条 HTML 入口作主线，保留构建顺序，分别覆盖分身状态、窄屏和大字号、网页嵌入、壁纸及锁屏，再移除被覆盖的旧规则。不要把当前未加载的六份 CSS 直接引回页面来补变量，它们同时包含整页布局和旧主题。
+
+| 文件 | 实际阅读范围 | 复核证据与边界 |
+| --- | --- | --- |
+| `frontend/workspace/styles/glass/palette.css` | 全文 | 两组色板和旧变量映射，背景光团、噪声纹理、浏览器和失焦时暂停。系统减少动画时存在用户设置优先的显式例外，锁层覆盖见前节。 |
+| `frontend/workspace/styles/glass/chrome.css` | 全文 | 侧栏、标题、地址、标签行和载入动画。相邻 group-unread 先加渐变和阴影又清除。普通行 .ws.active::before 仍继承 sidebar-theme 的 display:none，折叠栏另有优先级更高的显示规则。 |
+| `frontend/workspace/styles/glass/dashboard.css` | 全文 | 首页面板、状态提示、罗盘、数据卡和弹窗。使用 :where 降低罗盘动画优先级，允许精简、兼容模式直接停转。tile 内 .count 和 controls.js 的 countPill 生成的 .ws-count 不一致。 |
+| `frontend/workspace/styles/glass/launch.css` | 全文 | 开场动画为减少动画提供末帧，图标选择、新建和添加入口、菜单玻璃层。末段已主动移除多个小卡片滤镜，不能依据前段 CSS 单独推断渲染开销。 |
+| `frontend/workspace/styles/glass/window.css` | 全文 | 普通与最大化边框、窗口按钮、阅读区实色、窄屏导航、后台标识、兼容模式。兼容模式和 app/settings.css 的 g-smooth 有重复禁用滤镜规则，两种状态的来源不同。 |
+| `frontend/workspace/styles/glass/preferences.css` | 全文 | 首次说明、反馈区、添加窗口列宽容器查询、下拉与输入。覆盖前一片段的外框装饰，--panel-2、--accent 在当前入口内未见定义，局部控件还需按实际浏览器样式核对。 |

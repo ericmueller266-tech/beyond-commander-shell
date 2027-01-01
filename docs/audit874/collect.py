@@ -70,7 +70,7 @@ def category(path):
         return '第三方字体或依赖及声明'
     if suffix in ('.png','.jpg','.woff2','.ico','.bin','.webm','.webp','.zip','.mp3','.wav','.exe','.dll'):
         return '二进制资源'
-    if path.startswith(('eval/results/', 'frontend/fonts/notification-emoji.idx')) or path.endswith(('.generated.cs','.g.cs')):
+    if (path.startswith(('docs/audit749/','docs/audit755/')) and suffix=='.csv') or path.startswith(('eval/results/', 'frontend/fonts/notification-emoji.idx')) or path.endswith(('.generated.cs','.g.cs')):
         return '生成数据或历史测量'
     if path.startswith('docs/') or suffix in ('.md', '.txt', '.csv'):
         return '文档与记录'
@@ -99,6 +99,11 @@ def inventory():
             for path in re.findall(r'`([^`]+)`', cells[0]):
                 if path in paths:
                     evidence[path].append((ref, ' '.join(cells[1:]).strip()))
+            if f.stem in ('bridge','host','send'):
+                alias = re.match(r'\s*(SEND|HOST|BR|CRM)-(\d+)\b',cells[0])
+                if alias:
+                    family={'SEND':'S','HOST':'H','BR':'B','CRM':'C'}[alias[1]]
+                    historical['874-'+family+alias[2]].append((ref,' '.join(cells).strip()))
             for item in re.findall(r'(?<![A-Za-z0-9-])(?:\d+-)?[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?![A-Za-z0-9-])', cells[0]):
                 if item in ids:
                     historical[item].append((ref, ' '.join(cells[1:]).strip()))
@@ -168,7 +173,7 @@ def load_data():
             gaps.append(str(f)+' 提交不符')
             continue
         role, mode = data['order'], data['mode']
-        machine = str(data.get('runner'))+' / '+role
+        machine = str(data.get('machine',data.get('runner')))+' / '+role
         if data.get('errors'):
             brief.append(f"**{machine} {mode} 未通过** "+str(data['errors'])[:800])
         for i, pair in enumerate(data['trials'], 1):

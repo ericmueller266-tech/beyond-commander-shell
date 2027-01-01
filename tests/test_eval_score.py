@@ -77,6 +77,23 @@ class EvaluationTest(unittest.TestCase):
         changed = item["ref"].replace(literal, literal.swapcase())
         self.assertFalse(score.rule_checks(item, {"out": changed})["checks"])
 
+    def test_liter_unit_is_not_part_of_bottle(self):
+        item = next(it for key, it in score.load_items().items() if key.startswith("N012-") and it["tgt"] == "en")
+        for unit in ("L", " l", "-liter", " litres"):
+            self.assertTrue(score.rule_checks(item, {"out": f"1.5{unit} per bottle, 12 bottles"})["checks"])
+        for unit in ("", " mL", " lb"):
+            self.assertFalse(score.rule_checks(item, {"out": f"1.5{unit} per bottle, 12 bottles"})["checks"])
+
+    def test_variant_report_discloses_missing_systems(self):
+        self.write("hymt-v-q4t07-0.jsonl", self.row(self.first))
+        report = self.report(variants)
+        missing = ["hymt-v-q8t07", "hymt-v-q4t02", "hymt-v-q8t02"]
+        self.assertEqual(report.get("missing_systems"), missing)
+        for name in missing:
+            self.assertIn(name, (self.out / "REPORT.md").read_text(encoding="utf-8"))
+            self.write(name + "-0.jsonl", self.row(self.first, version=name[5:]))
+        self.assertEqual(self.report(variants)["missing_systems"], [])
+
     def test_variant_latency_and_memory(self):
         self.write("hymt-v-q4t07-0.jsonl", self.row(self.first), self.row(self.second, 30))
         row, = self.report(variants)["rows"]

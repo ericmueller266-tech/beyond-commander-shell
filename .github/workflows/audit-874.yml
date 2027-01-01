@@ -9,502 +9,78 @@ permissions:
   pull-requests: read
 
 env:
-  PAYLOAD_REF: 13767995f1a9b1014e68a8ae7278143052b73b11
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [settings-layout]
+  scoring:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Exercise built injection
-        shell: bash
-        run: |
-          set -o pipefail
-          path=payload/resources/app/patch/inject
-          if [[ '${{ matrix.sample }}' == settings-layout ]]; then path=payload/resources/app/ui; fi
-          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
-      - if: failure()
-        run: |
-          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
-          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ${{ matrix.sample }}
-          path: result.log
-          retention-days: 60
-  units:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - run: |
           set -o pipefail
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          python3 -B -X utf8 tests/test_eval_score.py
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node --test tests/*.cjs tests/panel-services.mjs 2>&1 | tee units.log
-      - if: failure()
-        run: echo "::error::$(grep -A9 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: units
-          path: units.log
-          retention-days: 60
-  profile:
-    strategy:
-      fail-fast: false
-      matrix:
-        protocol: [1.49.1, 1.57.0]
-    runs-on: ubuntu-latest
-    timeout-minutes: 70
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright@${{ matrix.protocol }}
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Attribute private pages by process on the isolated fixture
-        shell: bash
-        run: |
-          set -o pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('tests/e2e/multi-page.cjs')
-          s=p.read_text().replace("for(const [i,name] of ['pssMiB'", """result.types={};
-                 processInfo.forEach((p,i)=>{result.types[p.type]=(result.types[p.type]||0)+Math.round(privateRows[i][1]/1024)});
-                 for(const [i,name] of ['pssMiB'""")
-          p.write_text(s.replace("console.log('SOAK_RETAINED',JSON.stringify(retained));","""console.log('SOAK_RETAINED',JSON.stringify(retained));
-             const after=await Promise.all(tabs.map(t=>t.session.send('Memory.getDOMCounters')));
-             console.log('FINAL_GC',JSON.stringify({retained:Math.round(retained.reduce((a,b)=>a+b)/1048576),listeners:after.reduce((s,r)=>s+r.jsEventListeners,0),nodes:after.reduce((s,r)=>s+r.nodes,0),...await resourceSample()}));"""))
-          PY
-          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=834 2>&1 | tee memory.log
+          python3 -B -X utf8 tests/test_eval_score.py 2>&1 | tee score.log
       - if: always()
-        run: |
-          grep -E '^(RESOURCES (1 |450 |834 )|FINAL_GC|AFTER_CLOSE)' memory.log | sed 's/^/::notice::/'
-          tail -3 memory.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: diagnosis-${{ matrix.protocol }}
-          path: |
-            memory.log
-            tests/e2e/inject-host.cjs
-            tests/e2e/multi-page.cjs
-          retention-days: 60
-  bridge:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          path: stage
-          sparse-checkout: Signal-web
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - shell: pwsh
-        run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright-core@1.49.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs stage/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web *>&1 | Tee-Object -FilePath result.log
-          $probe=Join-Path $env:RUNNER_TEMP 'bridge-probe'
-          Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe
-          $env:BEYOND_TEST_BROWSER="${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main') stage/resources/app/patch/inject *>&1 | Tee-Object -FilePath result.log -Append
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - if: failure()
-        shell: bash
-        run: echo "::error::$(tail -100 result.log | tr -d '\r' | cut -c1-180 | paste -sd' ' - | tail -c2100)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: bridge
-          path: result.log
-          retention-days: 60
-  ffmpeg:
+        run: echo "::notice::$(tail -44 score.log | paste -sd' ' - | tail -c2000)"
+  digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: ffmpeg-out
-          key: ffmpeg-${{ hashFiles('tools/ffmpeg/build.sh') }}
-      - name: Build FFmpeg for Windows
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Read diagnostic excerpts on GitHub only
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq mingw-w64 nasm make
-          ./tools/ffmpeg/build.sh "$PWD/ffmpeg-out"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ffmpeg
-          path: ffmpeg-out
-      # 测试用的真实样本（H.264 MP4、VP9 WebM、动图 GIF），给 Windows 构建机用自带的 FFmpeg 真转一遍
-      - name: Make media samples
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          mkdir -p media-samples
-          ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=25 -t 4 -c:v libx264 -profile:v high -pix_fmt yuv420p -movflags +faststart media-samples/sample.mp4
-          ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=25 -t 4 -c:v libvpx-vp9 -b:v 300k media-samples/sample.webm
-          ffmpeg -v error -f lavfi -i testsrc2=size=320x180:rate=10 -t 3 media-samples/sample.gif
-          ls -la media-samples
-      - uses: actions/upload-artifact@v4
-        with:
-          name: media-samples
-          path: media-samples
-
-  diagnostic-windows:
-    needs: ffmpeg
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ env.PAYLOAD_REF }}
-          path: payload
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/resources/app/patch/
-            !/resources/app/ui/
-            !/resources/app/send-guard/
-
-      - name: Record source and payload provenance
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $sourceSha = (git rev-parse HEAD).Trim()
-          $payloadSha = (git -C payload rev-parse HEAD).Trim()
-          "source=$sourceSha" | Set-Content build-provenance.txt
-          "payload=$payloadSha" | Add-Content build-provenance.txt
-          "run=$env:GITHUB_RUN_NUMBER" | Add-Content build-provenance.txt
-          Get-Content build-provenance.txt
-
-      # R80：补丁由指挥舱直接注入网页：把补丁脚本组装成注入包（装进安装包，指挥舱运行时读取）
-      - name: Install the build-only JavaScript parser
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-      - name: Build frontend and compatibility extension
-        run: node tools/build-patch-bundle.cjs payload/resources/app/patch
-
-      - name: Test Node suites and Signal panel services
-        run: node --test tests/*.cjs tests/panel-services.mjs
-
-      - name: Test instance handoff
-        shell: pwsh
-        run: ./tests/commander-reopen.ps1
-
-      - name: Test verified bridge probes, staged engine downloads and import paths
-        shell: pwsh
-        run: ./tests/audit-hardening.ps1
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.408'
-      - name: Check UI integrity and native browser regions
-        run: dotnet run --project tests/devicecheck -c Release
-
-      # 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（设置页 / 添加窗口被刚打开的浏览器盖住）
-      - name: Test dialogs stay above browser windows
-        shell: pwsh
-        run: |
-          dotnet build tests/dialogcover/DialogCoverTest.csproj -c Release -o dialogcover-out
-          $p = Start-Process dialogcover-out/DialogCoverTest.exe -PassThru -Wait
-          Get-Content dialogcover-out/dialogcover-result.txt
-          if ($p.ExitCode -ne 0) { throw "dialog cover test failed ($($p.ExitCode))" }
-
-      - name: Test unread notifications and countdown
-        run: dotnet run --project tests/unread-card/UnreadCardTest.csproj -c Release
-
-      # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
-      - name: Test unreadable key storage, recovery and retired window and diagnostic collector absence
-        run: dotnet run --project tests/key-recovery/KeyRecovery.csproj -c Release
-
-      - name: Test local data encryption
-        run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
-
-      # Signal 账号面板 C# 版存储层：坏文件恢复、原子写入、锁、存储位置，并和 PowerShell 版互相读写对方的文件
-      - name: Test C# Signal panel store
-        run: dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- payload/Signal-web/SignalPanel.ps1
-
-      - name: Exercise account management buttons against the C# panel with isolated test accounts
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          $modules = Join-Path $env:RUNNER_TEMP panel-ui
-          npm install --prefix $modules --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.49.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:NODE_PATH = Join-Path $modules node_modules
-          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release --no-build -- --panel-ui payload/Signal-web/panel.html
-
-      - name: Test interrupted backups and native homepage startup
-        timeout-minutes: 6
-        shell: pwsh
-        run: |
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
-          if ($LASTEXITCODE) { throw 'LaunchSmoke build failed' }
-          New-Item -ItemType Directory -Force launch-smoke/resources/app | Out-Null
-          Copy-Item payload/resources/app/ui launch-smoke/resources/app/ui -Recurse
-          & ./launch-smoke/LaunchSmoke.exe --resize-surface
-          if ($LASTEXITCODE) { throw 'Resize surface regression' }
-          & ./launch-smoke/LaunchSmoke.exe --send-guard
-          if ($LASTEXITCODE) { throw 'Send guard regression' }
-          & ./launch-smoke/LaunchSmoke.exe --window-ready
-          if ($LASTEXITCODE) { throw 'Window readiness regression' }
-          & ./launch-smoke/LaunchSmoke.exe --files
-          if ($LASTEXITCODE) { throw 'Storage regression' }
-          & ./launch-smoke/LaunchSmoke.exe --notice-tiers
-          if ($LASTEXITCODE) { throw 'Notification and download prompt regression' }
-          & ./launch-smoke/LaunchSmoke.exe
-          if ($LASTEXITCODE) { throw 'Native homepage regression' }
-
-      - name: Test foreground handoff and menu dismissal
-        shell: pwsh
-        timeout-minutes: 2
-        run: |
-          & ./launch-smoke/LaunchSmoke.exe --foreground
-          if ($LASTEXITCODE) { throw 'Foreground handoff regression' }
-          & ./launch-smoke/LaunchSmoke.exe --google-mini
-          if ($LASTEXITCODE) { throw 'Google Translate tool window regression' }
-          & ./launch-smoke/LaunchSmoke.exe --google-window
-          if ($LASTEXITCODE) { throw 'Google Translate window lifecycle regression' }
-
-      # 指挥舱风格的系统弹窗：画成图片上传（看深色 / 浅色效果，不影响编译结果）
-      - name: Render brand dialogs
-        run: dotnet run --project tests/branddialog/BrandDialogShots.csproj -c Release -- "${{ github.workspace }}/brand-dialog-shots"
-
+          mkdir logs
+          for job in 164420354938; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > logs/$job.log; then
+              python3 - "$job" <<'PY'
+          from pathlib import Path
+          import sys,re
+          rows=Path('logs/'+sys.argv[1]+'.log').read_text(errors='replace').splitlines()
+          lines=[re.sub(r'\x1b\[[0-9;]*m','',row[29:]) for row in rows]
+          i=next((i for i,s in enumerate(lines) if re.search(r'Failed to download|npm error|Failed idle|\berror [A-Z]*\d+|not ok|Missing expected|Exception:|Target churn|AssertionError|Error:|Timeout|terminal escape|##\[error\]',s)),len(lines)-10)
+          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+10])[-2000:])
+          PY
+            else
+              echo "::warning::Job $job not ready"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: brand-dialog-shots
-          path: brand-dialog-shots/*.png
-          if-no-files-found: ignore
-          retention-days: 7
-
-      # Signal 面板：账号 / 运行记录文件坏了（断电留下全 0 字节等）时能恢复，报错写清是哪个文件。和面板一样用 Windows PowerShell 5.1 跑
-      - name: Test Signal panel file recovery
-        shell: powershell
-        run: ./tests/signal-panel-store.ps1
-      - name: Verify numbered Signal bridge tray icons
-        shell: powershell
-        run: ./tests/signal-tray.ps1
-
-      # 安装包升级时找指挥舱主窗口：标题会变（有未读消息时是“(3) 出海指挥舱”），都要认得；弹窗不能被当成主窗口
-      - name: Test setup finds the commander window
-        shell: powershell
-        run: ./tests/setup-close-title.ps1
-
-      # 升级 / 卸载前接管正在运行的 Signal 账号：同时开着两个以上账号、卸载后 Signal 网页端还在跑、卸载时先停掉。
-      # 和安装包一样用 Windows PowerShell 5.1 跑（两个以上账号时出错的就是 5.1 读 JSON 数组的毛病）
-      - name: Test Signal web takeover during setup and uninstall
-        shell: powershell
-        run: ./tests/bridge-upgrade-accounts.ps1
-
-      - name: Test panel selection after upgrade rollback
-        shell: powershell
-        run: ./tests/upgrade-panel-flag.ps1
-
-      # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
-      # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
-      - name: Publish and verify native asset integrity library
-        shell: pwsh
-        run: |
-          dotnet publish src/NativeGuard/BeyondGuard.csproj -c Release -r win-x64
-          if ($LASTEXITCODE) { throw 'Native guard publish failed' }
-          dotnet run --project tests/native-guard -c Release -- src/NativeGuard/bin/Release/net8.0-windows/win-x64/publish/BeyondGuard.dll
-          if ($LASTEXITCODE) { throw 'Asset integrity or guard ABI check failed' }
-
-      - name: Publish
-        run: >
-          dotnet publish BeyondShell.csproj
-          -c Release
-          -r win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:PublishReadyToRun=true
-          -p:InformationalVersion=67.0.${{ github.run_number }}
-          -o publish
-
-      - name: Check fixed tab restoration and duplicate URLs
-        shell: pwsh
-        run: |
-          ./tests/pin-restore.ps1
-          ./tests/shared-wall.ps1
-
-      - uses: actions/download-artifact@v4
+          name: history
+          path: logs/
+          retention-days: 60
+  archive:
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: ffmpeg
-          path: ffmpeg-bin
-      - uses: actions/download-artifact@v4
-        with:
-          name: media-samples
-          path: media-samples
-
-      # 要装的文件：工作台、扩展和注入脚本、Signal 网页桥、主程序
-      - name: Stage files
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force stage, out | Out-Null
-          Get-ChildItem payload -Force | Where-Object { $_.Name -notin @('.git', 'README-payload.md') } | Copy-Item -Destination stage -Recurse -Force
-          Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
-          Copy-Item publish/BeyondGuard.dll stage/BeyondGuard.dll
-          ./tests/native-guard/Check-Release.ps1 -PublishDir publish -Stage stage
-          Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
-          # 新包不带旧 Electron 入口。Maintenance 仍可从旧安装的 main.js 读取版本，新安装使用程序集元数据。
-          # 未迁移的环境仍加载 patch 扩展，Signal 网页桥也要从 contentscript 读取共享翻译核心。
-          # 其中 lock-browser-drag.ps1 / launch-hidden.ps1 是现场编译 C#、全局钩子、隐藏启动的 PowerShell，最容易被杀毒软件误报。
-          $legacy = 'main.js','app-lock.js','background-saver.js','bit-browser.js','bounded-map.js','caption-pixel-reader.js','chrome-profiles.js','health.js',
-                    'idle-config-save.js','launch-hidden.ps1','lock-browser-drag.ps1','maintenance.js','menu-preload.js','patch-health.js','pinned-tabs.js',
-                    'preload.js','signal-health.js','task-limiter.js','theme-coordinator.js','theme-curtain.js','window-group.js','workspace-tray.js','package.json','node_modules'
-          foreach ($name in $legacy) { $p = Join-Path stage/resources/app $name; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
-          # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
-          Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
-          # 网页桥 C# 版存储层和打完补丁的 Node 版逐条对照（用客户实际跑的那个 node.exe：小写表、报错文字都以它为准）
-          $bridgeNode = 'stage/Signal-web/bundled/node/node.exe'
-          if (-not (Test-Path -LiteralPath $bridgeNode)) { throw "Bundled node.exe not found at $bridgeNode" }
-          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --bridge-diff stage/Signal-web/signalwebapp-main.zip $bridgeNode
-          if ($LASTEXITCODE) { throw 'C# bridge stores differ from the Node bridge' }
-          ./tests/signal-startup.ps1 stage/Signal-web/SignalPanel.ps1
-          ./tests/signal-independent.ps1 stage/Signal-web/SignalPanel.ps1
-          ./tests/signal-update-watch.ps1 stage/Signal-web/SignalPanel.ps1
-          ./tests/signal-import.ps1 stage/Signal-web/SignalPanel.ps1
-          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
-          if ($LASTEXITCODE) { throw "Signal Node recovery tests failed" }
-          # Signal 网页桥已由 C# 原生实现（--signal-bridge），移除捆绑的 node.exe 与 repair/node.bin（释放 ~166 MB）
-          Remove-Item -LiteralPath 'stage/Signal-web/bundled/node' -Recurse -Force -ErrorAction SilentlyContinue
-          Remove-Item -LiteralPath 'stage/Signal-web/bundled/repair' -Recurse -Force -ErrorAction SilentlyContinue
-          node tools/signal-panel-entry.cjs stage/Signal-web
-          # 脚本里现场编译的 C#（Add-Type）提前编译成 DLL：客户电脑上不再调用编译器（杀毒软件很警惕这种写法）
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File tools/Precompile-AddType.ps1 -Files stage/Signal-web/SignalPanel.ps1,stage/Signal-web/ShortcutAppearance.ps1
-          if ($LASTEXITCODE) { throw 'Precompiling Add-Type blocks failed' }
-          node tests/launch/status-batch.cjs stage/Signal-web/SignalPanel.ps1
-          if ($LASTEXITCODE) { throw 'Native Signal status checks failed' }
-          # 精简版 FFmpeg：Signal 网页桥在 bundled\media\ffmpeg.exe 找它（转 GIF / MP4、裁剪片段），先确认能用
-          New-Item -ItemType Directory -Force stage/Signal-web/bundled/media | Out-Null
-          Copy-Item ffmpeg-bin/ffmpeg.exe, ffmpeg-bin/ffmpeg-LICENSE.txt stage/Signal-web/bundled/media -Force
-          $encoders = & stage/Signal-web/bundled/media/ffmpeg.exe -hide_banner -encoders 2>&1 | Out-String
-          if ($encoders -notmatch 'h264_mf' -or $encoders -notmatch '\bgif\b') { throw 'Bundled FFmpeg is missing the GIF or H.264 encoder' }
-          # 用自带的 FFmpeg 真转一遍（和 Signal 网页桥发 18 禁动图同一段代码）
-          $probe = Join-Path $env:RUNNER_TEMP 'bridge-probe'
-          Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe -Force
-          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'panel-ui/node_modules'
-          $env:BEYOND_TEST_BROWSER = (Get-Command chrome.exe -ErrorAction SilentlyContinue).Source
-          if (!$env:BEYOND_TEST_BROWSER) { $env:BEYOND_TEST_BROWSER = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" }
-          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main')
-          if ($LASTEXITCODE) { throw 'Signal translation and selection checks failed' }
-          node tests/win/media-format-real.mjs (Join-Path $probe 'signalwebapp-main') stage/Signal-web/bundled/media media-samples
-          if ($LASTEXITCODE) { throw 'Bundled FFmpeg could not convert the media samples' }
-          $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
-          $sum = ($files | Measure-Object -Property Length -Sum).Sum
-          $maxBytes = 350MB
-          if ($sum -gt $maxBytes) { throw "Stage exceeds size budget: $sum bytes > $maxBytes bytes" }
-          $files | ForEach-Object { "{0}`t{1}" -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) } | Set-Content stage-manifest.txt
-          "stageBytes=$sum" | Add-Content build-provenance.txt
-          Get-Content stage-manifest.txt
-
-      # 标准安装程序（Inno Setup）：向导、卸载、“应用和功能”里能看到
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.3'
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          ./installer/Build-WizardArt.ps1 -Logo ./app.ico
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Host }
-          if (!(Test-Path $iscc)) { throw 'Inno Setup not found' }
-          $ver = (Get-Item $iscc).VersionInfo.ProductVersion
-          Write-Host "Inno Setup $ver"
-          # 中文界面：Inno 自带的 → 官方仓库里和这个版本对应的社区翻译 → 最新的 → 自己写的（常用的那些）→ 只设语言
-          $candidates = @()
-          $bundled = Join-Path (Split-Path $iscc) 'Languages\ChineseSimplified.isl'
-          if (Test-Path $bundled) { $candidates += $bundled }
-          $tag = 'is-' + (($ver -split '[^0-9.]')[0].Trim('.') -replace '\.', '_')
-          foreach ($ref in @($tag, 'main')) {
-            $dst = Join-Path $env:RUNNER_TEMP "chs-$ref.isl"
-            try { Invoke-WebRequest "https://raw.githubusercontent.com/jrsoftware/issrc/$ref/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $dst -UseBasicParsing; $candidates += $dst }
-            catch { Write-Warning "no translation at $ref" }
-          }
-          $candidates += (Resolve-Path installer/lang/ChineseSimplified-partial.isl).Path
-          $candidates += (Resolve-Path installer/lang/ChineseSimplified-minimal.isl).Path
-          $env:APP_VERSION = "67.0.${{ github.run_number }}"
-          $env:PAYLOAD_DIR = (Resolve-Path stage).Path
-          $ok = $false
-          foreach ($c in $candidates) {
-            Copy-Item $c installer/ChineseSimplified.isl -Force
-            & $iscc /Qp installer/BeyondCommander.iss | Out-Host
-            if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "built with $c"; break }
-            Write-Warning "ISCC failed with $c"
-          }
-          if (-not $ok) { throw 'ISCC failed' }
-          Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
-          Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256 | Format-List
-          (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
-          $signature = Get-AuthenticodeSignature out/BeyondCommander-Setup.exe
-          "installerAuthenticode=$($signature.Status)" | Add-Content build-provenance.txt
-          Write-Host "Installer Authenticode: $($signature.Status)"
-          Copy-Item build-provenance.txt,stage-manifest.txt out -Force
-
-      # 发布前读取安装窗口中实际可见的步骤和声明。
-      - name: Smoke test first install as standard user
-        shell: pwsh
-        run: ./installer/Test-FirstInstallRunner.ps1
-
-      - name: Test upgrade with commander and Signal panel running
-        timeout-minutes: 10
-        shell: pwsh
-        run: ./installer/Test-RunningUpgrade.ps1
-
-      - name: Verify visible installer branding and free-use notice
-        timeout-minutes: 6
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Keep original logs, patch, comparisons and coverage
         env:
-          WIZARD_ISOLATED: yes
-        shell: pwsh
-        run: ./installer/Test-Wizard.ps1 -InstallOnRunner
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -u docs/audit874/collect.py --index
+      - name: Find uncovered portions
+        run: |
+          python3 - <<'PY'
+          import csv
+          for f in ('open-files','history'):
+            rows=list(csv.reader(open('archive/'+f+'.csv',encoding='utf-8-sig')))[1:]
+            if f=='history':
+              print('::notice::unmapped '+' '.join(row[0] for row in rows if row[8].startswith('未单独')))
+            else:
+              for key in ['未逐段核实','分段有记录']:
+                entries=[r[0] for r in rows if r[2]==key]
+                print('::notice::'+key+' '+str(len(entries))+' '+' '.join(entries)[:4800])
+          PY
       - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('wizard.png') != ''
+        if: always()
         with:
-          name: installer-window
-          path: wizard*.png
+          name: Build-874-inventory
+          path: archive/
+          if-no-files-found: error
+          retention-days: 60

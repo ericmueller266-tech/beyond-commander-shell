@@ -14,7 +14,7 @@ assert(['load','soak'].includes(mode) && ['AB','BA'].includes(order));
 verifyBuilds(base,head,dir=>execFileSync('git',['-C',dir,'rev-parse','HEAD'],{encoding:'utf8'}).trim());
 const dir='evidence/'+mode+'-'+order;
 fs.mkdirSync(dir,{recursive:true});
-const evidence={base,head,mode,order,runner,image,node:process.version,browser:require('playwright/package.json').version,trials:[]};
+const evidence={base,head,mode,order,runner,image,machine:require('node:os').hostname(),node:process.version,browser:require('playwright/package.json').version,trials:[]};
 const save=()=>fs.writeFileSync(dir+'/measurements.json',JSON.stringify(evidence,null,2));
 const stat=values=>{
   const s=values.slice().sort((a,b)=>a-b), n=s.length;
