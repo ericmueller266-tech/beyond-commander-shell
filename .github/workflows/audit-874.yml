@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [safe-composer, personalization]
+        sample: [signal-desktop-menu]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,7 +34,7 @@ jobs:
         run: |
           set -o pipefail
           path=payload/resources/app/patch/inject
-          if [[ '${{ matrix.sample }}' =~ ^(personalization|video-wallpaper|settings-layout)$ ]]; then path=payload/resources/app/ui; fi
+          if [[ '${{ matrix.sample }}' =~ ^(signal-desktop-menu|personalization|video-wallpaper|settings-layout)$ ]]; then path=payload/resources/app/ui; fi
           node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
       - if: failure()
         run: |
@@ -45,4 +45,43 @@ jobs:
         with:
           name: ${{ matrix.sample }}
           path: result.log
+          retention-days: 60
+  lifecycle:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Build the isolated host
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke *> model-build.log
+          if ($LASTEXITCODE) {
+            Write-Output "::error::$((Select-String -Path model-build.log -Pattern 'error ' | Select-Object -First 6) -join ' ')"
+            exit 1
+          }
+      - name: Independent host scenarios
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($mode in 'browser-profiles') {
+            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
+            if ($LASTEXITCODE) {
+              $failed += $mode
+              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
+            }
+          }
+          if ($failed.Count) { throw ($failed -join ',') }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host
+          path: '*.log'
           retention-days: 60

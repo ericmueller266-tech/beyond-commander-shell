@@ -163,6 +163,7 @@ internal static partial class Core
             long epoch = selectionEpoch;
             if (await Pick("chrome:expired") || epoch != selectionEpoch || pending.Count != loading.Count)
                 throw new Exception("过时点击重启了已关闭的工作区或干扰了当前选择");
+            await CheckDataPageOwnership(opened);
         }
         finally
         {
