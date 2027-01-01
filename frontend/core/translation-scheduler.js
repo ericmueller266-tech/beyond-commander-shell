@@ -40,6 +40,9 @@
             task.background = bg; task.started = true; sched.active++; if (bg) sched.background++;
             task.t0 = performance.now();
             metric(task.which, task.provider, 'running', { start: task.t0 });
-            startRequest(task);
+            // 提示词等准备步骤可能在发起请求前同步失败。让 finish 统一释放名额，
+            // 避免连续失败时从 drain 递归进入下一轮调度。
+            try { startRequest(task); }
+            catch (error) { queueMicrotask(() => finish(task, error instanceof Error ? error : Error('翻译请求准备失败'))); }
         }
     }

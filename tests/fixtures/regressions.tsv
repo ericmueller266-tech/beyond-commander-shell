@@ -388,3 +388,5 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 874-G1	P3	丢失或变换站点样本时拒绝性能比较	tests/performance-budget.cjs	assert.throws(()=>gate(pairs),/route coverage/);
 874-S14	P0	按住快捷回复时切换会话不得向新收件人发送	tests/e2e/held-reply.cjs	held quick reply submitted to the next chat
 874-H9	P1	拖动辅助进程退出必须结束当前拖动	tests/launch/WindowReady.cs	守护退出未结束拖动
+874-T2	P1	两次提示词展开失败仍能接受新翻译	tests/e2e/prompt-budget.cjs	two rejected prompt expansions release both translation slots
+874-T3	P2	接近上限的回复术语备份可原样恢复	tests/e2e/replies-import.cjs	assert.deepEqual(writes[2].next,library);

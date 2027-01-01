@@ -5,7 +5,7 @@ file.onchange = async () => {
     if (!selected) return;
     const current = () => file.files?.[0] === selected;
     try {
-        if (selected.size > 1048576) throw Error('请选择不超过 1 MB 的备份');
+        if (selected.size > PRODUCTIVITY_BACKUP_BYTES) throw Error('备份文件过大，请选择工具数据不超过 1 MB 的备份');
         const raw = await selected.text();
         if (!current()) return;
         if (saving) throw Error('上次保存还没完成，请稍后重新导入');
