@@ -24,7 +24,7 @@ const UI = path.resolve(process.argv[2]);
       impl.copyText=async url=>{window.manualActions.push(['copy',url]);return !window.failManual;};
       impl.releaseDownload=async build=>{window.downloaded=build;return window.job={phase:'download',bytes:63*1366213,total:100*1366213,build};};
       impl.releaseInstall=async build=>{window.installed=build;return window.job={phase:'install',build};};
-      impl.releaseProgress=async()=>window.job;
+      impl.releaseProgress=async()=>window.progressProbe?.promise ?? window.job;
       impl.releaseCancel=async()=>{window.job={phase:'cancelled'};return true;};
       impl.releaseNotes=async seen=>{if(seen){window.seen=seen;window.notice='';}return window.notice||'';};
       impl.downloadFolder=async reset=>({path:reset?'':'D:/client files'});
@@ -174,7 +174,19 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await page.locator('.set-panel').getByText('重试更新',{exact:true}).isVisible(),true);
     await page.evaluate(()=>{document.querySelector('#releaseBanner button').click();return checkCommanderRelease();});
     assert.equal(await page.locator('#releaseBanner').count(),0);
-    await page.evaluate(()=>{window.releaseFixture.latest=512;return checkCommanderRelease();});
+    // A slow startup poll may still refer to a previously prepared build.
+    // An answer for that build must not replace a newer successful check.
+    await page.evaluate(async()=>{
+      window.progressProbe=Promise.withResolvers();
+      const old=pollRelease();
+      window.releaseFixture.latest=512;
+      await checkCommanderRelease();
+      progressProbe.resolve({phase:'ready',build:511});
+      await old;
+      delete window.progressProbe;
+    });
+    assert.equal(await page.evaluate(()=>releaseOffer),512,'late progress replaced the latest update');
+    assert.equal(await page.locator('.set-panel').getByText('现在安装',{exact:true}).count(),0);
     assert.match(await page.locator('#releaseBanner').textContent(),/67\.0\.512/);
     assert.equal(await page.locator('.set-panel').getByText('更新未完成',{exact:true}).count(),0);
     await page.evaluate(()=>{window.releaseFixture={error:'网络暂时不可用'};});
