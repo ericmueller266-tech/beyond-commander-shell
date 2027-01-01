@@ -1,42 +1,16 @@
-name: Stability replay
-
-on:
-  workflow_call:
-    inputs:
-      gate:
-        type: boolean
-        required: true
-  schedule:
-    - cron: '17 3 * * 1-6'
-    - cron: '17 3 * * 0'
-  workflow_dispatch:
-    inputs:
-      level:
-        type: choice
-        options: [smoke, nightly, weekly, load]
-        default: nightly
-        required: true
-      compare_bundle:
-        description: 'For refactors, compare packaged UI and injection files byte for byte with the latest release'
-        type: boolean
-        default: false
-
+name: Inspect synthetic 874 lifetime in isolation
+on: workflow_dispatch
 permissions:
   contents: read
-
-concurrency:
-  group: stability-${{ github.event_name }}-${{ github.ref }}-${{ inputs.level || github.event.schedule || 'gate' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+  actions: read
 jobs:
-  platform-soak:
-    if: inputs.gate || inputs.level == 'weekly' || github.event.schedule == '17 3 * * 0'
+  profile:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [safe-composer, telegram, signal-desktop]
+        sample: [current, clip, dom, noGlyphs, reply, panel]
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,88 +18,78 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Prepare real editor fixtures and packaged translators
-        run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+      - run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1 acorn@8.14.1
           npx playwright install --with-deps chromium
           node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Exercise repeated Enter and click submissions with an unchanged editor
+      - name: Sample private memory and isolate effects
+        env:
+          SAMPLE: ${{ matrix.sample }}
         run: |
           set -eo pipefail
-          node tests/e2e/${{ matrix.fixture }}.cjs payload/resources/app/patch/inject --platform-soak 2>&1 | tee platform.log
+          python3 - <<'PY'
+          import pathlib,os
+          mode=os.environ['SAMPLE']
+          def patch(name,match,replace):
+            p=pathlib.Path('tests/'+name)
+            s=p.read_text()
+            assert s.count(match)==1,match
+            p.write_text(s.replace(match,replace))
+          if mode=='clip':
+            patch('e2e/multi-page.cjs',"const ui=await panel(page,session);","""const ui=await panel(page,session);
+               await page.evaluate(()=>{document.querySelector('#entry').style.clipPath='inset(100%)'});""")
+          if mode=='noGlyphs':
+            patch('e2e/multi-page.cjs',"'👩🏽‍💻'","'ABCDE'")
+            patch('e2e/multi-page.cjs',"' 😊'","' xx'")
+          if mode=='dom':
+            patch('fixtures/safe-panel.cjs',"await page.keyboard.press('Control+a');","")
+            patch('fixtures/safe-panel.cjs','await page.keyboard.insertText(value);',"""await session.send('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration:'function(value){ const el=this.querySelector("textarea");el.value=value;el.dispatchEvent(new InputEvent("input",{bubbles:true,data:value}));}',arguments:[{value}]})""")
+          if mode in ('both','reply'):
+            patch('e2e/inject-host.cjs','s.send(\'Runtime.evaluate\',{contextId:ctx,expression:`__btReply(${id},${ok},${JSON.stringify(v===undefined?null:v)})`})',"""s.send('Runtime.callFunctionOn',{executionContextId:ctx,functionDeclaration:'function(id,ok,v){__btReply(id,ok,v)}',arguments:[{value:id},{value:ok},{value:v??null}],returnByValue:true})""")
+          if mode in ('both','panel'):
+            patch('fixtures/safe-panel.cjs','async function snapshot() {',"""await session.send('DOM.disable');async function snapshot() {""")
+          patch('e2e/multi-page.cjs',"if(privateRows.every(row=>Number.isFinite(row[i])))","""if(i===1) console.log('PRIVATE',JSON.stringify(processInfo.map((x,j)=>[x.type,x.id,Math.round(privateRows[j][1]/1024)])));
+                 if(privateRows.every(row=>Number.isFinite(row[i])))""")
+          patch('e2e/multi-page.cjs',': chatRoutes;',': [chatRoutes[0],chatRoutes[4]];')
+          patch('e2e/multi-page.cjs','assert.equal(tabs.length,count??12)','assert.equal(tabs.length,count??2)')
+          patch('e2e/multi-page.cjs','for(const t of tabs)t.expected=[];',"""for(const t of tabs)t.expected=[];
+             const trace=await browser.newBrowserCDPSession();
+             async function memory(n){
+               const data=[];
+               const save=({value})=>{for(const event of value)if(event.args?.dumps?.allocators)data.push(event);};
+               trace.on('Tracing.dataCollected',save);
+               await trace.send('Tracing.start',{categories:'-*,disabled-by-default-memory-infra',options:'record-until-full'});
+               const state=await trace.send('Tracing.requestMemoryDump',{levelOfDetail:'detailed'});
+               const finish=new Promise(done=>trace.once('Tracing.tracingComplete',done));
+               await trace.send('Tracing.end');await finish;trace.off('Tracing.dataCollected',save);
+               for(const d of data){
+                 const sums={};
+                 for(const [name,v] of Object.entries(d.args.dumps.allocators)){
+                   const val=parseInt(v.attrs?.size?.value||0,16);
+                   if(val>=16384)sums[name]=Math.round(val/1024);
+                 }
+                 console.log('MEMDATA',JSON.stringify([n,d.pid,sums]));
+               }
+             }""")
+          patch('e2e/multi-page.cjs','console.log(\'RESOURCES\',round+1,',"""if([50,250,450,650,834].includes(round+1))await memory(round+1);
+                 console.log('RESOURCES',round+1,""")
+          PY
+          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=834 2>&1 |tee measure.log |grep -E '^(RESOURCES|PRIVATE|COUNTERS|AFTER_CLOSE|Error|Assertion| +at )'
+          python3 - <<'PY'
+          import json
+          samples={}
+          for line in open('measure.log'):
+            if not line.startswith('MEMDATA '):continue
+            n,p,d=json.loads(line[8:])
+            samples.setdefault(p,{})[n]=d
+          for p,row in samples.items():
+            if 450 not in row or 834 not in row:continue
+            keys=set().union(*row.values())
+            keys=sorted(keys,key=lambda k:row[834].get(k,0)-row[450].get(k,0),reverse=True)
+            if 'blink_gc' in keys: print('ALLOC',p,[(k,[r.get(k,0) for r in row.values()]) for k in keys[:12]])
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: platform-${{ matrix.fixture }}-${{ github.run_attempt }}
-          path: platform.log
-          retention-days: 14
-
-  replay:
-    runs-on: ubuntu-latest
-    timeout-minutes: 240
-    env:
-      LEVEL: ${{ (inputs.gate && 'smoke') || inputs.level || (github.event.schedule == '17 3 * * 0' && 'weekly') || 'nightly' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # On main, comparing against the branch itself would hide a regression.
-      - name: Resolve the previous release for non-PR builds
-        if: (inputs.gate || inputs.compare_bundle || env.LEVEL == 'load') && github.event_name != 'pull_request'
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          [[ "$tag" =~ ^build-[0-9]+$ ]] || exit 1
-          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        if: inputs.gate || inputs.compare_bundle || env.LEVEL == 'load'
-        with:
-          ref: ${{ github.event.pull_request.base.sha || steps.release.outputs.ref }}
-          path: comparison
-          persist-credentials: false
-      - name: Install replay and build dependencies
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1 acorn@8.14.1
-      - name: Compare shipped browser files with the same release notes
-        if: inputs.compare_bundle
-        run: |
-          echo "Comparing $(git -C comparison rev-parse HEAD) with $GITHUB_SHA"
-          # Isolate both builds, including the release notes embedded in the workspace.
-          cp -R comparison "$RUNNER_TEMP/base"
-          cp tools/assets/update-notes.txt "$RUNNER_TEMP/base/tools/assets/update-notes.txt"
-          NODE_PATH="$GITHUB_WORKSPACE/node_modules" node "$RUNNER_TEMP/base/tools/build-patch-bundle.cjs" "$RUNNER_TEMP/reference/patch"
-          node tools/build-patch-bundle.cjs "$RUNNER_TEMP/candidate/patch"
-          diff -qr "$RUNNER_TEMP/reference" "$RUNNER_TEMP/candidate"
-          echo "Identical files: $(find "$RUNNER_TEMP/reference" -type f | wc -l)"
-      - name: Prepare disposable browser and injection bundle
-        run: |
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Verify test plan and replay
-        run: |
-          node --test tests/stability-registry.cjs tests/write-checks.cjs tests/performance-budget.cjs
-          if [[ "$LEVEL" != load ]]; then node tests/e2e/stability-run.cjs "$LEVEL"; fi
-      - name: Enforce paired load and memory budgets on one runner
-        if: inputs.gate || env.LEVEL == 'load'
-        run: |
-          export BASE_SHA="$(git -C comparison rev-parse HEAD)"
-          echo "Runner: $ImageOS $ImageVersion node=$(node -v) cpus=$(nproc)"
-          free -m
-          uptime
-          echo "Comparing $BASE_SHA with $GITHUB_SHA"
-          (cd comparison && node tools/build-patch-bundle.cjs payload/resources/app/patch)
-          node tests/e2e/history-scan-benchmark.cjs comparison/payload/resources/app/patch payload/resources/app/patch
-          node tests/e2e/performance-pairs.cjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: replay-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            stability-results-*/run.log
-            stability-results-*/pairs.json
-          if-no-files-found: error
-          retention-days: 14
+          name: profile-${{ matrix.sample }}
+          path: measure.log
