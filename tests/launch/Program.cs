@@ -5,6 +5,50 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static void CheckCacheRouting()
+    {
+        const string key="fixture:cache", site="https://site0.test";
+        var received=new List<int>();
+        Cdp client=null;
+        client=new Cdp(raw=>{
+            var command=JsonNode.Parse(raw);
+            received.Add((int)J.N0(command["params"],"contextId"));
+            client.Receive(J.Stringify(new{id=(int)command["id"],result=new{}}));
+        });
+        var owner=new Tab{key=key,type="chrome",pipe=client};
+        var pages=Enumerable.Range(0,50).Select(i=>new PatchPage{
+            cdp=client,sid="cache"+i,ctx=i+1,chat=true,origin=$"https://site{i%5}.test"
+        }).ToArray();
+        pending.Add(owner);
+        patchPages.AddRange(pages);
+        try {
+            var changes=new JsonObject{["gm:translate:chat-tr-bubble-cache:"+site]=new JsonObject()};
+            void Verify(IEnumerable<int> expected,string environment=key) {
+                received.Clear();
+                broadcastStorage(environment,changes);
+                if(!received.Order().SequenceEqual(expected.Order()))throw new Exception("storage delivery outside expected scope");
+            }
+            var target=Enumerable.Range(0,10).Select(i=>i*5+1);
+            Verify(Array.Empty<int>(),key+"-other");
+            Verify(target);
+            changes["bt:cache:epoch:"+site]=new JsonObject();
+            Verify(target);
+            pages[1].origin=PAGE_HOST;
+            pages[2].ctx=53;
+            Verify(target.Append(2).Append(53));
+            changes["bt:cache:epoch:https://site1.test"]=new JsonObject();
+            Verify(pages.Select(p=>p.ctx));
+            changes.Remove("bt:cache:epoch:https://site1.test");
+            changes["commander:keys"]=new JsonObject();
+            Verify(pages.Select(p=>p.ctx));
+            Console.WriteLine("cache routing: 10/50 same-site, 50/50 shared, 0/50 different environment");
+        } finally {
+            foreach(var page in pages)patchPages.Remove(page);
+            pending.Remove(owner);
+            client.Close();
+        }
+    }
+
     static async Task CheckSendEditorReasons()
     {
         const string privateText="不能写入日志的正文";
@@ -1747,6 +1791,9 @@ internal static partial class Core
         }
         if (!CrmAcknowledgedSkips(JsonNode.Parse("""{"skipped":["a"]}"""), requested).SetEquals(new[]{"a"}))
             throw new Exception("CRM conflict ignored");
+        CheckCacheRouting();
+        if(LatestInstallerUrl!="https://github.com/ericmueller266-tech/beyond-commander-releases/releases/latest/download/BeyondCommander-Setup.exe" ||
+           LatestInstallerUrl==InstallerUrl(511))throw new Exception("manual download must target the latest public installer");
         var asset=new JsonObject{["name"]="BeyondCommander-Setup.exe",["state"]="uploaded",["size"]=123,["browser_download_url"]=InstallerUrl(511)};
         var release=new JsonObject{["tag_name"]="build-511",["assets"]=new JsonArray(asset),["draft"]=false,["prerelease"]=false};
         if(PublishedBuild(release)!=511)throw new Exception("official installer not recognized");

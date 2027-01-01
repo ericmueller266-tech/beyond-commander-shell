@@ -29,8 +29,7 @@
     };
 }
     const records = new Map(), cache = translationCache(), tasks = new Map();
-    const pendingBubbles = new Map(), orphanJobs = []; // 5.12.5：滑出屏幕的翻译继续完成并写缓存
-    function keepOrphan(pk){if(!pk)return;const e=pendingBubbles.get(pk);if(!e)return;orphanJobs.push(pk);while(orphanJobs.length>40){const old=orphanJobs.shift(),o=pendingBubbles.get(old);if(o&&!o.watchers&&!o.started()){o.job.cancel();}}}
+    const pendingBubbles = new Map(), orphanJobs = new Set();
     const metrics = new Map(), recentChannelSamples=new Map();
     function recordDelivery(task,error){
         if(!task.started||error?.message==='已取消')return;

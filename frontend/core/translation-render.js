@@ -6,7 +6,7 @@
             records.delete(el);
         }
         for (const e of pendingBubbles.values()) e.job.cancel();
-        pendingBubbles.clear(); orphanJobs.length = 0;
+        pendingBubbles.clear(); orphanJobs.clear();
     }
 
     // 文字元素本身就是气泡（有底色或边框、圆角，外层横向排列）时，译文要放进气泡里、原文下方；
@@ -41,22 +41,88 @@
     function warnOutgoingHan(src) {
         return /\p{Script=Han}/u.test(src) && !hanOk(src);
     }
-    // A row can outlive many refreshes without ever receiving pointerenter.
-    // Keep the request out of the closures used by its permanent action buttons.
-    function watchBubble(record, entry, pk) {
+    // A virtualized row may leave and re-enter the viewport many times.
+    // Keep queued work by identity, never the detached DOM or duplicate keys.
+    function keepOrphan(entry) {
+        if(entry.watchers.size || entry.job.started || entry.job.cancelled)return;
+        orphanJobs.add(entry);
+        if(orphanJobs.size<=40)return;
+        const old=orphanJobs.values().next().value;
+        orphanJobs.delete(old);
+        if(!old.watchers.size && !old.job.started)old.job.cancel();
+    }
+    function watchBubble(record, entry, pk, render, fail) {
+        orphanJobs.delete(entry);
         const promote = () => entry.job.promote();
-        const release = () => {
+        const release = (detached=false) => {
             if (record.release !== release) return;
             record.row.removeEventListener('pointerenter', promote);
             record.release = record.job = record.pk = null;
-            entry.watchers--;
+            entry.watchers.delete(done);
+            if(detached)keepOrphan(entry);
         };
-        entry.watchers++;
+        function done(out,error) {
+            try {
+                if(error)fail(error);
+                else render(out);
+            } catch(e) { fail(e); }
+            finally { release(); }
+        }
+        entry.watchers.add(done);
         record.pk = pk;
         record.release = release;
-        record.job = { cancel() { release(); if (!entry.watchers) entry.job.cancel(); } };
+        record.job = { cancel() { release(); if (!entry.watchers.size) entry.job.cancel(); } };
         record.row.addEventListener('pointerenter', promote, {once:true});
-        return release;
+    }
+    const unchangedEnglish = (src,to,value) => value && to==='zh-CN' && value.trim()===src.trim() &&
+            !/[\u3400-\u9fff]/.test(src) && (src.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+|\b\S+\.\w{2,}\b/gi,'').match(/\b[a-zA-Z]{2,}\b/g)||[]).length>=2;
+    // The request can outlive every visible subscriber. Its scope contains only data.
+    function startBubbleJob({pk,src,to,incoming,scope,sig,epochAtStart,force,persist,archiveKey,historyKey,
+        memoryVariant,contextMessages,cached,interactive}) {
+        const generation=cacheGeneration;
+        const current=()=>generation===cacheGeneration&&epochAtStart===cacheEpoch;
+        let activeJob,cancelled=false,removedContext=false;
+        const job={
+            get cancelled(){return cancelled;},
+            promote(){interactive=true;activeJob?.promote?.();},get started(){return activeJob?.started;},get lostContext(){return removedContext||activeJob?.lostContext;},
+            cancel(){if(cancelled)return;cancelled=true;activeJob?.cancel();}
+        };
+        job.promise=(async()=>{
+            if(!force && persist){
+                let saved={};try{saved=await __btWrite({op:'bubble-read',key:archiveKey,epoch:epochAtStart});}catch{/* Existing storage may be offline. Still translate the message. */}
+                if(cancelled||!current())throw Error('已取消');
+                if(saved.text&&!unchangedEnglish(src,to,saved.text)&&!TC.dialogueEcho(saved.text,src))return saved.text;
+                if(cached){
+                    try{await __btWrite({op:'bubble-seed',key:archiveKey,epoch:epochAtStart,text:cached});}catch{/* the readable translation remains available */}
+                    return cached;
+                }
+            }
+            if(cancelled||!current()||sig!==configRev||scope!==webChatKey())throw Error('已取消');
+            activeJob=request(src,to,'bubble',force,contextMessages,null,{interactive,author:incoming?'them':'me'});
+            let out=await activeJob.promise;
+            if(current() && unchangedEnglish(src,to,out) && cfg.bubble==='hymt' && !cancelled && sig===configRev && scope===webChatKey()){
+                removedContext=contextMessages.length>0;
+                activeJob=request(src,to,'bubble',true,[],null,{author:incoming?'them':'me',strict:true});
+                out=await activeJob.promise;
+            }
+            if(unchangedEnglish(src,to,out))throw Error('通道返回了原文，可能包含专名或缩写，请刷新或修正译文');
+            // 持久层只存正文，无法还原降级提示。此类译文仅带标记留在页面缓存中。
+            if(out && !job.lostContext && !cancelled && sig===configRev && current() && persist){void __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out}).catch(()=>notify('本条译文未能存入历史记录，请检查浏览器存储空间'));}
+            return out;
+        })();
+        const entry={job,watchers:new Set()};
+        function settle(out,error){
+            if(pendingBubbles.get(pk)===entry)pendingBubbles.delete(pk);
+            orphanJobs.delete(entry);
+            for(const finish of entry.watchers)finish(out,error);
+        }
+        pendingBubbles.set(pk,entry);
+        job.promise.then(out=>{
+            if(scope&&out&&!cancelled&&sig===configRev&&current())historyCache.set(historyKey,JSON.stringify({text:out,lostContext:job.lostContext}));
+            if (persist && current() && !cancelled && !job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,lane:'bubble',source:src,to,variant:memoryVariant})) setCachedBubble(src, to, out, contextMessages,incoming);
+            return out;
+        }).then(out=>settle(out),error=>settle(null,error||Error('翻译失败')));
+        return entry;
     }
     function bubbleActions(el,row,incoming) {
         const actions = make('div');
@@ -141,13 +207,11 @@
         const historyKey=JSON.stringify([cacheEpoch,archiveKey]);
         const persist=cfg.persistCache!==false&&!globalThis.__sdGate?.temporary(el);
         const epochAtStart=cacheEpoch;
-        const unchangedEnglish = value => value && to==='zh-CN' && value.trim()===src.trim() &&
-            !/[\u3400-\u9fff]/.test(src) && (src.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+|\b\S+\.\w{2,}\b/gi,'').match(/\b[a-zA-Z]{2,}\b/g)||[]).length>=2;
         const history=!force&&scope&&historyCache.get(historyKey);
         const pinned=history&&JSON.parse(history);
         const manual=!force&&correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant});
         const candidate = !force && (manual?.text||pinned?.text||(persist&&getCachedBubble(src, to,contextMessages,incoming)));
-        const cached = unchangedEnglish(candidate) && !manual ? null : candidate;
+        const cached = unchangedEnglish(src,to,candidate) && !manual ? null : candidate;
 
         text.textContent = cached ? (renderedTranslation(src, cached)) : '翻译中…';
         styleText(text);
@@ -162,68 +226,30 @@
         if (src.length > 12000) { text.textContent = '消息过长，请分段翻译'; return; }
 
         const fresh = () => el.isConnected && records.get(el) === record && original(el) === src && sig === configRev && sameBubble(el,record);
-        const pk = JSON.stringify([sig,epochAtStart,archiveKey]);
+        const pk = JSON.stringify([sig,cacheGeneration,epochAtStart,archiveKey]);
         let entry = !force && pendingBubbles.get(pk);
-        if (!entry) {
-            let activeJob,cancelled=false,removedContext=false;
-            const job={
-                promote(){activeJob?.promote?.();},get started(){return activeJob?.started;},get lostContext(){return removedContext||activeJob?.lostContext;},
-                cancel(){if(cancelled)return;cancelled=true;activeJob?.cancel();}
-            };
-            job.promise=(async()=>{
-                if(!force && persist){
-                    let saved={};try{saved=await __btWrite({op:'bubble-read',key:archiveKey,epoch:epochAtStart});}catch{/* Existing storage may be offline. Still translate the message. */}
-                    if(saved.text&&!unchangedEnglish(saved.text)&&!TC.dialogueEcho(saved.text,src))return saved.text;
-                    if(cached){
-                        try{await __btWrite({op:'bubble-seed',key:archiveKey,epoch:epochAtStart,text:cached});}catch{/* the readable translation remains available */}
-                        return cached;
-                    }
-                }
-                if(cancelled||sig!==configRev||scope!==webChatKey())throw Error('已取消');
-                activeJob=request(src,to,'bubble',force,contextMessages,null,{interactive:row.matches(':hover'),author:incoming?'them':'me'});
-                let out=await activeJob.promise;
-                if(unchangedEnglish(out) && cfg.bubble==='hymt' && !cancelled && sig===configRev && scope===webChatKey()){
-                    removedContext=contextMessages.length>0;
-                    activeJob=request(src,to,'bubble',true,[],null,{author:incoming?'them':'me',strict:true});
-                    out=await activeJob.promise;
-                }
-                if(unchangedEnglish(out))throw Error('通道返回了原文，可能包含专名或缩写，请刷新或修正译文');
-                // 持久层只存正文，无法还原降级提示。此类译文仅带标记留在页面缓存中。
-                if(out && !job.lostContext && !cancelled && sig===configRev && epochAtStart===cacheEpoch && persist){void __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out}).catch(()=>notify('本条译文未能存入历史记录，请检查浏览器存储空间'));}
-                return out;
-            })();
-            entry = { job, watchers: 0, started: () => !!job.started };
-            entry.promise = job.promise.then(out => {
-                if(scope&&out&&!cancelled&&sig===configRev&&epochAtStart===cacheEpoch)historyCache.set(historyKey,JSON.stringify({text:out,lostContext:job.lostContext}));
-                if (persist && epochAtStart === cacheEpoch && !cancelled && !job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,lane:'bubble',source:src,to,variant:memoryVariant})) setCachedBubble(src, to, out, contextMessages,incoming);
-                return out;
-            });
-            entry.promise.catch(() => {}).finally(() => { if (pendingBubbles.get(pk) === entry) pendingBubbles.delete(pk); const i = orphanJobs.indexOf(pk); if (i >= 0) orphanJobs.splice(i, 1); });
-            pendingBubbles.set(pk, entry);
+        if (!entry || entry.job.cancelled) {
+            entry=startBubbleJob({pk,src,to,incoming,scope,sig,epochAtStart,force,persist,archiveKey,historyKey,
+                memoryVariant,contextMessages,cached,interactive:row.matches(':hover')});
         }
-        const release = watchBubble(record,entry,pk);
-        entry.promise
-            .then(out => {
-                if (fresh()) {
-                    text.textContent = renderedTranslation(src, out);
-                    if (entry.job.lostContext) noteLostContext(text);
-                    record.ready=true;record.output=out;
-                }
-            })
-            .catch(e => {
-                if (!fresh()) return;
-                if (e.message === '已取消') { record.sig = -1; setTimeout(() => { if (records.get(el) === record) translateBubble(el); }, 0); return; }
-                text.textContent = '翻译失败：' + e.message;
-                record.failed = true;
-            })
-            .finally(release);
+        watchBubble(record,entry,pk,out=>{
+            if (!fresh()) return;
+            text.textContent = renderedTranslation(src, out);
+            if (entry.job.lostContext) noteLostContext(text);
+            record.ready=true;record.output=out;
+        },e=>{
+            if (!fresh()) return;
+            if (e.message === '已取消') { record.sig = -1; setTimeout(() => { if (records.get(el) === record) translateBubble(el); }, 0); return; }
+            text.textContent = '翻译失败：' + e.message;
+            record.failed = true;
+        });
     }
 
     function inGroupChat() { return !!messageRules.inGroupChat?.(); }
     // A detached subtree can return intact. Remove the old translation row
     // along with its record so reattaching cannot render it twice.
     function discardRecord(el,r) {
-        if (r.job) { const pk=r.pk; r.release(); keepOrphan(pk); }
+        r.release?.(true);
         r.row.remove();
         records.delete(el);
     }

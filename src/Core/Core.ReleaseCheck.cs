@@ -26,6 +26,9 @@ internal static partial class Core
 
 
     const string PublicRepo="ericmueller266-tech/beyond-commander-releases";
+    // Manual downloads must also work when the release API is unreachable.
+    // The installer still uses a pinned build, expected size and digest.
+    const string LatestInstallerUrl="https://github.com/"+PublicRepo+"/releases/latest/download/BeyondCommander-Setup.exe";
     static string InstallerUrl(int build)=>$"https://github.com/{PublicRepo}/releases/download/build-{build}/BeyondCommander-Setup.exe";
     static int PublishedBuild(JsonNode release)
     {

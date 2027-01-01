@@ -112,14 +112,18 @@ function extract(text,start,end) {
 }
 test('concurrent pagehide, background flush and import serialize cache merges and respect clears',async()=>{
     const code=extract(web,'let bubbleSaveTimer, cacheWrite=', 'function getModel(');
-    const pending=[],warnings=[];
+    const pending=[],warnings=[],timers=[];
     let changed;
     const env={__k:k=>k,BUBBLE_CACHE_KEY:'b',__initial:{},cfg:{},location:{origin:'local'},
         chrome:{storage:{}},listenStorage:(_event,_keys,fn)=>changed=fn,
         __btWrite:request=>new Promise((resolve,reject)=>pending.push({request,resolve,reject})),
-        notify:msg=>warnings.push(msg),setTimeout(){},clearTimeout(){}};
-    const api=vm.runInNewContext(code+';({flush:flushBubbleCache,dirtyCache,read:()=>bubbleCache})',env);
+        cache:new Map(),historyCache:new Map(),notify:msg=>warnings.push(msg),
+        setTimeout(fn){return timers.push(fn)},clearTimeout(id){if(id)timers[id-1]=null}};
+    const api=vm.runInNewContext(code+';({save:saveBubbleCache,flush:flushBubbleCache,dirtyCache,read:()=>bubbleCache})',env);
+    env.cache.set('a','old');env.historyCache.set('b','old');
     api.dirtyCache.set('k',{text:'one'});
+    for(let i=0;i<100;i++)api.save();
+    assert.equal(timers.length,1,'continuous translations must not delay the first scheduled write');
     const first=api.flush();
     const waiters=[api.flush(),api.flush(),api.flush()];
     api.dirtyCache.set('k',{text:'two'});
@@ -130,6 +134,8 @@ test('concurrent pagehide, background flush and import serialize cache merges an
     assert.equal(pending.length,2);
     assert.equal(pending[1].request.entries.k.text,'two');
     changed({'bt:cache:epoch:local':{newValue:1},b:{newValue:{}}},'local');
+    assert.equal(env.cache.size+env.historyCache.size,0);
+    assert.equal(timers[0],null);
     pending[1].resolve({epoch:0,value:pending[1].request.entries});
     assert.ok((await Promise.all(waiters)).every(Boolean));
     assert.equal(api.read().k,undefined,'late write must not restore a cleared translation');
@@ -156,6 +162,13 @@ test('concurrent pagehide, background flush and import serialize cache merges an
     pending[5].resolve({epoch:0,value:pending[5].request.entries});
     assert.ok(await fresh);
     assert.equal(api.read().after.text,'after');
+    api.dirtyCache.set('stream',{text:'later'});
+    api.save();
+    timers.at(-1)();
+    assert.equal(pending[6].request.entries.stream.text,'later');
+    pending[6].resolve({epoch:0,value:pending[6].request.entries});
+    await new Promise(setImmediate);
+    assert.equal(api.dirtyCache.size,0);
 });
 test('a pending write checks a fresh recipient once and rejects deferred navigation',()=>{
     const code=extract(web,'function sync(target, expected)', 'function watchComposer(');

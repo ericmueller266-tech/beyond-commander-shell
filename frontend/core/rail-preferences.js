@@ -106,12 +106,10 @@
         make('p', '缓存备份包含聊天原文和译文，不包含密钥。仅能导入同一网站的备份。导入会合并，不清空已有缓存。', settings);
         button('清理翻译缓存', cacheTools, async () => {
             if (!confirm('清理后再次翻译会重新使用额度。确定清理当前网站的翻译缓存？')) return;
-            clearTimeout(bubbleSaveTimer);
             try{
                 const generation=cacheGeneration;
                 const r=await __btWrite({op:'cache-clear'});
                 if(generation===cacheGeneration)advanceCache(r.epoch);
-                cache.clear();
             }
             catch(e){notify('缓存未清理：'+e.message);return;}
             clearBubbles(); scheduleScan();

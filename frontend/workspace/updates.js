@@ -84,12 +84,41 @@ async function downloadRelease(build){
   }catch{}
   showReleaseJob({phase:'error',error:'无法开始更新，请重新检查。'});
 }
+function manualReleaseLinks(){
+  const result=el('span',{role:'status'});
+  const fallback=el('input',{readonly:true,hidden:true,'aria-label':'最新版安装包下载地址'});
+  let latest=0;
+  async function manual(copy){
+    const turn=++latest;
+    result.textContent='';
+    fallback.hidden=true;
+    let url;
+    try{
+      if(copy)url=await api.releaseLink();
+      if(turn!==latest)return;
+      const ok=copy ? url && await api.copyText(url) : await api.releaseBrowser();
+      if(ok && turn===latest){
+        result.textContent=copy?'已复制下载链接':'已请求用默认浏览器下载';
+        return;
+      }
+    }catch{}
+    if(turn!==latest)return;
+    result.textContent=copy ? (url?'请手动复制下方链接':'无法获取链接，请用浏览器下载') : '未能打开浏览器，请复制链接';
+    if(copy && url){
+      fallback.value=url;
+      fallback.hidden=false;
+      fallback.select();
+    }
+  }
+  const link=(text,copy)=>el('button',{type:'button',text,onclick:()=>manual(copy)});
+  return el('div',{class:'release-links'},link('浏览器下载',false),link('复制链接',true),result,fallback);
+}
 function releaseSettingsRow(){
   const note=el('small',{'aria-live':'polite'});
   const check=btn('检查更新',()=>checkCommanderRelease(true));
   const download=btn('立即更新',()=>downloadRelease(releaseOffer),'primary');
   const actions=el('div',{class:'release-actions'},check,download);
-  const row=el('div',{class:'setrow'},el('b',{text:'指挥舱更新'}),actions,note);
+  const row=el('div',{class:'setrow'},el('b',{text:'指挥舱更新'}),actions,note,manualReleaseLinks());
   const paint=releaseControls(note,check,download,()=>releaseOffer?'发现新版 '+displayReleaseVersion(releaseOffer)+' · 更新会关闭工作窗口并自动重启指挥舱，请先保存草稿。':'启动后和运行期间每 6 小时检查 GitHub 正式发布页。');
   releaseRow=message=>{
     check.textContent=releasePending?'检查中…':'检查更新';

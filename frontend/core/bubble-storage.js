@@ -12,6 +12,10 @@
         if(epoch===cacheEpoch)return;
         cacheGeneration++;
         cacheEpoch=epoch;
+        cache.clear();
+        historyCache.clear();
+        clearTimeout(bubbleSaveTimer);
+        bubbleSaveTimer=null;
         dirtyCache.clear();
         bubbleCache={};
     }
@@ -60,6 +64,7 @@
     }
 
     function saveBubbleCache(){
-        clearTimeout(bubbleSaveTimer);
-        bubbleSaveTimer=setTimeout(flushBubbleCache,1000);
+        // Continuous translation must not postpone the first pending write indefinitely.
+        if(bubbleSaveTimer!=null)return;
+        bubbleSaveTimer=setTimeout(()=>{bubbleSaveTimer=null;void flushBubbleCache();},1000);
     }

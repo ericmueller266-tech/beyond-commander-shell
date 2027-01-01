@@ -17,7 +17,7 @@ if (location.origin === PAGE_HOST && TOP) {
   onChanged.addListener((changes, area) => document.dispatchEvent(new CustomEvent('bt-page-storage', { detail: JSON.stringify({ changes, area }) })));
 }
 
-// 指挥舱推过来的事件：同一个浏览器环境里任何网页改了存储，所有网页都会收到
+// 共享设置按环境同步，聊天页只订阅本站的气泡缓存。
 globalThis.__btEvent = (type, data) => {
 // #target web desktop
   if (type === 'storage') return fire(data || {}, 'local');
