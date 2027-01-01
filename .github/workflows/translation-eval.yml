@@ -21,7 +21,23 @@ env:
   MODEL_URL: https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf
 
 jobs:
+  # 多个矩阵任务可能相隔很久才启动，整轮只取一次补丁分支的位置。
+  source:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      payload: ${{ steps.pin.outputs.payload }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: |
+          sha=$(git ls-remote --exit-code origin "refs/heads/$PAYLOAD_AFTER" | cut -f1)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "payload=$sha" >> "$GITHUB_OUTPUT"
+
   hymt:
+    needs: source
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
@@ -34,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.PAYLOAD_AFTER }}
+          ref: ${{ needs.source.outputs.payload }}
           path: payload
       - uses: actions/setup-node@v4
         with:
@@ -86,6 +102,7 @@ jobs:
           path: results
 
   free:
+    needs: source
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -101,7 +118,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.PAYLOAD_AFTER }}
+          ref: ${{ needs.source.outputs.payload }}
           path: payload
       - uses: actions/setup-node@v4
         with:
@@ -152,13 +169,14 @@ jobs:
           path: results/comet-${{ matrix.system }}.json
 
   report:
-    needs: [comet]
-    if: always()
+    needs: [source, comet]
+    if: always() && needs.source.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: translation-accuracy
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           path: results
@@ -173,8 +191,7 @@ jobs:
           python eval/score.py report --results results --out "$OUT"
           mkdir -p "$OUT/raw"
           cp results/*.jsonl results/*.summary.json results/*.txt results/*.log results/comet-*.json "$OUT/raw/" 2>/dev/null || true
-          printf 'run=%s\nsha=%s\npayload=%s\nllama=%s\n' "${{ github.run_id }}" "${{ github.sha }}" "$PAYLOAD_AFTER" "$LLAMA_TAG" > "$OUT/provenance.txt"
-          git -C . ls-remote origin "refs/heads/$PAYLOAD_AFTER" >> "$OUT/provenance.txt" || true
+          printf 'run=%s\nsha=%s\npayload=%s\nllama=%s\n' "${{ github.run_id }}" "${{ github.sha }}" "${{ needs.source.outputs.payload }}" "$LLAMA_TAG" > "$OUT/provenance.txt"
       - name: Commit the results to the branch
         run: |
           git config user.name "github-actions[bot]"

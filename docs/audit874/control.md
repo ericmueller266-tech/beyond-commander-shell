@@ -31,6 +31,10 @@
 | 874-T3 P2 | 130 条话术与一条术语正文在限额内，备份含格式和缩进共 1,051,042 字节，超过导入文件限制。 | [原实现拒绝自有备份](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53095642200/job/164416892139)。只给文件外层增加 32 KiB 余量，保留规范化的内容限制和宿主限制。[网页实际下载再导入](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53096608864/job/164419914318)，网页桥从实际点击的 Blob 核对文件名、类型、长度及回导内容。超过正文上限仍不可写。 |
 | 874-G1 P3 | `tests/e2e/performance-pairs.cjs` 原本允许把不同平台组合的样本拿来比较。 | [原门禁缺少预期拒绝](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53090774641/job/164401555501)，增加平台与数量的一致性检查。[正反向样本](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53095496715/job/164416431572)均跑到，七档预算未调整。 |
 | 874-G2 P3 | `tests/panel-services.mjs` 两个独立用例不在构建的 `tests/*.cjs` 中。 | 构建显式加入这份测试，核对请求中断、管道关闭及 Retry-After 的秒数。后者提取表达式执行，不能单凭这条断言保证远程限流的全部行为。 |
+| 874-G3 P3 | 离线评测把 L 当普通子串，英文 bottle 也给单位得分。 | [错误通过](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53096915900/job/164420868614)后增加单位边界，分别核对三语参考、毫升、千升和直接紧跟数字的缩写。[12 项离线回归](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53097030247/job/164421232697)。 |
+| 874-G4 P3 | 汇总模型配置时只遍历已有结果，缺少整组时报告不披露。 | [缺少三个配置](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53096915900/job/164420868614)，现在摘要和报告列出所有遗漏，数据齐全时缺项列表为空。保留交集分母及部分结果供排查。 |
+| 874-G5 P3 | 翻译评测各组和报告分别取活动分支，原报告末尾记录的提交可能与运行时不同。 | [工作流契约](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53097030247/job/164421232703)原来未绑定版本，现在一次解析补丁提交，矩阵和报告共享该值并按触发提交生成报告。不执行外部模型请求、推送评测结果，也不重判旧数据。 |
+| 874-G6 P3 | Windows 转码测试在样本目录为空时输出成功。 | [空目录退出 0](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53097030247/job/164421232703)。开始前检查 MP4、WebM、GIF 三种样本。真实样本仍由 Windows 用内置 FFmpeg 转码。与原门禁一致，GIF 必须成功，MP4 编码失败会警告，不能由总任务成功倒推。 |
 
 ## 验收口径
 

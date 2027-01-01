@@ -392,3 +392,7 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 874-T3	P2	接近上限的回复术语备份可原样恢复	tests/e2e/replies-import.cjs	assert.deepEqual(writes[2].next,library);
 874-U3	P2	锁屏后隐藏原有弹窗提示和迟到的异步提示	tests/e2e/settings-layout.cjs	locked:false,late:false,pin:true,after:true
 874-G2	P3	构建检查纳入网页桥面板关闭与重试回归	tests/panel-services.mjs	closing the pipe settles pending calls
+874-G3	P3	英文单位不能匹配普通单词以及不同量级的容量	tests/test_eval_score.py	test_liter_unit_is_not_part_of_bottle
+874-G4	P3	模型配置缺项必须体现在评测报告和摘要中	tests/test_eval_score.py	test_variant_report_discloses_missing_systems
+874-G5	P3	翻译评测各组和报告使用同一来源	tests/release-version.cjs	translation report and both workers share the resolved source revisions
+874-G6	P3	缺少任一媒体格式不能报告转码验证通过	tests/media-format.cjs	media smoke requires every input format before reporting a pass
