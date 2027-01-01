@@ -23,64 +23,72 @@ jobs:
           python3 -B -X utf8 tests/test_eval_score.py 2>&1 | tee score.log
       - if: always()
         run: echo "::notice::$(tail -44 score.log | paste -sd' ' - | tail -c2000)"
-  digest:
+  units:
     runs-on: ubuntu-latest
-    steps:
-      - name: Read diagnostic excerpts on GitHub only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir logs
-          for job in 164420354938; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > logs/$job.log; then
-              python3 - "$job" <<'PY'
-          from pathlib import Path
-          import sys,re
-          rows=Path('logs/'+sys.argv[1]+'.log').read_text(errors='replace').splitlines()
-          lines=[re.sub(r'\x1b\[[0-9;]*m','',row[29:]) for row in rows]
-          i=next((i for i,s in enumerate(lines) if re.search(r'Failed to download|npm error|Failed idle|\berror [A-Z]*\d+|not ok|Missing expected|Exception:|Target churn|AssertionError|Error:|Timeout|terminal escape|##\[error\]',s)),len(lines)-10)
-          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+10])[-2000:])
-          PY
-            else
-              echo "::warning::Job $job not ready"
-            fi
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: history
-          path: logs/
-          retention-days: 60
-  archive:
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Keep original logs, patch, comparisons and coverage
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -u docs/audit874/collect.py --index
-      - name: Find uncovered portions
-        run: |
-          python3 - <<'PY'
-          import csv
-          for f in ('open-files','history'):
-            rows=list(csv.reader(open('archive/'+f+'.csv',encoding='utf-8-sig')))[1:]
-            if f=='history':
-              print('::notice::unmapped '+' '.join(row[0] for row in rows if row[8].startswith('未单独')))
-            else:
-              for key in ['未逐段核实','分段有记录']:
-                entries=[r[0] for r in rows if r[2]==key]
-                print('::notice::'+key+' '+str(len(entries))+' '+' '.join(entries)[:4800])
-          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -o pipefail
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/release-version.cjs tests/media-format.cjs 2>&1 | tee units.log
+      - if: failure()
+        run: echo "::error::$(grep -A9 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Build-874-inventory
-          path: archive/
-          if-no-files-found: error
+          name: units
+          path: units.log
+          retention-days: 60
+  profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        protocol: [1.49.1, 1.57.0]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright@${{ matrix.protocol }}
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Attribute private pages by process on the isolated fixture
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tests/e2e/multi-page.cjs')
+          s=p.read_text().replace("for(const [i,name] of ['pssMiB'", """result.types={};
+                 processInfo.forEach((p,i)=>{result.types[p.type]=(result.types[p.type]||0)+Math.round(privateRows[i][1]/1024)});
+                 for(const [i,name] of ['pssMiB'""")
+          p.write_text(s.replace("console.log('SOAK_RETAINED',JSON.stringify(retained));","""console.log('SOAK_RETAINED',JSON.stringify(retained));
+             const after=await Promise.all(tabs.map(t=>t.session.send('Memory.getDOMCounters')));
+             console.log('FINAL_GC',JSON.stringify({retained:Math.round(retained.reduce((a,b)=>a+b)/1048576),listeners:after.reduce((s,r)=>s+r.jsEventListeners,0),nodes:after.reduce((s,r)=>s+r.nodes,0),...await resourceSample()}));"""))
+          PY
+          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=834 2>&1 | tee memory.log
+      - if: always()
+        run: |
+          grep -E '^(RESOURCES (1 |450 |834 )|FINAL_GC|AFTER_CLOSE)' memory.log | sed 's/^/::notice::/'
+          tail -3 memory.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diagnosis-${{ matrix.protocol }}
+          path: |
+            memory.log
+            tests/e2e/inject-host.cjs
+            tests/e2e/multi-page.cjs
           retention-days: 60

@@ -6,6 +6,26 @@ const path = require('node:path');
 const os = require('node:os');
 const {pathToFileURL} = require('node:url');
 
+test('media smoke requires every input format before reporting a pass',async t=>{
+  const {spawnSync}=require('node:child_process');
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'media-probe-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const samples=path.join(dir,'samples');
+  await fs.mkdir(samples);
+  await fs.mkdir(path.join(dir,'src'));
+  await fs.writeFile(path.join(dir,'package.json'),'{"type":"module"}');
+  await fs.writeFile(path.join(dir,'src/media-format.js'),"export async function formatMedia(){throw Error('unexpected conversion')}");
+  for(const ext of ['', 'mp4', 'webm']){
+    if(ext)await fs.writeFile(path.join(samples,'sample.'+ext),'fixture');
+    const result=spawnSync(process.execPath,[path.join(__dirname,'win/media-format-real.mjs'),dir,dir,samples],
+      {encoding:'utf8',windowsHide:true});
+    assert.ifError(result.error);
+    assert.equal(result.status,1,'incomplete media set was accepted');
+    assert.match(result.stderr,/missing media sample: .*gif/);
+    assert.doesNotMatch(result.stdout,/PASS|unexpected conversion/);
+  }
+});
+
 test('WebM without a reliable frame rate uses a bounded Media Foundation fallback', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'media-format-test-'));
   t.after(() => fs.rm(dir, {recursive:true, force:true}));

@@ -81,8 +81,15 @@ class EvaluationTest(unittest.TestCase):
         item = next(it for key, it in score.load_items().items() if key.startswith("N012-") and it["tgt"] == "en")
         for unit in ("L", " l", "-liter", " litres"):
             self.assertTrue(score.rule_checks(item, {"out": f"1.5{unit} per bottle, 12 bottles"})["checks"])
-        for unit in ("", " mL", " lb"):
+        for unit in ("", " mL", " lb", " milliliters", " kilolitres"):
             self.assertFalse(score.rule_checks(item, {"out": f"1.5{unit} per bottle, 12 bottles"})["checks"])
+
+        for key, item in score.load_items().items():
+            if not key.startswith("N012-"):
+                continue
+            self.assertTrue(score.rule_checks(item, {"out": item["ref"]})["checks"])
+            changed = item["ref"].replace("升", "毫升").replace("liter", "milliliter").replace("litro", "mililitro")
+            self.assertFalse(score.rule_checks(item, {"out": changed})["checks"])
 
     def test_variant_report_discloses_missing_systems(self):
         self.write("hymt-v-q4t07-0.jsonl", self.row(self.first))
