@@ -44,9 +44,9 @@ jobs:
           name: ${{ matrix.sample }}
           path: result.log
           retention-days: 60
-  lifecycle:
+  frames:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,28 +54,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.408'
-      - name: Build the isolated host
+      - name: Isolated frame lifecycle
         run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
-      - name: Independent host scenarios
-        shell: pwsh
-        run: |
-          $failed = @()
-          foreach ($mode in 'browser-profiles') {
-            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
-            if ($LASTEXITCODE) {
-              $failed += $mode
-              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
-            }
-          }
-          if ($failed.Count) { throw ($failed -join ',') }
+          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --only-cdp *>&1 | Tee-Object -FilePath frames.log
+          $code=$LASTEXITCODE
+          Write-Output "::notice::$((Select-String 'delta=|error CS|FAIL|failed' frames.log | Select-Object -Last 8).Line -join ' ')"
+          exit $code
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: host
-          path: '*.log'
+          name: frame-evidence
+          path: frames.log
           retention-days: 60
