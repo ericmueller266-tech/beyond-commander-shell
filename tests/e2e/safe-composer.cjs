@@ -388,6 +388,28 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     // composer should not resolve the active chat on every frame.
     const historyQueries=await scrollHistory();
     assert(historyQueries<12,'repeated chat lookups while reading history: '+historyQueries);
+    // The page can restyle a mounted overlay during the synchronous guard
+    // probe. A stationary history frame must leave the pending mutation intact.
+    const recovered=await page.evaluate(async()=>{
+      const host=document.querySelector('#bt-safe-composer');
+      const list=document.createElement('div');
+      document.querySelector('#main').append(list);
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await frame();await frame();
+      const color=host.style.getPropertyValue('--composer-bg');
+      let probed=false;
+      const restyle=()=>{
+        probed=true;
+        host.style.removeProperty('--composer-bg');
+      };
+      document.addEventListener('bt-strict-send-guard-ready',restyle,{once:true});
+      list.dispatchEvent(new Event('scroll'));
+      await frame();await frame();await frame();
+      document.removeEventListener('bt-strict-send-guard-ready',restyle);
+      list.remove();
+      return !!color && probed && color===host.style.getPropertyValue('--composer-bg');
+    });
+    assert(recovered,'scroll guard probe must not swallow a pending overlay style change');
     await page.locator('main').evaluate(n=>{
       n.style.overflow='auto';
       n.insertAdjacentHTML('beforeend','<div id="spacer" style="height:1800px"></div>');

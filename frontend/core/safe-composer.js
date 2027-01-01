@@ -31,10 +31,17 @@ function createSafeComposer(parent) {
 // #include core/composer-observers.js
 // #include core/composer/buttons.js
     function draw(){
+        frame=0;
         focus.beginFrame();
-        try{paint();}
-        catch{pause(editor);}
-        finally{mountObserver.takeRecords();}
+        // Only drain our own writes. The read-only scroll path must not
+        // discard a host mutation queued while checking guard readiness.
+        let painted=false;
+        try{
+            if(scrollOnly && scrollAligned())return;
+            painted=true;
+            paint();
+        }catch{painted=true;pause(editor);}
+        finally{if(painted)mountObserver.takeRecords();}
     }
 // #include core/composer/paint.js
 // #include core/composer-review.js
