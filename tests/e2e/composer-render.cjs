@@ -269,10 +269,18 @@ async function placementReads(browser){
         // until its overlay is visible, keeping the same unsent draft.
         await ui.fill('field','Visibility probe');
         const overlay=page.locator('#bt-safe-composer');
+        const native=page.locator('#entry');
+        const variant=()=>native.evaluate(n=>n.style.getPropertyValue('font-variant-emoji'));
+        assert.equal(await variant(),'text','covered editor avoids duplicate color glyphs');
+        assert.notEqual((await ui.snapshot()).field.emojiVariant,'text');
         await overlay.evaluate(n=>{n.style.opacity='0';});
         await ui.until(s=>!s.field.visible && !s.send.visible);
+        assert.equal(await variant(),'','paused overlay must return native emoji presentation');
+        await native.evaluate(n=>n.style.setProperty('font-variant-emoji','emoji'));
         await overlay.evaluate(n=>{n.style.removeProperty('opacity');});
         await ui.until(s=>s.field.visible&&s.field.clickable&&s.field.value==='Visibility probe');
+        assert.equal(await variant(),'emoji','site-defined presentation wins on resume');
+        await native.evaluate(n=>n.style.removeProperty('font-variant-emoji'));
         await ui.click('field');
         await page.keyboard.press('Control+a');
         await page.keyboard.press('Backspace');

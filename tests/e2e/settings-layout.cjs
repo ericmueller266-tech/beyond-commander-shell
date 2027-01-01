@@ -316,10 +316,17 @@ const UI = path.resolve(process.argv[2]);
     assert.deepEqual(await page.evaluate(()=>[typeof recoveryCenter,typeof healthPanel]),['undefined','undefined']);
     await page.evaluate(() => { void settings(); });
     await nav.getByRole('button', { name:'外观', exact:true }).click();
-    await page.evaluate(() => {
-      showReleaseJob({phase:'verify', build:516});
-      showReleaseJob({phase:'ready', build:516});
+    // A startup check can land during the deferred install prompt. Publish
+    // the same release to the simulated server and to the local downloader.
+    await page.evaluate(async () => {
+      window.releaseFixture={current:510,latest:516};
+      await checkCommanderRelease();
+      showReleaseJob(window.job={phase:'verify', build:516});
+      showReleaseJob(window.job={phase:'ready', build:516});
+      await checkCommanderRelease();
     });
+    assert.deepEqual(await page.evaluate(()=>[releaseOffer,releaseJob?.build,releaseJob?.phase]),
+      [516,516,'ready'],'periodic check retains the current verified installer');
     assert.equal(await page.locator('.release-confirm').count(), 0, '更新完成提示不能放在隐藏的分类里');
     assert.equal(await nav.isVisible(), true, '等待用户完成当前设置');
     await page.keyboard.press('Escape');
