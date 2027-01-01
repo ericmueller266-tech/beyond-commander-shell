@@ -121,6 +121,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
           if(url==='/api/workspace')return {account:'test'};
           if(url==='/api/translate'){
             const data=JSON.parse(opts.body);
+            if(data.text==='核对正文'||data.text==='核对配文')
+              return new Promise(resolve=>{window.releaseGesture=()=>resolve({text:'Review'});});
             return data.provider==='openai'?{text:'Retry OK',trail:['openai：模型没有翻译，而是回答或拒绝了这条消息']}:{text:'Revised'};
           }
           if(url.startsWith('/api/local-info?'))return new Promise((resolve,reject)=>cityQueries.push({url,resolve,reject}));
@@ -591,6 +593,48 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     assert.equal(await input.inputValue(),'Keep this draft 😄');
     assert.equal(await page.evaluate(()=>sent.length),5);
     console.log('PASS Signal Web edit, cancel, switch, restore and save');
+    // The fixture loads the packaged workspace without the outer app. Bind
+    // the same final callbacks to real controls and force a response mid-press.
+    await page.evaluate(()=>{
+      const {tools}=workspaceFixture;
+      window.confirmedGestures=[];
+      const send=document.querySelector('#sendBtn');
+      send.disabled=false;
+      send.addEventListener('click',event=>{
+        if(tools.authorize(event) && !tools.beforeSend())confirmedGestures.push('draft');
+      });
+      const preview=document.createElement('div');
+      preview.id='gesture-preview';
+      preview.style.cssText='position:fixed;left:20px;top:20px;z-index:2147483647;background:white';
+      preview.innerHTML='<input class="gif-caption" id="gesture-caption"><button type="button">GIF</button>';
+      document.body.append(preview);
+      const button=preview.querySelector('button');
+      const approve=tools.protectCaption(preview.querySelector('input'),[button]);
+      button.onclick=e=>{if(approve(e))confirmedGestures.push('caption');};
+    });
+    const confirmed=[];
+    for(const [kind,source,selector,target] of [
+      ['draft','核对正文','#composerInput','#sendBtn'],
+      ['caption','核对配文','#gesture-caption','#gesture-preview button']
+    ]){
+      const box=page.locator(selector),button=page.locator(target);
+      await page.evaluate(()=>window.releaseGesture=null);
+      await box.fill(source);
+      await box.press('Enter');
+      await page.waitForFunction(()=>!!window.releaseGesture);
+      await button.hover();
+      await page.mouse.down();
+      await page.evaluate(()=>window.releaseGesture());
+      await page.waitForFunction(sel=>document.querySelector(sel).value==='Review',selector);
+      assert(await button.evaluate(n=>n.matches(':hover')),kind+' held control moved');
+      await page.mouse.up();
+      assert.deepEqual(await page.evaluate(()=>confirmedGestures),confirmed,kind+' release confirmed unseen content');
+      await button.click();
+      confirmed.push(kind);
+      assert.deepEqual(await page.evaluate(()=>confirmedGestures),confirmed,kind+' fresh confirmation');
+    }
+    await page.locator('#gesture-preview').evaluate(n=>n.remove());
+    console.log('PASS Signal held pointer cannot confirm draft or caption before review');
     await page.setViewportSize({width:1000,height:720});
     await page.evaluate(async()=>{
       const {editImage}=await import('/image-editor.js');

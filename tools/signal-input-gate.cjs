@@ -149,6 +149,7 @@ function signalInputGate() {
         e.preventDefault();
     },true);
     const button=document.querySelector('#sendBtn');
+    if(button)bindSignalPress(button,input,blocked);
     for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keypress','keyup']){
         button?.addEventListener(type,e=>{
             if(type.startsWith('key')&&!['Enter',' '].includes(e.key))return;

@@ -51,6 +51,9 @@
         else{
           if(n.matches('[data-id],[data-message-id]'))parts.push([n.dataset.id,n.dataset.messageId]);
           if(n.matches('img'))fragment=n.alt || n.dataset.emoji || n.getAttribute('src');
+          // A sprite can carry the original emoji without a text node.
+          // A wrapper with visible children already contributes their text.
+          else if(!n.childNodes.length && n.dataset.emoji)fragment=n.dataset.emoji;
           else if(n.matches('br'))fragment='\n';
         }
         if(!fragment)continue;

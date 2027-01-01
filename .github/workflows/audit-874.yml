@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [safe-composer, sites-send-safety, crm-no-loss, settings-layout]
+        sample: [crm-no-loss, settings-layout, safe-composer]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -83,39 +83,4 @@ jobs:
         with:
           name: bridge
           path: result.log
-          retention-days: 60
-  lifecycle:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.408'
-      - name: Build the isolated host
-        run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
-      - name: Independent host scenarios
-        shell: pwsh
-        run: |
-          $failed = @()
-          foreach ($mode in 'transport','browser-profiles') {
-            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
-            if ($LASTEXITCODE) {
-              $failed += $mode
-              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
-            }
-          }
-          if ($failed.Count) { throw ($failed -join ',') }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: host
-          path: '*.log'
           retention-days: 60

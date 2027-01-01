@@ -66,6 +66,8 @@ async function pollRelease(){
   try{
     const job=await api.releaseProgress();
     if(epoch!==releaseEpoch)return;
+    // 首次进度请求也可能晚于手动检查才发出。仍可恢复同一版已校验的安装包。
+    if(job?.phase==='ready'&&!releaseBusy()&&releaseOffer!==undefined&&job.build!==releaseOffer)return;
     if(job?.phase&&job.phase!=='idle'){showReleaseJob(job);return;}
   }catch{}
   if(epoch===releaseEpoch&&releaseBusy())releaseTimer=setTimeout(pollRelease,1200);
@@ -143,6 +145,8 @@ async function checkCommanderRelease(manual=false){
   const request=releasePending;
   const info=await request;
   if(request===releasePending)releasePending=null;
+  // 等待检查时若已接手宿主的下载，继续跟踪它，不能中断已有轮询。
+  if(releaseBusy()){paintRelease();return;}
   if(!Number.isSafeInteger(info?.latest)||!Number.isSafeInteger(info?.current)){
     paintRelease(manual?(info?.error||'检查失败，请稍后重试。'):'');
     return;

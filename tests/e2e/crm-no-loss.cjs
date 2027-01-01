@@ -232,6 +232,39 @@ async function briefRefresh(browser) {
     await text(page).fill('');
   }
 
+  // A new record receipt must not replace a different row's active IME.
+  {
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    let composing;
+    try{
+      await text(page).fill('arrival during composition');
+      await add(page).click();
+      await started.promise;
+      await timeline.locator('.crm-rec2').filter({hasText:'saved before rebuild'})
+        .getByRole('button',{name:'编辑',exact:true}).click();
+      const box=timeline.locator('textarea');
+      await box.focus();
+      await box.selectText();
+      composing=await box.elementHandle();
+      await s.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
+      check(await box.inputValue()==='ni','CRM 合成选字开始');
+    }finally{pending.resolve();delete hooks.beforeStorageSet;}
+    await page.waitForFunction(()=>!document.querySelector('#wa-crm-body .crm-composer button').disabled);
+    check(await composing.evaluate(n=>n.isConnected && document.activeElement===n),
+      'CRM 另一行回执不能替换正在选字的编辑器');
+    await s.send('Input.insertText',{text:'你'});
+    await composing.dispose();
+    await timeline.getByText('arrival during composition',{exact:true}).waitFor();
+    check(await timeline.locator('textarea').inputValue()==='你','CRM 选字提交后保留实际输入');
+    await timeline.getByRole('button',{name:'取消',exact:true}).click();
+  }
+
   // The record can remain on screen after its original row has been
   // detached. The receipt must update the replacement, including on delete.
   for(const deleting of [false,true]){
