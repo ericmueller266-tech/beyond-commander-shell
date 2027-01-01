@@ -22,11 +22,14 @@ function verifyLoad(lines){
     assert.equal(sample.pages,pages);
     assert.equal(row.pages,pages);
     assert.equal(sample.scrollFrame.length,pages);
+    assert.equal(sample.scrollStart?.length,pages,'missing scroll baseline');
+    for(const [tab,start] of sample.scrollStart.entries()){
+      assert(Number.isFinite(start?.top) && start.top>0 && Number.isInteger(start.frames) &&
+        start.frames>0 && start.frames<=sample.scrollFrame[tab].length,'inactive scroll before input');
+    }
     const frames=sample.scrollFrame.flat();
     for(const [key,xs,n] of [['fill',sample.fill,pages],['send',sample.send,pages],
       ['switch',sample.switch,5*pages],['scrollFrame',frames,frames.length]]){
-      // The smallest fixture may finish before its second animation frame.
-      if(key==='scrollFrame'&&!n&&pages<30)continue;
       assert(n>0&&xs.length===n&&xs.every(v=>Number.isFinite(v)&&v>=0),key+' missing samples');
       const sorted=xs.slice().sort((a,b)=>a-b),summary=row.latency[key];
       assert.equal(summary.n,n);

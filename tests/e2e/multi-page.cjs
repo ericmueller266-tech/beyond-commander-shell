@@ -155,6 +155,16 @@ async function run(browser,seed,count,rounds){
    }
    requestAnimationFrame(move);
  });
+ // Scheduling a frame does not mean the list has moved. Require actual motion
+ // in every renderer on both builds before typing. Startup, all frame gaps and
+ // the barrier itself remain inside the measured operation and CPU budgets.
+ const scrollStart=count ? await Promise.all(tabs.map(async ({page})=>{
+   const started=await page.waitForFunction(()=>{
+     const top=document.querySelector('#conversation-message-list').scrollTop;
+     return top>0 && scrollFrames.length && {top,frames:scrollFrames.length};
+   });
+   try{return await started.jsonValue();}finally{await started.dispose();}
+ })) : null;
  if(seed!==null)return stress(tabs,errors,seed);
  if(rounds){
    // 同一批页面持续使用，不清空站点事件记录。延迟重复提交也会在后续轮次中被发现。
@@ -277,7 +287,7 @@ async function run(browser,seed,count,rounds){
      heapBytes:renderer('JSHeapUsedSize'),retainedBytes,listeners:renderer('JSEventListeners'),
      layouts:renderer('LayoutCount'),taskSeconds:renderer('TaskDuration')};
    console.log('SAMPLES',JSON.stringify({pages:count,routes,resources,renderers,fill:timings,fillSteps,send:sends,switch:switches,
-     stalls:renderer('stalls'),scrollFrame:samples.map(s=>s.scrollFrames)}));
+     stalls:renderer('stalls'),scrollStart,scrollFrame:samples.map(s=>s.scrollFrames)}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,
