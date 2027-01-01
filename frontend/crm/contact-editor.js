@@ -57,7 +57,7 @@
             key: displayName, base: normalizeContact(loadAll()[displayName]),
             contact: normalizeContact(loadAll()[displayName]),
             dirty: false, dirtyFields: new Set(),
-            editing: {}, newRecord: drafts.get(displayName) || '', recordRevision: 0
+            editing: {}, recordWrites: new Map(), newRecord: drafts.get(displayName) || '', recordRevision: 0
         };
         for(const key of sessions.keys())if(key!==displayName)discardIdleSession(key);
         sessions.set(displayName,s);
@@ -112,7 +112,7 @@
         addBtn.type = 'button'; addBtn.className = 'crm-btn';
         // Reopening the panel replaces both controls. Keep a single live view,
         // never a reference to a detached editor in each contact's session.
-        activeRecordEditor={session:s,draftBox,addBtn,renderRecords};
+        activeRecordEditor={session:s,draftBox,addBtn,renderRecords,updateRecordControls};
         addBtn.disabled=!!s.adding;
         addBtn.addEventListener('click', async () => {
             if(s.adding || activeRecordEditor?.addBtn!==addBtn)return;

@@ -3,9 +3,9 @@
 // filename change. Keep the File objects, never the mutable FileList.
 const mediaInputs='input[type=file],[data-attachment-id],[data-media-id],[data-gif-id],[data-sticker-id]';
 const mediaIdentitySelector='img,video,audio,source,canvas,'+mediaInputs;
-function bindMediaIdentity(nodes,selection=false){
-  const attributes=['data-attachment-id','data-media-id','data-gif-id','data-sticker-id','src','srcset','poster'];
-  if(selection)attributes.push('aria-selected','aria-current');
+function bindMediaIdentity(nodes){
+  // A gallery can keep all thumbnails mounted and move just its selection.
+  const attributes=['data-attachment-id','data-media-id','data-gif-id','data-sticker-id','src','srcset','poster','aria-selected','aria-current'];
   const snapshot=nodes.map(n=>({
     n,values:attributes.map(k=>n.getAttribute(k)),source:n.currentSrc,stream:n.srcObject,files:Array.from(n.files||[])
   }));

@@ -59,12 +59,16 @@ function showReleaseJob(job){
   clearTimeout(releaseTimer);
   if(releaseBusy())releaseTimer=setTimeout(pollRelease,350);
 }
+// 启动时的进度查询可能晚于一次新版本检查或用户点击。过期回执不能换掉安装目标。
+let releaseEpoch=0;
 async function pollRelease(){
+  const epoch=releaseEpoch;
   try{
     const job=await api.releaseProgress();
+    if(epoch!==releaseEpoch)return;
     if(job?.phase&&job.phase!=='idle'){showReleaseJob(job);return;}
   }catch{}
-  if(releaseBusy())releaseTimer=setTimeout(pollRelease,1200);
+  if(epoch===releaseEpoch&&releaseBusy())releaseTimer=setTimeout(pollRelease,1200);
 }
 async function downloadRelease(build){
   if(releasePending||!build||releaseJob?.phase==='install')return;
@@ -72,6 +76,7 @@ async function downloadRelease(build){
     try{await api.releaseCancel();}catch{}
     return;
   }
+  ++releaseEpoch;
   if(releaseJob?.phase==='ready'&&releaseJob.build===build){
     releaseJob={phase:'install',build};paintRelease();
     try{showReleaseJob(await api.releaseInstall(build));}catch{showReleaseJob({phase:'error',error:'安装未启动，安装包已保存。'});}
@@ -144,8 +149,12 @@ async function checkCommanderRelease(manual=false){
   }
   const offer=info.latest>info.current?info.latest:0;
   if(releaseJob?.phase==='error'&&offer!==releaseOffer)releaseJob=null;
+  ++releaseEpoch;
   releaseOffer=offer;
-  if(releaseJob?.phase==='ready'&&releaseOffer!==releaseJob.build)releaseJob=null;
+  if(releaseJob?.phase==='ready'&&releaseOffer!==releaseJob.build){
+    releaseJob=null;
+    document.querySelector('.release-confirm')?.remove();
+  }
   releaseRow?.(releaseOffer?'':'已是最新版本');
   const banner=document.getElementById('releaseBanner');
   if(!releaseOffer||store.get('cmd:skipRelease',0)===releaseOffer){banner?.remove();releaseBannerRow=null;return;}

@@ -4,13 +4,13 @@
     const area=sendArea(button);
     if(!area)return ()=>!sendArea(button);
     const nodes=()=>[...area.querySelectorAll(mediaIdentitySelector)].filter(n=>
-      !n.closest('[data-tr-owned],[data-emoji],.module-quote,[data-testid*="reply"],[contenteditable]') &&
+      !n.closest('[data-tr-owned],[data-emoji],.module-quote,[data-testid*="reply"],[contenteditable]:not([contenteditable=false])') &&
       (!n.closest(buttonSelector) || button.contains(n) || n.matches(mediaInputs)));
     const same=bindMediaIdentity([area,button,...nodes()]);
     return ()=>area===sendArea(button) && same([area,button,...nodes()]);
   }
   const previewNodes='input[type=file],'+media;
-  const previewExclusions=buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]';
+  const previewExclusions=buttonSelector+',[contenteditable]:not([contenteditable=false]),[data-tr-owned],.module-quote,[data-testid*="reply"]';
   const previewLists=new WeakMap();
   function previewCandidates(area){
     // Only selector membership is stable. Check ancestor exclusions and the

@@ -420,9 +420,74 @@ internal static partial class Core
         Console.WriteLine("PASS 受保护分身不接管无管道的 Chrome，绿色模式仍能收回同目录窗口");
     }
 
+    static async Task CheckBitOpenReceipt()
+    {
+        const string id = "fixture-receipt";
+        var saved = (config, engines.bit, bit.Base);
+        // 只对接本轮隔离的回环端口。跳过客户端发现，避免探测用户配置或默认端口。
+        var address = typeof(BitBrowser).GetField("baseUrl",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        using var api = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        api.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            address.SetValue(bit, "http://" + api.LocalEndpoint);
+            engines.bit = true;
+            config = new Config { bitWorkspaces = [new BitWs { id = id }] };
+            async Task Check(string receipt, int expected)
+            {
+                int count = 0;
+                var open = openBit(id, "fixture", quiet: true);
+                while (!open.IsCompleted)
+                {
+                    using var wait = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                    var next = api.AcceptTcpClientAsync(wait.Token).AsTask();
+                    if (await Task.WhenAny(open, next) == open)
+                    {
+                        wait.Cancel();
+                        try { (await next).Dispose(); } catch (OperationCanceledException) { }
+                        break;
+                    }
+                    using var client = await next;
+                    using var stream = client.GetStream();
+                    using var reader = new StreamReader(stream, System.Text.Encoding.ASCII);
+                    if (await reader.ReadLineAsync(timeout.Token) != "POST /browser/open HTTP/1.1")
+                        throw new Exception("Unexpected BitBrowser API call");
+                    int size = 0;
+                    while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 } line)
+                        if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                            size = int.Parse(line[15..]);
+                    if (size <= 0 || size > 65536) throw new Exception("Unexpected fixture payload size");
+                    if (await reader.ReadBlockAsync(new char[size].AsMemory(), timeout.Token) != size)
+                        throw new Exception("Incomplete fixture payload");
+                    count++;
+                    var reply = $"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {receipt.Length}\r\n\r\n{receipt}";
+                    await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(reply), timeout.Token);
+                }
+                await open;
+                if (count != expected || pending.Any(p => p.bitId == id))
+                    throw new Exception($"BitBrowser response {receipt} caused {count} open requests, expected {expected}");
+            }
+            await Check("""{"success":false,"msg":"unsupported args"}""", 3);
+            await Check("{}", 1);
+            await Check("null", 1);
+            await Check("""{"success":"true"}""", 1);
+            await Check("""{"success":true}""", 1);
+        }
+        finally
+        {
+            (config, engines.bit) = (saved.config, saved.bit);
+            address.SetValue(bit, saved.Base);
+            pending.RemoveAll(p => p.bitId == id);
+        }
+        Console.WriteLine("PASS BitBrowser retries opening only after an explicit rejection");
+    }
+
     static async Task CheckBrowserProfiles()
     {
         CheckBitLoginPrompt();
+        await CheckBitOpenReceipt();
         await CheckChromeRecovery();
         await CheckReleaseHandoff();
         await CheckTabRestoreOwnership();

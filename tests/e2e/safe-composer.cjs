@@ -1324,7 +1324,9 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
             '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
             '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
           dialog.querySelector('.message-out span').prepend(initial+' ');
-          if(splitPreview){
+          if(splitPreview==='sprite'){
+            dialog.querySelector('.message-out img').outerHTML='<span role="img" data-emoji="😍" aria-label="😍" style="display:inline-block;width:1em;height:1em"></span>';
+          }else if(splitPreview){
             const bubble=dialog.querySelector('.message-out');
             const first=document.createElement('p'),second=document.createElement('p');
             first.append(bubble.firstChild.firstChild);
@@ -1587,17 +1589,24 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     pendingEdit.resume();
     await ui.until(s=>!s.field.busy);
     assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
-    for(const change of ['body','emoji','identity','paragraph','blank-paragraph','wrapper','metadata']){
+    for(const change of ['body','emoji','identity','paragraph','blank-paragraph','wrapper','metadata','removed','withdrawn','sprite']){
       if(change==='blank-paragraph')await openEdit('编辑消息','wds-ic-checkmark','Morning',false,true);
+      else if(change==='sprite')await openEdit('编辑消息','wds-ic-checkmark','Morning',false,'sprite');
       else await openEdit();
       await fill('My revision');
       const check=holdCheck('send');
-      if(change==='emoji')await page.locator('#save-edit svg').click();
+      if(['emoji','sprite','removed'].includes(change))await page.locator('#save-edit svg').click();
       else await enter();
       await check.ready();
       await page.locator('#edit-dialog .message-out').evaluate((bubble,kind)=>{
         if(kind==='body')bubble.querySelector('span').firstChild.data='Different message ';
         if(kind==='emoji')bubble.querySelector('img').alt='😅';
+        if(kind==='removed')bubble.remove();
+        if(kind==='withdrawn')bubble.innerHTML='<span data-icon="recalled"></span>This message was deleted';
+        if(kind==='sprite'){
+          const emoji=bubble.querySelector('[data-emoji]');
+          emoji.ariaLabel=emoji.dataset.emoji='😅';
+        }
         if(kind==='identity')bubble.dataset.messageId='different-id';
         if(kind==='blank-paragraph')bubble.firstChild.insertAdjacentHTML('afterend','<p><br></p>');
         if(kind==='paragraph'||kind==='wrapper'){

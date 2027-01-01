@@ -160,6 +160,51 @@ function control(value=''){
     }});
 }
 {
+  // Dispatch the capture phase as well as the final action. The same button
+  // stays mounted when the translation replaces its source under the pointer.
+  const results={};
+  for(const kind of ['draft','caption','emptyReply','emptyStable']){
+    const input=control('说明'),caption=control(kind.startsWith('empty')?'':'说明'),button=control(),gif=control();
+    const state={activeId:'fixture',composerId:'fixture',pendingAttachments:[],replyTo:{messageId:'one'}};
+    const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
+    const reply=Promise.withResolvers();
+    const ctx=vm.createContext({input,caption,button,gif,document,state,HTMLTextAreaElement:Textarea,
+      configRev:1,confirmed:null,epoch:1,busy:false,composing:false,imeUntil:0,draftStatus:{},
+      cfg:{draft:'edge',lang:'en',profiles:{edge:{name:'Edge'}},reverse:'off'},
+      snap:()=>({text:input.value,id:state.activeId,epoch:1}),isSameDraft,chineseProblem,
+      shortcutEnabled:()=>false,productivity:{isOpen:()=>false},needsReview:()=>false,reviewGuard:()=>false,
+      translateText:()=>reply.promise,writeDraft:value=>{input.value=value;},isAIProvider:()=>false,
+      nativeVariant:()=>'',toast(){},setTimeout(){},clearTimeout(){},updateUndo(){}});
+    const gate=vm.runInContext(guards+'\n'+draftCode+'\n'+gateCode+'\nsignalInputGate()',ctx);
+    const release=vm.runInContext('protectCaption(caption,[gif])',ctx);
+    const target=kind==='draft'?button:gif;
+    const gesture={button:0,pointerId:1,currentTarget:target,detail:1};
+    const down=()=>target.fire('pointerdown',gesture);
+    const up=async()=>{
+      await target.fire('pointerup',gesture);
+      const click=await target.fire('click',gesture);
+      return !click.stopped && (kind==='draft'?gate.authorize(click)&&!gate.beforeSend():release(click));
+    };
+    if(kind.startsWith('empty')){
+      if(kind==='emptyReply')state.replyTo={messageId:'another'};
+      await down();results[kind]=await up();
+    }else{
+      const translating=kind==='draft'?ctx.translateDraft():caption.fire('keydown');
+      await down();
+      reply.resolve('Caption');
+      await translating;
+      assert.equal((kind==='draft'?input:caption).value,'Caption');
+      results[kind]=await up();
+      if(!results[kind]){
+        await down();
+        assert.equal(await up(),true,'a fresh press must confirm the visible translation '+kind);
+      }
+    }
+  }
+  assert.deepEqual(results,{draft:false,caption:false,emptyReply:false,emptyStable:true});
+  console.log('PASS Signal press before translation, fresh confirmation and captionless reply identity');
+}
+{
   const {TranslationScheduler}=await load('public/translation-scheduler.js');
   const scheduler=new TranslationScheduler({limit:1});
   const translateCode=ui.slice(ui.indexOf('async function translateText('),ui.indexOf('let draftRequest=0;'));

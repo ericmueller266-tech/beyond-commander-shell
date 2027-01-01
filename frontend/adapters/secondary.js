@@ -112,6 +112,6 @@
     const media = () => [area,...[...area.querySelectorAll(mediaIdentitySelector+',[aria-selected=true],[aria-current=true]')]
       .filter(n=>!el.contains(n) && !n.closest('[data-emoji],[data-tr-owned]') &&
         (buttonThumbnails || !n.closest('button,[role=button]') || n.matches(mediaInputs)))];
-    const same=bindMediaIdentity(media(),true);
+    const same=bindMediaIdentity(media());
     return () => area===captionArea(el) && same(media());
   }
