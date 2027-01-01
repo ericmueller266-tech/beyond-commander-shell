@@ -107,7 +107,7 @@ internal static class Bridge
     detectInstalled: () => call('detectInstalled'), reloadBit: () => call('reloadBit'), addBit: list => call('addBit', list), removeBit: id => call('removeBit', id), createBit: opts => call('createBit', opts), bitEditor: () => call('bitEditor'), setBitConfig: opts => call('setBitConfig', opts),
     captureList: () => call('captureList'), capture: list => call('capture', list),
     downloadFolder: reset => call('downloadFolder',!!reset), pickPath: () => call('pickPath'), setKey: k => call('setKey', k), setAdsConfig: o => call('setAdsConfig', o), setGreenMode: o => call('setGreenMode', o), setRestore: on => call('setRestore', on), noticeSeen: v => call('noticeSeen', Number(v) || 0), setTheme: t => call('setTheme', t), ctxMenu: items => call('ctxMenu', items),
-    exportThemeDiagnostic: () => call('exportThemeDiagnostic'), exportConfig: () => call('exportConfig'), importConfig: () => call('importConfig'), openDataPage: () => call('openDataPage'), setEmbedMode: m => call('setEmbedMode', m),
+    exportThemeDiagnostic: () => call('exportThemeDiagnostic'), exportConfig: () => call('exportConfig'), importConfig: () => call('importConfig'), openDataPage: (...args) => call('openDataPage', ...args), setEmbedMode: m => call('setEmbedMode', m),
     resizeBackdrop: (jpeg,position) => post({c:'__backdrop',a:[jpeg,position]}),
     pageBrand: (logo,icon) => call('pageBrand',logo,icon),
     signalWallpaper: (...args) => call('signalWallpaper',...args),

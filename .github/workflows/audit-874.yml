@@ -11,35 +11,166 @@ env:
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  digest:
+  profile:
+    strategy:
+      fail-fast: false
+      matrix:
+        protocol: [original, fixed-source]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Read diagnostic excerpts on GitHub only
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Attribute private pages by process on the isolated fixture
+        shell: bash
         run: |
-          mkdir logs
-          for job in 164401269448; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > logs/$job.log; then
-              python3 - "$job" <<'PY'
+          set -o pipefail
+          python3 - <<'PY'
           from pathlib import Path
-          import sys,re
-          rows=Path('logs/'+sys.argv[1]+'.log').read_text(errors='replace').splitlines()
-          lines=[re.sub(r'\x1b\[[0-9;]*m','',row[29:]) for row in rows]
-          resource=[s for s in lines if 'RESOURCES ' in s]
-          seed=[s for s in lines if 'independent simulated submissions' in s]
-          print('::notice::'+str(len(seed))+' seeds, '+str(len(resource))+' samples. '+' '.join(r[:250] for r in resource if '450 ' in r or '834 ' in r))
-          print('::notice::'+' '.join(s[:160] for s in lines[-48:-7])[-2400:])
-          i=next((i for i,s in enumerate(lines) if re.search(r'Failed idle|\berror [A-Z]*\d+|not ok|Missing expected|Exception:|Target churn|AssertionError|Error:|Timeout|terminal escape|##\[error\]',s)),len(lines)-10)
-          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+10])[-2000:])
+          p=Path('tests/e2e/multi-page.cjs')
+          s=p.read_text().replace("for(const [i,name] of ['pssMiB'", """result.types={};
+                 processInfo.forEach((p,i)=>{result.types[p.type]=(result.types[p.type]||0)+Math.round(privateRows[i][1]/1024)});
+                 for(const [i,name] of ['pssMiB'""")
+          p.write_text(s.replace("console.log('SOAK_RETAINED',JSON.stringify(retained));","""console.log('SOAK_RETAINED',JSON.stringify(retained));
+             const after=await Promise.all(tabs.map(t=>t.session.send('Memory.getDOMCounters')));
+             console.log('FINAL_GC',JSON.stringify({retained:Math.round(retained.reduce((a,b)=>a+b)/1048576),listeners:after.reduce((s,r)=>s+r.jsEventListeners,0),nodes:after.reduce((s,r)=>s+r.nodes,0),...await resourceSample()}));"""))
+          p=Path('tests/e2e/inject-host.cjs')
+          s=p.read_text()
+          i=s.index('  async function reply(')
+          j=s.index('  async function handle(',i)
+          if '${{ matrix.protocol }}'=='fixed-source':
+            s=s[:i]+"""  async function reply(ctx,id,ok,v){
+              if(!id)return;
+              await s.send('Runtime.callFunctionOn',{executionContextId:ctx,functionDeclaration:'function(id,ok,value){__btReply(id,ok,value)}',arguments:[{value:id},{value:ok},{value:v===undefined?null:v}],returnByValue:true}).catch(()=>{});
+            }
+          """+s[j:]
+            p.write_text(s)
           PY
-            else
-              echo "::warning::Job $job not ready"
-            fi
-          done
+          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=350 2>&1 | tee memory.log
+      - if: always()
+        run: |
+          grep -E '^(RESOURCES|FINAL_GC|AFTER_CLOSE)' memory.log | sed 's/^/::notice::/'
+          tail -3 memory.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: history
-          path: logs/
+          name: diagnosis-${{ matrix.protocol }}
+          path: |
+            memory.log
+            tests/e2e/inject-host.cjs
+            tests/e2e/multi-page.cjs
+          retention-days: 60
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [signal-desktop-menu, personalization, sites-bubbles, held-reply]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /Signal-web/signalwebapp-main.zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Exercise built injection
+        shell: bash
+        run: |
+          set -o pipefail
+          if [[ '${{ matrix.sample }}' == sites-bubbles ]]; then export ONLY=reply-ownership; fi
+          path=payload/resources/app/patch/inject
+          if [[ '${{ matrix.sample }}' =~ ^(signal-desktop-menu|personalization|video-wallpaper|settings-layout)$ ]]; then path=payload/resources/app/ui; fi
+          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
+      - if: failure()
+        run: |
+          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
+          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.sample }}
+          path: result.log
+          retention-days: 60
+  units:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          set -o pipefail
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
+          python3 -B -X utf8 tests/test_eval_score.py
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          node --test tests/*.cjs 2>&1 | tee units.log
+      - if: failure()
+        run: echo "::error::$(grep -A9 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: units
+          path: units.log
+          retention-days: 60
+  lifecycle:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Build the isolated host
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke *> model-build.log
+          if ($LASTEXITCODE) {
+            Write-Output "::error::$((Select-String -Path model-build.log -Pattern 'error ' | Select-Object -First 6) -join ' ')"
+            exit 1
+          }
+      - name: Independent host scenarios
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($mode in 'model-lifecycle','browser-profiles') {
+            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
+            if ($LASTEXITCODE) {
+              $failed += $mode
+              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
+            }
+          }
+          if ($failed.Count) { throw ($failed -join ',') }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host
+          path: '*.log'
           retention-days: 60

@@ -30,6 +30,9 @@
             if (!consent.google) return needConsent(t, 'edge', 'google', t.edgeWhy);
         }
         const p = t.options;
+        // A missing profile is a valid path to Google for translation only.
+        if (t.customPrompt === 'reply' && (!p || !isAIProvider(p.provider)))
+            return finish(t, Error('智能回复请先选择 AI 消息翻译通道'));
         // Chat revisions cancel work, but the same upstream route still has to wait.
         const service=p?.custom?'custom:':p?.provider||'google';
         const route={provider:p?.custom?t.provider:service,url:p?.url,model:p?.model,key:p?.key};

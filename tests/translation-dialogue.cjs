@@ -47,6 +47,22 @@ test('large workbenches keep dictionary limits without repeated prefix scans', (
   assert.ok(visited <= 4400 * 4, 'excess dictionary enumeration: ' + visited);
 });
 
+test('reply suggestions cannot fall through to a translation-only channel', () => {
+  const a=source.indexOf('function startRequest(t)'), b=source.indexOf('function sleep(ms)',a);
+  const policy=source.match(/const isAIProvider\s*=.*?;/)?.[0];
+  assert.ok(policy && a>=0 && b>a);
+  let rejected;
+  const start=vm.runInNewContext(policy+'\n'+source.slice(a,b)+'\nstartRequest',{
+    configRev:1, finish:(_,error)=>{rejected=error;}, checkLimit(){assert.fail('unsupported reply reached request preparation');}
+  });
+  for(const provider of ['hymt','edge','google','deepl']){
+    const task={version:1,customPrompt:'reply',provider,options:provider==='deepl'?{provider}:null};
+    rejected=null;
+    start(task);
+    assert.match(rejected?.message||'',/智能回复请先选择 AI 消息翻译通道/);
+  }
+});
+
 test('built translator and channel probe reject partial successes before accepting a new response', () => {
   const TC = require(path.join(path.dirname(bundle), 'bt-translate-core.js'));
   let raw, result;
