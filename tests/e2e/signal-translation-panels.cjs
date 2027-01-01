@@ -40,8 +40,10 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
   try {
     server.listen(0,'127.0.0.1');
     await once(server,'listening');
-    await require('./replies-import.cjs')(browser,'http://127.0.0.1:'+server.address().port,read('workspace-tools.js'));
+    // Keep a live context across the download. Closing the last Edge window
+    // can race the next target's creation after the export fixture exits.
     const page = await browser.newPage();
+    await require('./replies-import.cjs')(browser,'http://127.0.0.1:'+server.address().port,read('workspace-tools.js'));
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('response', res => { if (!res.ok()) errors.push(res.status()+' '+new URL(res.url()).pathname); });

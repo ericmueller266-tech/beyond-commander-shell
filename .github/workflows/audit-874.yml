@@ -12,165 +12,36 @@ env:
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  profile:
-    strategy:
-      fail-fast: false
-      matrix:
-        protocol: [retain-paths]
+  archive:
+    if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright@1.49.1
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Attribute private pages by process on the isolated fixture
-        shell: bash
+          fetch-depth: 0
+      - name: Keep original logs, patch, comparisons and coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -o pipefail
+          python3 -u docs/audit874/collect.py --index
           python3 - <<'PY'
-          from pathlib import Path
-          p=Path('tests/e2e/multi-page.cjs')
-          s=p.read_text().replace("for(const [i,name] of ['pssMiB'", """result.types={};
-                 processInfo.forEach((p,i)=>{result.types[p.type]=(result.types[p.type]||0)+Math.round(privateRows[i][1]/1024)});
-                 for(const [i,name] of ['pssMiB'""")
-          p.write_text(s.replace("console.log('SOAK_RETAINED',JSON.stringify(retained));","""console.log('SOAK_RETAINED',JSON.stringify(retained));
-             const after=await Promise.all(tabs.map(t=>t.session.send('Memory.getDOMCounters')));
-             console.log('FINAL_GC',JSON.stringify({retained:Math.round(retained.reduce((a,b)=>a+b)/1048576),listeners:after.reduce((s,r)=>s+r.jsEventListeners,0),nodes:after.reduce((s,r)=>s+r.nodes,0),...await resourceSample()}));"""))
-          p.write_text(p.read_text().replace("   console.log('SOAK_RETAINED'", """   for(const i of [0,4,9]){
-             const {session,page,site}=tabs[i];
-             const chunks=[];
-             await session.send('HeapProfiler.enable');
-             session.on('HeapProfiler.addHeapSnapshotChunk',e=>chunks.push(e.chunk));
-             await session.send('HeapProfiler.takeHeapSnapshot',{reportProgress:false});
-             const {snapshot,nodes,strings,edges}=JSON.parse(chunks.join(''));
-             const meta=snapshot.meta, step=meta.node_fields.length, names=meta.node_types[0], rows=new Map();
-             for(let n=0;n<nodes.length;n+=step){
-               const label=(nodes[n+6]===2?'Detached ':'')+names[nodes[n]]+' '+strings[nodes[n+1]].slice(0,56);
-               const item=rows.get(label)||{label,size:0,count:0};
-               item.size+=nodes[n+3];item.count++;
-               rows.set(label,item);
-             }
-             const groups=[...rows.values()].filter(r=>/^(Detached |native |hidden |code )/.test(r.label));
-             const parents=new Map(), E=meta.edge_fields.length, types=meta.edge_types[0];
-             const node=n=>names[nodes[n]]+':'+strings[nodes[n+1]].slice(0,60).replace(/[|]/g,'');
-             const lookup=re=>Array.from({length:nodes.length/step},(_,k)=>k*step).filter(k=>re.test(node(k)));
-             for(let k=0,n=0;n<nodes.length;n+=step)for(let j=0;j<nodes[n+4];j++,k+=E){
-               if(types[edges[k]]==='weak')continue;
-               const to=edges[k+2];
-               if(!parents.has(to))parents.set(to,[]);
-               parents.get(to).push([n,types[edges[k]]==='element'?edges[k+1]:strings[edges[k+1]]]);
-             }
-             for(const re of [/^native:<p>/,/^native:Text$/,/^native:.*(Insert|Undo|Editing|Typing)/]){
-               const targets=lookup(re);if(!targets.length)continue;
-               const refs={};
-               for(const k of targets)for(const [t] of parents.get(k)||[])refs[node(t)]=(refs[node(t)]||0)+1;
-               console.log('HEAP',i,String(re),targets.length,JSON.stringify(Object.entries(refs).sort((a,b)=>b[1]-a[1]).slice(0,7)));
-               const first=targets[Math.floor(.84*targets.length)], seen=new Set([first]),q=[[first,node(first)]];
-               for(let j=0;j<q.length;j++){
-                 const [id,path]=q[j];
-                 if(!id){console.log('HEAP',i,path.slice(0,800));break;}
-                 for(const [t,kind] of parents.get(id)||[])if(!seen.has(t)){
-                   seen.add(t);q.push([t,path+' < '+kind+' '+node(t)]);
-                 }
-               }
-             }
-             const dom=await session.send('Memory.getDOMCounters');
-             console.log('HEAP',i,site,JSON.stringify(dom),await page.evaluate(()=>document.querySelectorAll('*').length));
-             await session.send('HeapProfiler.disable');
-           }
-           console.log('SOAK_RETAINED'"""))
-          p=Path('tests/e2e/inject-host.cjs')
-          s=p.read_text()
-          i=s.index('  async function reply(')
-          j=s.index('  async function handle(',i)
-          if '${{ matrix.protocol }}'=='fixed-source':
-            s=s[:i]+"""  async function reply(ctx,id,ok,v){
-              if(!id)return;
-              await s.send('Runtime.callFunctionOn',{executionContextId:ctx,functionDeclaration:'function(id,ok,value){__btReply(id,ok,value)}',arguments:[{value:id},{value:ok},{value:v===undefined?null:v}],returnByValue:true}).catch(()=>{});
-            }
-          """+s[j:]
-            p.write_text(s)
+          import csv,collections
+          groups=collections.defaultdict(list)
+          for row in list(csv.reader(open('archive/open-files.csv',encoding='utf-8-sig')))[1:]:
+              if row[2]=='单列资源': continue
+              group,_,name=row[0].rpartition('/')
+              groups[group].append(name)
+          for group,paths in groups.items():
+              print('::notice::'+group+' '+', '.join(paths))
           PY
-          node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=64 2>&1 | tee memory.log
-      - if: always()
-        run: |
-          grep -E '^(RESOURCES|FINAL_GC|AFTER_CLOSE)' memory.log | sed 's/^/::notice::/'
-          for id in 0 4 9; do echo "::notice::$(grep "^HEAP $id " memory.log | cut -c6-790 | paste -sd' ' - | head -c2500)"; done
-          tail -3 memory.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: diagnosis-${{ matrix.protocol }}
-          path: |
-            memory.log
-            tests/e2e/inject-host.cjs
-            tests/e2e/multi-page.cjs
-          retention-days: 60
-  browser:
-    strategy:
-      fail-fast: false
-      matrix:
-        sample: [prompt-budget, replies-import]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
-          npx playwright install --with-deps chromium
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-      - name: Exercise built injection
-        shell: bash
-        run: |
-          set -o pipefail
-          path=payload/resources/app/patch/inject
-          if [[ '${{ matrix.sample }}' == settings-layout ]]; then path=payload/resources/app/ui; fi
-          node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
-      - if: failure()
-        run: |
-          echo "::notice::$(grep '^FAIL' result.log | paste -sd' ' - | head -c1600)"
-          echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ${{ matrix.sample }}
-          path: result.log
-          retention-days: 60
-  units:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: |
-          set -o pipefail
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          python3 -B -X utf8 tests/test_eval_score.py
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          node --test tests/*.cjs 2>&1 | tee units.log
-      - if: failure()
-        run: echo "::error::$(grep -A9 '^not ok' units.log | cut -c1-160 | paste -sd' ' - | head -c2700)"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: units
-          path: units.log
+          name: Build-874-inventory
+          path: archive/
+          if-no-files-found: error
           retention-days: 60
   bridge:
     runs-on: windows-latest
