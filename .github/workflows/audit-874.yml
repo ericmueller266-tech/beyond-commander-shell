@@ -11,77 +11,38 @@ env:
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  lifecycle:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.408'
-      - name: Build the isolated host
-        run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs payload/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
-      - name: Independent host scenarios
-        shell: pwsh
-        run: |
-          $failed = @()
-          foreach ($mode in 'chrome-recovery') {
-            ./launch-smoke/LaunchSmoke.exe "--$mode" *>&1 | Tee-Object -FilePath "$mode.log"
-            if ($LASTEXITCODE) {
-              $failed += $mode
-              Write-Output "::error::$mode $((Get-Content "$mode.log" -Tail 12) -join ' ')"
-            }
-          }
-          if ($failed.Count) { throw ($failed -join ',') }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: host
-          path: '*.log'
-          retention-days: 60
-  bridge:
-    runs-on: windows-latest
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [composer-lifetime, crm-no-loss, runtime-queue, runtime-desktop]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
-          path: stage
-          sparse-checkout: Signal-web
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - shell: pwsh
-        run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund acorn@8.14.1 playwright-core@1.49.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node tools/build-patch-bundle.cjs stage/resources/app/patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web *>&1 | Tee-Object -FilePath result.log
-          $probe=Join-Path $env:RUNNER_TEMP 'bridge-probe'
-          Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe
-          $env:BEYOND_TEST_BROWSER="${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main') *>&1 | Tee-Object -FilePath result.log -Append
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - if: failure()
+      - run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 acorn@8.14.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npx playwright install --with-deps chromium
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Exercise built injection
         shell: bash
-        run: echo "::error::$(tail -100 result.log | tr -d '\r' | cut -c1-180 | paste -sd' ' - | tail -c2100)"
+        run: |
+          set -o pipefail
+          sample=${{ matrix.sample }}
+          args=()
+          if [ "$sample" = runtime-desktop ]; then args+=(--desktop); sample=runtime-queue; fi
+          node "tests/e2e/$sample.cjs" payload/resources/app/patch/inject "${args[@]}" 2>&1 | tee result.log
+      - if: failure()
+        run: echo "::error::$(tail -36 result.log | cut -c1-240 | paste -sd' ' - | tail -c1700)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bridge
+          name: ${{ matrix.sample }}
           path: result.log
           retention-days: 60
   digest:
@@ -92,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir logs
-          for job in 164401555501 164401555507 164401920495 164401920670 164401920694 164402029361 164401920358; do
+          for job in 164401920670 164402446235 164402446393; do
             if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > logs/$job.log; then
               python3 - "$job" <<'PY'
           from pathlib import Path
@@ -100,14 +61,12 @@ jobs:
           rows=Path('logs/'+sys.argv[1]+'.log').read_text(errors='replace').splitlines()
           lines=[re.sub(r'\x1b\[[0-9;]*m','',row[29:]) for row in rows]
           i=next((i for i,s in enumerate(lines) if re.search(r'Failed idle|\berror [A-Z]*\d+|not ok|Missing expected|Exception:|Target churn|AssertionError|Error:|Timeout|terminal escape|##\[error\]',s)),len(lines)-10)
-          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+17])[-2000:])
+          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+10])[-2000:])
           PY
             else
               echo "::warning::Job $job not ready"
             fi
           done
-          gh run download 53090774641 -R "$GITHUB_REPOSITORY" -n build-874-both-attempts -D logs/history
-          echo "::notice::First formal $(grep -A6 -m1 -E 'AssertionError|Error:|Performance regression' logs/history/1/gate.log | cut -f3- | cut -c30-200 | tr -d '\r' | paste -sd' ' -)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

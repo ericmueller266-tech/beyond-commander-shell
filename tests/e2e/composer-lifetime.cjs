@@ -497,6 +497,65 @@ async function independentComposers(browser){
   }
 }
 
+// A translated Voice draft also watches the absence of pending uploads.
+// Parking the text must not keep the previous input row or its FileList alive.
+async function parkedReviews(browser){
+  const site='https://voice.google.com',key='gm:translate:chat-tr-all-v3:'+site;
+  const original=store[key],fetch=hooks.fetch,errors=[];
+  const page=await browser.newPage({serviceWorkers:'block'});
+  page.on('pageerror',error=>errors.push(error.message));
+  try{
+    store[key]={draft:'edge',lang:'en',sendMode:'quick',livePreview:false,reverse:'off',bubble:'off',
+      btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+    hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+      body:Buffer.from(JSON.stringify([{translations:[{text:'Reviewed',to:'en'}]}])).toString('base64')});
+    await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:
+      '<!doctype html><main data-conversation-id="0"><div class="message-entry-container"><gv-message-entry>'+
+      '<textarea placeholder="Message" style="width:380px;height:40px"></textarea>'+
+      '<button aria-label="Send">Send</button></gv-message-entry></div></main>'}):r.abort());
+    const session=await page.context().newCDPSession(page);
+    await attach(session,[]);
+    await page.goto(site+'/u/0/messages?itemId=synthetic');
+    const ui=await require('../fixtures/safe-panel.cjs')(page,session);
+    await page.evaluate(()=>{
+      window.detached=[];
+      window.sent=[];
+      document.addEventListener('click',e=>{if(e.target.matches('button[aria-label=Send]'))sent.push('click');});
+      window.visit=id=>{
+        const row=document.querySelector('.message-entry-container');
+        row.fixtureId=id;
+        detached.push(new WeakRef(row));
+        document.querySelector('main').dataset.conversationId=String(id);
+        row.replaceWith(row.cloneNode(true));
+        dispatchEvent(new Event('resize'));
+      };
+    });
+    for(let id=0;id<8;id++){
+      await ui.until(s=>s.field.clickable && !s.field.value);
+      await ui.fill('field','测试翻译');
+      await page.keyboard.press('Enter');
+      await ui.until(s=>s.field.value==='Reviewed' && !s.field.busy);
+      await page.evaluate(next=>visit(next),id+1);
+    }
+    await ui.until(s=>s.field.clickable && !s.field.value);
+    await session.send('HeapProfiler.collectGarbage');
+    const retained=await page.evaluate(()=>detached.filter(ref=>ref.deref()).length);
+    console.log('::notice title=Parked Voice reviews::detached rows retained='+retained+'/8');
+    await page.evaluate(()=>visit(0));
+    await ui.until(s=>s.field.value==='Reviewed');
+    await ui.click('field');
+    await page.keyboard.press('Enter');
+    await ui.until(s=>s.field.value==='测试翻译' && s.status.value.includes('附件已变化'));
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
+    assert.deepEqual(errors,[]);
+    assert.equal(retained,0,'parked text must not retain detached composers');
+  }finally{
+    await page.close();
+    if(fetch)hooks.fetch=fetch;else delete hooks.fetch;
+    if(original)store[key]=original;else delete store[key];
+  }
+}
+
 // The library is data, but a closed tool's last list and its handlers can be discarded.
 async function closedToolbox(browser){
   const page=await browser.newPage({serviceWorkers:'block'});
@@ -583,6 +642,7 @@ async function closedToolbox(browser){
     await orphanHistory(browser);
     await removedFooter(browser);
     await independentComposers(browser);
+    await parkedReviews(browser);
     await closedToolbox(browser);
     console.log('PASS live composer candidates and detached history cleanup');
   }finally{await browser.close();}

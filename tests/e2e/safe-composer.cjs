@@ -2041,6 +2041,17 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     await page.locator('#preview img').evaluate(n=>n.replaceWith(n.cloneNode()));
     await page.locator('#mediaSend').click();await wait('旧的图片说明');
     assert.deepEqual(await sent(),[]);
+    // Reverting to the original is safe only before the user edits the
+    // translation. Reject the changed attachment without losing those edits.
+    await enter();await wait(output);
+    await fill('Reviewed caption with changes');
+    await page.locator('#preview img').evaluate(n=>n.replaceWith(n.cloneNode()));
+    await page.locator('#mediaSend').click();
+    const retainedCaption=await ui.until(s=>!s.field.busy && s.status.value.includes('附件已变化'));
+    assert.equal(retainedCaption.field.value,'Reviewed caption with changes');
+    assert.deepEqual(await sent(),[]);
+    await enter();await page.waitForFunction(()=>sent.length===1);
+    assert.deepEqual(await sent(),[['image','Reviewed caption with changes']]);
     await load();await fill('保留聊天草稿');await openMedia('gif');
     await fill('旧配文');
     let finishCaption;

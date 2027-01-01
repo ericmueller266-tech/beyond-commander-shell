@@ -188,6 +188,50 @@ async function briefRefresh(browser) {
   await page.getByText('first page',{exact:true}).waitFor();
   check(otherRows()===1 && versions().filter(x=>x==='first page').length===1,'读新表后重试，两个客户各保留一条新记录');
 
+  // The old textarea remains reachable from the pending click handler even
+  // after closing and reopening the panel has replaced the whole editor.
+  const rebuild=async()=>{
+    const prior=await text(page).elementHandle();
+    await page.evaluate(()=>{
+      const toggle=document.getElementById('wa-crm-toggle');
+      toggle.click();toggle.click();
+    });
+    await page.waitForFunction(node=>!node.isConnected,prior);
+    await prior.dispose();
+    await text(page).waitFor();
+  };
+  for(const next of ['new draft after rebuild','same text after rebuild','']){
+    const content=next==='same text after rebuild'?next:next?'saved before rebuild':'saved without new edits';
+    await text(page).fill(content);
+    const oldButton=await add(page).elementHandle();
+    const pending=Promise.withResolvers(),started=Promise.withResolvers();
+    hooks.beforeStorageSet=async items=>{
+      if(!(CRM in items))return;
+      delete hooks.beforeStorageSet;
+      started.resolve();
+      await pending.promise;
+    };
+    try{
+      await add(page).click();
+      await started.promise;
+      await rebuild();
+      check(await add(page).isDisabled(),'CRM 保存跟进时重建面板不能重复提交 '+content);
+      if(next){
+        await text(page).fill('');
+        await text(page).fill(next);
+      }
+    }finally{pending.resolve();delete hooks.beforeStorageSet;}
+    await page.waitForFunction(node=>!node.disabled,oldButton);
+    await oldButton.dispose();
+    check(await text(page).inputValue()===next && await add(page).isEnabled() &&
+      await timeline.getByText(content,{exact:true}).count()===1,
+      'CRM 回执只更新当前面板的已提交记录 '+content);
+    await rebuild();
+    check(await text(page).inputValue()===next && versions().filter(row=>row===content).length===1,
+      'CRM 迟到的回执不能删除重建后输入的跟进草稿 '+content);
+    await text(page).fill('');
+  }
+
   const fixtureBytes=data=>Buffer.isBuffer(data)?data:Buffer.from(JSON.stringify(data));
   const invalidBytes=data=>{
     const bytes=fixtureBytes(data);
