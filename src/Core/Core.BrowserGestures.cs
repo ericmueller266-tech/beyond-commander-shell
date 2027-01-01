@@ -108,6 +108,18 @@ internal static partial class Core
     static readonly Regex GBEGIN = new(@"^BEGIN (\d+) (2|1[0-7]) (-?\d+) (-?\d+)$"), GPOINT = new(@"^(POINT|END) (-?\d+) (-?\d+)$"), GFOCUS = new(@"^FOCUS (\d+) (-?\d+) (-?\d+) (\d+)$");
     static readonly Regex GGESTURE = new("^(BEGIN|POINT|END|CANCEL)( |$)"), GMINPRESS = new(@"^MINPRESS \d+$");
 
+    static void interruptGuardGesture()
+    {
+        // 守护进程接手后不再按鼠标松开轮询。丢失 END 时只收尾它的拖动，不重放焦点请求。
+        windowGroup?.Cancel();
+        gestureHwnd = 0;
+        if (hostGesture && hostGestureGuard)
+        {
+            try { hostGestureEnd(); }
+            catch (Exception e) { log("guard gesture end", e.GetType().Name); }
+        }
+    }
+
     static void startBrowserDragGuard()
     {
         if (hostHwnd == 0 || browserDragGuard != null || quitting) return;
@@ -142,7 +154,7 @@ internal static partial class Core
             if (line == "READY") { guardEverReady = true; log("drag guard ready"); }
             else if (line == "GUARD READY") log("guard ready");
             else if (line == "HOOKS GAVE UP") toast("浏览器拖动/缩放联动已停止，当前仍使用位置恢复。", "warn");
-            else if (GGESTURE.IsMatch(line)) { try { handleGesture(line); } catch (Exception e) { clearGesture(); log("host gesture error", e.Message); } }
+            else if (GGESTURE.IsMatch(line)) { try { handleGesture(line); } catch (Exception e) { interruptGuardGesture(); log("host gesture error", e.Message); } }
             else if (GMINPRESS.IsMatch(line))
             {
                 var t = activeTab();
@@ -158,7 +170,11 @@ internal static partial class Core
                     int.TryParse(hit.Groups[2].Value, out int x) && int.TryParse(hit.Groups[3].Value, out int y) &&
                     long.TryParse(hit.Groups[4].Value, out long tick)) onBrowserPointer(t, new W.POINT { x = x, y = y }, tick);
             }
-            else if (line.StartsWith("ERROR", StringComparison.Ordinal)) log("drag guard native error", Js.Slice(line, 5, 205));
+            else if (line.StartsWith("ERROR", StringComparison.Ordinal))
+            {
+                if (line.StartsWith("ERROR drag guard stopped:", StringComparison.Ordinal)) interruptGuardGesture();
+                log("drag guard native error", Js.Slice(line, 5, 205));
+            }
         }
         Process p;
         try
@@ -197,7 +213,8 @@ internal static partial class Core
                 {
                     if (line.StartsWith("HOOKLAG ", StringComparison.Ordinal)) { if (double.TryParse(line.AsSpan(8), NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)) Perf.Hook(ms); continue; }
                     string l = line;
-                    Js.Post(() => onLine(l));
+                    // 退出回调与读线程分别排队，忽略已经退出的守护进程留下的 BEGIN 等事件。
+                    Js.Post(() => { if (browserDragGuard == p) onLine(l); });
                 }
             }
             catch { }
@@ -225,7 +242,7 @@ internal static partial class Core
         var drained = guardDrained; guardDrained = null;
         _ = Task.Run(() => { sender?.Join(); drained?.Dispose(); q?.Dispose(); });
         try { p.Dispose(); } catch { }
-        windowGroup?.Cancel();
+        interruptGuardGesture();
         log("drag guard exit", code);
         if (quitting) return;
         guardRetry();

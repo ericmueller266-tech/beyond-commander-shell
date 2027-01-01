@@ -219,7 +219,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
 // #include core/translate/quick-replies.js
 // #include core/rail-replies.js
     function renderRepliesPane(focus) {
-        drawReplyList({pane:dockPanes.replies,focus,make,button,btIcon,replyRows,insertReply,allowSend:true,
+        drawReplyList({pane:dockPanes.replies,focus,make,button,btIcon,replyRows,insertReply,replyTarget,allowSend:true,
             manage:()=>{sync();productivity?.open('phrases');},
             state:replyState});
     }

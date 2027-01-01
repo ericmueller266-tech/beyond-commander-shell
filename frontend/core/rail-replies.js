@@ -1,4 +1,4 @@
-function drawReplyList({pane,focus,make,button,btIcon,replyRows,insertReply,manage,allowSend,state}) {
+function drawReplyList({pane,focus,make,button,btIcon,replyRows,insertReply,manage,allowSend,replyTarget,state}) {
     if (!pane) return;
     pane.replaceChildren();
     const top = make('div', null, pane); top.className = 'bt-reply-top';
@@ -30,7 +30,28 @@ function drawReplyList({pane,focus,make,button,btIcon,replyRows,insertReply,mana
             make('p', r.body, item);
             const acts = make('div', null, item); acts.className = 'bt-reply-acts';
             button('填入', acts, ev => { ev.stopPropagation(); insertReply(r.body, false); });
-            if (allowSend) button('填入并发送', acts, ev => { ev.stopPropagation(); insertReply(r.body, true); }).className = 'bt-primary';
+            if (allowSend) {
+                // The dock and its buttons survive a chat switch. Consume only
+                // the pointer or keyboard gesture that began on this button.
+                let pressed;
+                const send=button('填入并发送',acts,ev=>{
+                    ev.stopPropagation();
+                    const start=pressed;
+                    pressed=null;
+                    if(!ev.isTrusted || !start || (ev.detail ? start.pointer!==ev.pointerId : start.pointer!=null))return;
+                    insertReply(r.body,true,start.target);
+                });
+                send.className='bt-primary';
+                send.addEventListener('pointerdown',ev=>{
+                    pressed=ev.isTrusted && ev.button===0 ? {pointer:ev.pointerId,target:replyTarget()} : null;
+                });
+                send.addEventListener('pointercancel',()=>{pressed=null;});
+                send.addEventListener('keydown',ev=>{
+                    if(!ev.isTrusted || (ev.key!==' ' && ev.key!=='Enter'))return;
+                    if(ev.repeat || ev.isComposing || ev.keyCode===229){ev.preventDefault();return;}
+                    pressed={target:replyTarget()};
+                });
+            }
             item.addEventListener('click', () => insertReply(r.body, false));
             item.addEventListener('mouseenter', () => { if (state.replySel !== k) { state.replySel = k; for (const [j, n] of [...list.children].entries()) n.setAttribute('aria-selected', String(j === k)); } });
         });
