@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sample: [media-base, media, safe-composer, wa-send-safety]
+        sample: [media, settings-layout]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -224,6 +224,20 @@ const UI = path.resolve(process.argv[2]);
     await page.evaluate(()=>checkCommanderRelease());
     assert.equal(await page.evaluate(()=>releaseOffer),513);
     assert.equal(await page.locator('.release-confirm').count(),0);
+    // A newly loaded workspace can already have an active host transfer.
+    // Its first progress response may trail the version check.
+    await page.evaluate(async()=>{
+      window.progressProbe=Promise.withResolvers();
+      const progress=pollRelease();
+      await checkCommanderRelease(true);
+      window.job={phase:'download',build:513,bytes:1,total:4};
+      progressProbe.resolve(window.job);
+      delete window.progressProbe;
+      await progress;
+    });
+    assert.equal(await page.evaluate(()=>releaseJob?.phase),'download','startup lost an ongoing transfer after the check');
+    await page.locator('.set-panel').getByText('取消下载',{exact:true}).click();
+    await page.locator('.set-panel').getByText(/已取消下载/).waitFor();
     await page.locator('.set-search').fill('备份');
     const visible = await page.locator('.set-panel:not([hidden]) > .setrow:not([hidden]) > b').allTextContents();
     assert.ok(visible.includes('自动备份') && !visible.includes('主题') && !visible.includes('流畅模式'), 'search: ' + visible.join('|'));

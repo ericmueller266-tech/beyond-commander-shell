@@ -894,6 +894,21 @@ async function checkSubmission(page,site) {
     assert.deepEqual(reads.splice(0),[['media','']]);
   }
   assert.deepEqual(changed,{'aria-selected':[],'aria-current':[]},site+' recheck captionless selection within the final click');
+  await page.locator('#gallery').evaluate(gallery=>{
+    for(const thumb of gallery.children){
+      thumb.removeAttribute('data-media-id');
+      thumb.removeAttribute('aria-current');
+      thumb.innerHTML='<img alt="preview">';
+    }
+    document.addEventListener('bt-final-click',()=>{
+      const [a,b]=gallery.children;
+      a.ariaSelected='true';b.ariaSelected='false';
+    },{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(()=>document.querySelector('#gallery button').ariaSelected==='true');
+  assert.deepEqual(await take(),[],site+' recheck selected thumbnail without an attachment ID');
+  assert.deepEqual(reads.splice(0),[['media','']]);
   const upload=page.locator('#upload');
   await upload.evaluate(n=>n.parentElement.contentEditable='false');
   for(const variant of ['text','value','hidden','nested','textbox']){
