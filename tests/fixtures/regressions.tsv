@@ -396,3 +396,4 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 874-G4	P3	模型配置缺项必须体现在评测报告和摘要中	tests/test_eval_score.py	test_variant_report_discloses_missing_systems
 874-G5	P3	翻译评测各组和报告使用同一来源	tests/release-version.cjs	translation report and both workers share the resolved source revisions
 874-G6	P3	缺少任一媒体格式不能报告转码验证通过	tests/media-format.cjs	media smoke requires every input format before reporting a pass
+874-G7	P3	重开 Signal 入口必须对新查询实际比较工作区	tests/e2e/signal-entry.cjs	reopened.length > 0 && reopened.every

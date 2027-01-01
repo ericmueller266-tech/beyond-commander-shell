@@ -46,7 +46,7 @@ BR-7 的[原连接接收逻辑](https://github.com/ericmueller266-tech/beyond-co
 | `tools/signal-panel-recovery.cjs`、`tools/signal-panel-storage.cjs` | 启动恢复、账号和磁盘存储路径及失败处理。 |
 | `tools/signal-panel-entry.cjs`、`tools/signal-panel-replace.cjs`、`tools/signal-panel-startup.cjs`、`tools/signal-panel-ports.cjs`、`tools/signal-panel-status.cjs` | 内嵌和单独打开账号、备注刷盘、唯一改写点、已有桌面账号启动、端口与资料编号、状态批量及串行回退。 |
 | `tools/signal-panel-import.cjs`、`tools/signal-panel-migration.cjs`、`tools/signal-panel-folders.cjs`、`installer/SignalImport.ps1` | 导入账号移出列表时保留原目录，登记旧端口。读取原文件编码、迁移目录重叠及账户副本检查，进程身份和已有所有者检查。 |
-| `tests/e2e/signal-translation.mjs`、`tests/e2e/signal-translation-panels.cjs` | 读取构建产物中的实际门控、翻译、编辑、动图授权、文件回调。浏览器测试查回环 HTTP、模拟语音和编辑回执、工具面板、时区、输入保护、草稿、图片和重试，未逐条复核所有样式断言。 |
+| `tests/e2e/signal-translation.mjs`、`tests/e2e/signal-translation-panels.cjs` | 读取构建产物中的实际门控、翻译、编辑、动图授权、文件回调。浏览器测试查回环 HTTP、模拟语音和编辑回执、工具面板、时区、输入保护、草稿、图片和重试。后续全文复核含样式断言，见 [网页桥测试表](bridge-tests.md)。 |
 | `tests/signal-panel-store/DataTests.cs` | 只查通道库比较、账号删除比较与部分迁移测试。 |
 | `tests/signal-panel-store/CdpTests.cs`、`tests/signal-panel-store/Program.cs`、`tests/signal-panel-store/PanelStoreTest.csproj` | 模拟 Signal 握手和消息、上下文重放、歧义恢复、动态端口、HTTP 状态、订阅数、接收大帧。程序入口仅查前 145 行，工程文件核对所编入的生产类。 |
 

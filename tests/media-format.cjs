@@ -15,13 +15,17 @@ test('media smoke requires every input format before reporting a pass',async t=>
   await fs.mkdir(path.join(dir,'src'));
   await fs.writeFile(path.join(dir,'package.json'),'{"type":"module"}');
   await fs.writeFile(path.join(dir,'src/media-format.js'),"export async function formatMedia(){throw Error('unexpected conversion')}");
-  for(const ext of ['', 'mp4', 'webm']){
-    if(ext)await fs.writeFile(path.join(samples,'sample.'+ext),'fixture');
-    const result=spawnSync(process.execPath,[path.join(__dirname,'win/media-format-real.mjs'),dir,dir,samples],
+  for(const [i,formats] of [[],['mp4'],['mp4','webm'],['webm','gif'],['mp4','gif']].entries()){
+    const input=path.join(samples,String(i));
+    await fs.mkdir(input);
+    for(const ext of formats)await fs.writeFile(path.join(input,'sample.'+ext),'fixture');
+    const result=spawnSync(process.execPath,[path.join(__dirname,'win/media-format-real.mjs'),dir,dir,input],
       {encoding:'utf8',windowsHide:true});
     assert.ifError(result.error);
     assert.equal(result.status,1,'incomplete media set was accepted');
-    assert.match(result.stderr,/missing media sample: .*gif/);
+    for(const ext of ['mp4','webm','gif']){
+      if(!formats.includes(ext))assert.match(result.stderr,new RegExp('missing media sample: .*'+ext));
+    }
     assert.doesNotMatch(result.stdout,/PASS|unexpected conversion/);
   }
 });

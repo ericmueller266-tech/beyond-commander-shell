@@ -35,6 +35,7 @@
 | 874-G4 P3 | 汇总模型配置时只遍历已有结果，缺少整组时报告不披露。 | [缺少三个配置](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53096915900/job/164420868614)，现在摘要和报告列出所有遗漏，数据齐全时缺项列表为空。保留交集分母及部分结果供排查。 |
 | 874-G5 P3 | 翻译评测各组和报告分别取活动分支，原报告末尾记录的提交可能与运行时不同。 | [工作流契约](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53097030247/job/164421232703)原来未绑定版本，现在一次解析补丁提交，矩阵和报告共享该值并按触发提交生成报告。不执行外部模型请求、推送评测结果，也不重判旧数据。 |
 | 874-G6 P3 | Windows 转码测试在样本目录为空时输出成功。 | [空目录退出 0](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/53097030247/job/164421232703)。开始前检查 MP4、WebM、GIF 三种样本。真实样本仍由 Windows 用内置 FFmpeg 转码。与原门禁一致，GIF 必须成功，MP4 编码失败会警告，不能由总任务成功倒推。 |
+| 874-G7 P3 | Signal 入口重开超时后，首尾可能同为上一次记录。 | 对照旧条件可知，若重开不发请求且前一次已成功，仍会通过。现另查重开后新增的 resolve 请求非空且每次都匹配原编号，原断言保留。这是测试误判边界，未据此推定产品串号。 |
 
 ## 验收口径
 

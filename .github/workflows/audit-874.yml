@@ -36,6 +36,32 @@ jobs:
           name: units
           path: units.log
           retention-days: 60
+  pilot-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify report generation on the earlier pilot data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_PILOT: b169e419f53c2b553c2cff5e511601396ed6be60
+        run: |
+          python3 - <<'PY'
+          import sys,os,io,zipfile
+          sys.path.insert(0,'docs/audit874')
+          import collect as c
+          c.head=os.environ['GITHUB_PILOT']
+          archive=zipfile.ZipFile(io.BytesIO(c.api('actions/artifacts/18382746616/zip',True)))
+          for file in archive.namelist():
+            if file.endswith('measurements.json'):
+              c.save('paired/pilot/measurements.json',archive.read(file))
+          s=c.load_data()
+          r=c.result_page()
+          print('::notice::'+str(c.gaps))
+          print('::notice::'+str(r[-10:]))
+          assert (c.out/'load.csv').is_file()
+          PY
   archive:
     if: always()
     runs-on: ubuntu-latest

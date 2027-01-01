@@ -1,11 +1,11 @@
 # 其余历史问题复核补表
 
-沿用 [高优先级补表](history-tools.md) 的关联入口范围。核对 `tests/fixtures/regressions.tsv` 中 26 条 P2、3 条 P3、1 条构建失败、4 条回归，含本轮补入的 874-G1 和 874-G2。按每条实际执行的测试代码和当前实现说明静态复核结果。共用夹具和重复索引不折算为独立通过次数，云端执行情况另查对应提交的作业。
+沿用 [高优先级补表](history-tools.md) 的关联入口范围。核对 `tests/fixtures/regressions.tsv` 中 26 条 P2、7 条 P3、1 条构建失败、4 条回归，含本轮补入的 874-G1 至 874-G6。按测试代码中的实际断言和当前实现说明静态复核结果。共用夹具和重复索引不折算为独立通过次数，云端执行情况另查对应提交的作业。
 
 | ID | 实际实现路径 | 原测试和实际断言或缺口 |
 | --- | --- | --- |
 | 746-31 | `frontend/core/productivity-tools.js` | `tests/translation-review.cjs` 强制缺少目标函数或截断函数体时报错。独立的产物测试检查 translationChecks 只提示空白，非空时数字、否定和语言不符也返回空数组。这一层不负责语义校验。缺少 wbx-translate.js 时产物测试会跳过。 |
-| 746-45 | `installer/media-format.js`、`src/SignalBridge/BridgeMediaFormat.cs` | `tests/win/media-format-real.mjs` 对 Node 装配版用 MP4、WebM、GIF 分别转整段和裁剪片段。GIF 断言 GIF89a 和至少两处控制扩展字节，弱于生产代码按图像描述符计帧。MP4 检查 ftyp，原样 MP4 除外，失败仅警告。工作流生成三个样本，脚本未防空目录，未强制失败后再试，未直接跑 C# 路径。 |
+| 746-45 | `installer/media-format.js`、`src/SignalBridge/BridgeMediaFormat.cs` | `tests/win/media-format-real.mjs` 对 Node 装配版用 MP4、WebM、GIF 分别转整段和裁剪片段。GIF 断言 GIF89a 和至少两处控制扩展字节，弱于生产代码按图像描述符计帧。MP4 检查 ftyp，原样 MP4 除外，失败仅警告。工作流生成三个样本，874-G6 增加格式齐全检查。此脚本未强制失败后再试，未直接跑 C# 路径。 |
 | 746-56 | `eval/run.mjs` | `tests/eval-run.cjs` 用离线响应检查首次写入一行、重跑 ran 为 0、补末尾换行。六种无效分片、重复记录、版本不符均须拒绝并保持原内容。实现还检查通道和分片所属 ID，未专门交叉两个合法分片。 |
 | 746-64 | `frontend/runtime/styles.js` | `tests/patch-inject.cjs` 用 WeakRef 和样式表替身。50 个对象中 49 个回收，一个从断开到重新挂载，样式表数由 50 变 0 再变 1。清理后两次同步只读取两次引用。未观测浏览器实际回收时机。 |
 | 746-66 | `src/Modules/DialogCover.cs`、`src/Core/Core.F3_Cover.cs` | `tests/dialogcover/Program.cs` 用独立 WinForms 窗口及 Panel 模拟停靠内容。对端阻塞两秒时检查 600 毫秒窗口内重复请求不超过三次，响应恢复后限时核对层级与隐藏，再停止监听。对应 SHOW、REORDER 监听、延后复查和重复隐藏限流，未操作正式 WebView。 |
@@ -38,3 +38,7 @@
 | 779-P2 | `frontend/core/translation-preferences.js` | `tests/translation-dialogue.cjs` 统计虚拟环境的 Object.keys 枚举量不超过 4400 的四倍。五个字典分别在 1000、2000、1000、200、200 条时接受，多一条拒绝，另查保留键、幂等和不改原对象。未端到端写入磁盘。 |
 | 874-G1 | `tests/e2e/performance-pairs.cjs` | `tests/performance-budget.cjs` 对四组 B 逐组将最后一档的一个样本从 route0 转到 route1，均要求抛出 route coverage。配对器按首组 A 的各页数与各站点样本数比较所有组。所有组同时丢失同类样本的情况须另核原始清单。 |
 | 874-G2 | `.github/workflows/build.yml`、`installer/panel-services.mjs`、`installer/signal-translation-accuracy.patch` | `tests/panel-services.mjs` 不在原 *.cjs 通配范围，现已显式列入常规 Node 命令。读取中断返回 400，已销毁响应不再写，关闭管道待决调用返回 503。另提取重试表达式，检查 0、1、130 和缺失时分别为 1、1、130、2 秒。未实连上游。 |
+| 874-G3 | `eval/score.py` | `tests/test_eval_score.py` 对 N012 验证紧跟数字的 L、独立小写 l、连字符和复数单位可命中。无单位的 bottle、mL、lb、毫升及千升英文词不得命中。逐条核对各语参考答案及替换成毫升后的失败。对应 contains_term 单位边界。 |
+| 874-G4 | `eval/variants.py` | `tests/test_eval_score.py` 只给四个预期系统之一提供结果，断言摘要按顺序列出另三个系统，报告逐名包含缺项。补齐后摘要缺项为空。实现按已有系统的共同样本计算指标，同时单列缺少的系统。 |
+| 874-G5 | `.github/workflows/translation-eval.yml` | `tests/release-version.cjs` 从工作流逐段核对 source 一次解析提交，hymt 和 free 都依赖它并引用其输出。report 使用触发提交、记录同一输出，且不得自行查询远程分支。属于脚本文本约束，未启动外部翻译或写回。 |
+| 874-G6 | `tests/win/media-format-real.mjs` | `tests/media-format.cjs` 用临时目录构造无样本、仅 MP4 和分别只缺一种格式的五组输入。要求退出 1、逐个列出缺少的格式，无成功或意外转码输出。 |

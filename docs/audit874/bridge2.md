@@ -388,7 +388,7 @@
 | `tools/shared-replies.cjs` | 全文 | 网页与桥的串行交换、重试、离线补交、锚点替换、桥本地请求和管道限长。 |
 | `tests/e2e/prompt-budget.cjs` | 全文 | 实际设置页保存满长提示词，两个不同输入均保留并检查无网络调用，改回短提示后仅请求一次且不自动提交。 |
 | `tests/e2e/replies-import.cjs` | 全文 | 并行刷新、损坏 JSON、二次选择、近限库完整往返与超限阻断，使用合成共享库并核对写入次数。 |
-| `tests/e2e/signal-translation-panels.cjs` | L1–69 | 核对准备后的 Signal 公共文件引入及复用回复导入回归。 |
+| `tests/e2e/signal-translation-panels.cjs` | L1–69 | 核对准备后的 Signal 公共文件引入及复用回复导入回归。后续全篇及 Blob 导出验证范围见 [网页桥测试表](bridge-tests.md)。 |
 | `tests/translation-cache.cjs` | 全文 | 调度器在测试中的提取、上下文、缓存失效和取消条件。 |
 | `tests/translation-dialogue.cjs` | L1–50 | 请求构造及对话模式 fixture。 |
 | `tests/stability.cjs` | L1–99、L363–368 | 核查 provider-request.js 字符串提取边界和测试入口。 |
@@ -449,7 +449,7 @@
 
 ## app 样式片段
 
-需复核锁屏瞬间的弹窗提示。workspace/display.js 的 status 在 modalRoot.hidden 为假时把 modalToast 直接加到 body，八秒后才隐藏。workspace/lock.js 的 renderLock 关闭菜单并重置 PIN，未清理该节点。menu-lock.css 把主区、侧栏、弹窗和菜单隐藏，未包括此提示。glass/palette.css 把锁层 z-index 从 300 改成 50，低于 settings.css 提示层的 70。交互复核 874-U3 已在打包页面证实此窗口，加入提示选择器后，已有和迟到提示均不可见。未认定用户信息已泄露。
+锁屏提示问题 874-U3 已在打包页面复现。workspace/display.js 的 status 在 modalRoot.hidden 为假时把 modalToast 直接加到 body，八秒后才隐藏。workspace/lock.js 的 renderLock 关闭菜单并重置 PIN，未清理该节点。原版 menu-lock.css 隐藏主区、侧栏、弹窗和菜单时漏掉此提示。glass/palette.css 把锁层 z-index 从 300 改成 50，低于 settings.css 提示层的 70。当前 menu-lock.css 已加入 body.locked .modal-toast，已有和迟到提示均不可见。未认定用户信息已泄露。
 
 | 文件 | 实际阅读范围 | 复核证据与边界 |
 | --- | --- | --- |
