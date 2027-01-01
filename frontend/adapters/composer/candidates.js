@@ -58,8 +58,15 @@
   const active = btSite.active;
   const extraSite = !!btSite.extra;
   const text = (el) => (readSendEditor(el, 'visible') ?? el?.value ?? el?.innerText ?? '').trim();
+  // In the isolated world a positive browser check avoids materializing a
+  // DOMRectList for each candidate. Keep the old style and box checks for
+  // uncertain results, other namespaces and the page-side guard.
+  const appearance = {checkVisibilityCSS:true};
   const visible = (el) => {
-    if (!el?.isConnected || el.closest('[hidden],[aria-hidden="true"],[inert]') || !el.getClientRects().length) return false;
+    if (!el?.isConnected || el.closest('[hidden],[aria-hidden="true"],[inert]')) return false;
+    if (messages && typeof HTMLElement==='function' && el instanceof HTMLElement &&
+        Element.prototype.checkVisibility?.call(el,appearance)) return true;
+    if (!el.getClientRects().length) return false;
     const style=getComputedStyle(el);
     return style.visibility !== 'hidden' && style.display !== 'none';
   };

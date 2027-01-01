@@ -25,6 +25,35 @@ async function membership(page){
     const ok=[current()===field,!dialog()];
     const initial=queries;
     ok.push(current()===field,!dialog(),queries===initial);
+    const footer=field.parentElement;
+    let boxes=0;
+    const rects=field.getClientRects.bind(field);
+    field.getClientRects=()=>{boxes++;return rects();};
+    const check=Object.getOwnPropertyDescriptor(Element.prototype,'checkVisibility');
+    try{
+      for(const fast of [true,false]){
+        if(!fast)delete Element.prototype.checkVisibility;
+        boxes=0;
+        for(let i=0;i<20;i++)ok.push(current()===field);
+        ok.push(fast?boxes===0:boxes>=20);
+        // Parent styles and accessibility can change without remounting.
+        for(const [key,value] of [['visibility','hidden'],['display','none']]){
+          footer.style[key]=value;
+          ok.push(!current());
+          footer.style[key]='';
+          ok.push(current()===field);
+        }
+        for(const name of ['inert','aria-hidden']){
+          footer.setAttribute(name,'true');
+          ok.push(!current());
+          footer.removeAttribute(name);
+          ok.push(current()===field);
+        }
+      }
+    }finally{
+      Object.defineProperty(Element.prototype,'checkVisibility',check);
+      delete field.getClientRects;
+    }
     for(let i=0;i<40;i++){
       field.textContent='draft '+i;
       ok.push(current()===field,!dialog(),queries===initial);

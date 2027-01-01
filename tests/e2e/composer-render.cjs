@@ -253,6 +253,18 @@ async function placementReads(browser){
         assert.deepEqual(hint,{shown:true,cleared:true,stable:true},'reuse the status node without retaining earlier text');
         console.log('::notice::repeated composer attributes='+writes);
         assert.equal(writes,0,'stable layout must not rewrite composer labels, visibility or input state');
+        // Opacity does not remove layout boxes. A real input must pause
+        // until its overlay is visible, keeping the same unsent draft.
+        await ui.fill('field','Visibility probe');
+        const overlay=page.locator('#bt-safe-composer');
+        await overlay.evaluate(n=>{n.style.opacity='0';});
+        await ui.until(s=>!s.field.visible && !s.send.visible);
+        await overlay.evaluate(n=>{n.style.removeProperty('opacity');});
+        await ui.until(s=>s.field.visible&&s.field.clickable&&s.field.value==='Visibility probe');
+        await ui.click('field');
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Backspace');
+        await ui.until(s=>!s.field.value);
       }
       if(scale===1 && colorScheme==='dark'){
         // Exercise the pre-fromBase64 engine in the actual isolated world.
