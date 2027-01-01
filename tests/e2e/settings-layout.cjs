@@ -56,6 +56,24 @@ const UI = path.resolve(process.argv[2]);
     const notice=page.locator('#modalBody .notice');
     for(const text of ['Shift + Enter','绿色模式下没有翻译和发送保护','下载列表','谷歌小窗','重新载入补丁'])
       assert.ok((await notice.textContent()).includes(text),text);
+    const visibility=await page.evaluate(()=>{
+      const visible=()=>document.getElementById('modalToast')?.checkVisibility({checkVisibilityCSS:true})??false;
+      status('synthetic warning','warn');
+      const before=visible();
+      renderLock({locked:true});
+      const locked=visible();
+      status('delayed result','warn');
+      const late=visible();
+      const pin=document.getElementById('lockPin').checkVisibility({checkVisibilityCSS:true});
+      renderLock({locked:false});
+      status('after unlock','ok');
+      const after=visible();
+      document.getElementById('modalToast').hidden=true;
+      status('');
+      return {before,locked,late,pin,after};
+    });
+    console.log('::notice::Lock screen visibility '+JSON.stringify(visibility));
+    assert.deepEqual(visibility,{before:true,locked:false,late:false,pin:true,after:true});
     await page.locator('#modalActions button').first().click();
     await page.evaluate(()=>{void commanderTour()});
     await page.getByText('下一步',{exact:true}).click();

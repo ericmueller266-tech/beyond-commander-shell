@@ -11,9 +11,7 @@ const fileFor=id=>({name:id+'.json',mimeType:'application/json',
 // Only the synthetic host's request is observed. No site or remote account is used.
 async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
   const web=!signalOrigin;
-  // Edge can create its own download target in this context. Close only the
-  // page we created here and let browser.close() own the auxiliary targets.
-  const page=web ? await browser.newPage() : await (await browser.newContext()).newPage();
+  const page=await browser.newPage();
   page.setDefaultTimeout(6000);
   let hooks, previous;
   const session=await page.context().newCDPSession(page);
@@ -142,11 +140,30 @@ async function importDuringRefresh(browser, signalOrigin, workspace, observe) {
     };
     await refresh(library);
     await root.getByRole('heading',{name:'p129',exact:true}).waitFor();
-    const downloaded=page.waitForEvent('download');
+    // Edge may launch a second target for a download. Capture the actual
+    // clicked blob in the bridge and check the on-disk download in Chromium.
+    if(!web)await page.evaluate(()=>{
+      document.querySelector('#bt-translation-productivity').addEventListener('click',event=>{
+        const a=event.target.closest('a[download]');
+        if(!a)return;
+        event.preventDefault();
+        window.exportedFile={name:a.download,data:fetch(a.href).then(r=>r.blob()).then(async b=>[b.type,b.size,await b.text()])};
+      },true);
+    });
+    const downloaded=web && page.waitForEvent('download');
     await root.getByRole('button',{name:'导出回复与术语'}).click();
-    const chunks=[];
-    for await(const chunk of await (await downloaded).createReadStream())chunks.push(chunk);
-    const buffer=Buffer.concat(chunks);
+    let buffer;
+    if(web){
+      const chunks=[];
+      for await(const chunk of await (await downloaded).createReadStream())chunks.push(chunk);
+      buffer=Buffer.concat(chunks);
+    }else{
+      const [name,type,size,body]=await page.evaluate(async()=>[window.exportedFile.name,...await window.exportedFile.data]);
+      assert.match(name,/\.json$/);
+      assert.equal(type,'application/json');
+      buffer=Buffer.from(body,'utf8');
+      assert.equal(buffer.length,size);
+    }
     const backup=JSON.parse(buffer.toString('utf8'));
     assert.deepEqual(backup,{format:'beyond-translation-tools',version:1,...library});
     await refresh({phrases:[],terms:[]});

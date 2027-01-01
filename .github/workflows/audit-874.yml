@@ -12,11 +12,11 @@ env:
   BASE: a89c789bd6f6fcd4b82c2ab46335fbd0b1dc5110
 
 jobs:
-  sidebar:
+  browser:
     strategy:
       fail-fast: false
       matrix:
-        sample: [wa-sidebar]
+        sample: [settings-layout, replies-import]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,7 +34,6 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          export AUDIT_SHOTS=shots
           path=payload/resources/app/patch/inject
           if [[ '${{ matrix.sample }}' == settings-layout ]]; then path=payload/resources/app/ui; fi
           node tests/e2e/${{ matrix.sample }}.cjs "$path" 2>&1 | tee result.log
@@ -46,38 +45,7 @@ jobs:
         if: always()
         with:
           name: ${{ matrix.sample }}
-          path: |
-            result.log
-            shots/
-          retention-days: 60
-  digest:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Read diagnostic excerpts on GitHub only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir logs
-          for job in 164418620886; do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" --allow-escape-sequences > logs/$job.log; then
-              python3 - "$job" <<'PY'
-          from pathlib import Path
-          import sys,re
-          rows=Path('logs/'+sys.argv[1]+'.log').read_text(errors='replace').splitlines()
-          lines=[re.sub(r'\x1b\[[0-9;]*m','',row[29:]) for row in rows]
-          print('::notice::'+' '.join(s[:200] for s in lines if re.search(r'^(?:created |closed )|[Tt]arget[Cc]losed|edge://|browser disconnected',s))[-1600:])
-          i=next((i for i,s in enumerate(lines) if re.search(r'Failed idle|\berror [A-Z]*\d+|not ok|Missing expected|Exception:|Target churn|AssertionError|Error:|Timeout|terminal escape|##\[error\]',s)),len(lines)-10)
-          print('::notice::'+sys.argv[1]+' '+' '.join(s[:200] for s in lines[max(i-2,0):i+10])[-2000:])
-          PY
-            else
-              echo "::warning::Job $job not ready"
-            fi
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: history
-          path: logs/
+          path: result.log
           retention-days: 60
   bridge:
     runs-on: windows-latest
