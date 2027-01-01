@@ -23,7 +23,7 @@
             // 选的通道没成、靠后备通道翻出来的：也记一条（不然你以为“腾讯混元”在工作，其实每次都绕了一圈）
             if (task.trail?.length) failRecord(task, '所选通道没成，用户同意后改用后备通道成功');
             metric(task.which, task.provider, 'done', { ms: performance.now() - (task.t0 || performance.now()), why: task.trail?.length ? '所选通道没成，这次是后备通道翻的：\n' + task.trail.join('\n') : '' });
-            if (task.version===configRev&&!task.lostContext&&!task.trail?.length&&!(task.which==='bubble'&&task.to==='zh-CN'&&out===task.text)&&typeof out==='string'&&out.trim()) cache.set(task.cacheKey, out);
+            if (task.generation===cacheGeneration&&task.version===configRev&&!task.lostContext&&!task.trail?.length&&!(task.which==='bubble'&&task.to==='zh-CN'&&out===task.text)&&typeof out==='string'&&out.trim()) cache.set(task.cacheKey, out);
 
         }
         for (const c of task.clients) error ? c.reject(error) : c.resolve(out);

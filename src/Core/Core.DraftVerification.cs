@@ -33,7 +33,9 @@ internal static partial class Core
     // Evaluate in the page world. Editor instances are invisible to the
     // isolated world. Only a random, short-lived locator crosses into the page.
     const string ReadSendEditor = """
-    function readSendEditor(tag, mode, control) {
+    (()=>{
+    let spareVisits;
+    return function readSendEditor(tag, mode, control) {
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
@@ -46,14 +48,23 @@ internal static partial class Core
         catch (e) { if (e===rejected) throw e; }
       }
       try {
-        const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
-        const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden) invalid('unavailable');
+        // Keep the selector stable across host reads. The editor and submitter
+        // can be the same node, but neither role may have two owners.
+        let el=tag;
         if (typeof tag==='string') {
-          const controls=document.querySelectorAll('[data-bt-submit-read="'+tag+'"]');
-          if (controls.length>1) invalid('ambiguous');
-          control=controls[0];
+          el=control=undefined;
+          for (const n of document.querySelectorAll('[data-bt-read],[data-bt-submit-read]')) {
+            if (Element.prototype.getAttribute.call(n,'data-bt-read')===tag) {
+              if (el) invalid('unavailable');
+              el=n;
+            }
+            if (Element.prototype.getAttribute.call(n,'data-bt-submit-read')===tag) {
+              if (control) invalid('ambiguous');
+              control=n;
+            }
+          }
         }
+        if (!el?.isConnected || document.hidden) invalid('unavailable');
         // A hidden message field mirrors the editor, it is not a second composer.
         // Inspect successful controls by form ownership, including external buttons
         // and inputs. Constructing FormData here would invoke page listeners.
@@ -82,20 +93,20 @@ internal static partial class Core
         // events or for host verification, model checks or submission.
         if (mode==='draftPair' && (typeof tag==='string' || control!==undefined)) invalid('unavailable');
         const commitProof=mode==='committed';
-        if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
+        if (typeof tag === 'string' && control && (mode==='media' || commitProof || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
-          // Signal has no MAIN guard. Re-read after final acknowledgement as well
-          // as before dispatch, with a separate one-use check for the form submit.
-          const suffixes=mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''];
-          for (const suffix of suffixes) {
-            const event = 'bt-recheck-' + tag + suffix;
-            const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
-            el.addEventListener(event,check,{once:true});
-            setTimeout(()=>el.removeEventListener(event,check),2200);
-          }
+          // The one-shot checks share a lifetime, never a decision. Re-read
+          // the live model for each event, including a subsequent form submit.
+          const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
+          const events = (mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''])
+            .map(suffix=>'bt-recheck-' + tag + suffix);
+          for (const event of events) el.addEventListener(event,check,{once:true});
+          setTimeout(()=>{
+            for (const event of events) el.removeEventListener(event,check);
+          },2200);
           return expected;
         }
         // A preview without a caption control is distinct from an unreadable editor.
@@ -223,11 +234,19 @@ internal static partial class Core
         // A DOM expando can still point at the previous commit. Walk back
         // down from HostRoot.current, including shared (bailed-out) subtrees.
         function committedPath(fiber) {
-          const path=[], visited=new Set();
+          // Reuse storage, never a decision or a node. A getter may re-enter
+          // the reader, so a nested walk must get its own visit table.
+          const visited=spareVisits || new WeakMap();
+          spareVisits=null;
+          try { return traceCommit(fiber,visited); }
+          finally { spareVisits=visited; }
+        }
+        function traceCommit(fiber,visited) {
+          const path=[], up={}, across={};
           for (; fiber; fiber=fiber.return) {
             if (path.length>=4096) return 'depth';
-            if (visited.has(fiber)) return 'cycle';
-            visited.add(fiber);
+            if (visited.get(fiber)===up) return 'cycle';
+            visited.set(fiber,up);
             path.push(fiber);
           }
           let parent=path.at(-1)?.stateNode?.current;
@@ -237,14 +256,14 @@ internal static partial class Core
           }
           // Bound total work across all sibling lists, not the position of
           // the composer in a long conversation. Detect cycles independently.
-          visited.clear();
+          let siblings=0;
           for (let i=path.length-1; i>=0; i--) {
             const expected=path[i];
             let node=i===path.length-1 ? parent : parent.child;
             while (node && node!==expected && node!==expected.alternate) {
-              if (visited.has(node)) return 'cycle';
-              if (visited.size>=65536) return 'siblings';
-              visited.add(node);
+              if (visited.get(node)===across) return 'cycle';
+              if (siblings++>=65536) return 'siblings';
+              visited.set(node,across);
               node=node.sibling;
             }
             if (!node) return 'fiber';
@@ -380,7 +399,8 @@ internal static partial class Core
         if (commitProof && !matched) invalid('unavailable');
         return checked(visible);
       } catch { return mode==='host' || mode==='media' || mode==='committed' ? {reason} : null; }
-    }
+    };
+    })()
     """;
 
     // Only a checked string can match expected. A visible-only read is

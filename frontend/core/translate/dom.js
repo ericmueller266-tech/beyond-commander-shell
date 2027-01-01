@@ -23,7 +23,11 @@
         walk(el); return out;
     };
     const same = (el, target) => { const b = normText(target); return normText(value(el)) === b || normText(richText(el)) === b; };
-    const visible = el => !!el?.isConnected && el.getClientRects().length > 0 && !el.closest('[hidden],[aria-hidden="true"]');
+    // This helper checks for a layout box only. CSS opacity and visibility
+    // belong to the stricter candidate and send checks.
+    const visible = el => !!el?.isConnected && !el.closest('[hidden],[aria-hidden="true"]') &&
+        ((typeof HTMLElement==='function' && el instanceof HTMLElement && Element.prototype.checkVisibility?.call(el)) ||
+            el.getClientRects().length > 0);
     const onScreen = el => {
         if (!visible(el)) return false;
         const r = el.getBoundingClientRect();

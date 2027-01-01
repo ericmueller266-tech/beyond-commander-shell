@@ -20,11 +20,11 @@
             metric(which, provider, 'cache');
             return { promise: Promise.resolve(cache.get(cacheKey)), cancel() {} };
         }
-        const taskKey = (opts.manual?'manual:':force?'refresh:':'normal:') + laneName + ':' + cacheKey;
+        const taskKey = (opts.manual?'manual:':force?'refresh:':'normal:') + laneName + ':' + cacheGeneration + ':' + cacheKey;
         let task = tasks.get(taskKey);
         if (!task) {
             task = {
-                key: taskKey, cacheKey, version: configRev, manual: opts.manual===true || (force && laneName==='bubble'), text, to, laneName, which, provider,
+                key: taskKey, cacheKey, generation:cacheGeneration, version: configRev, manual: opts.manual===true || (force && laneName==='bubble'), text, to, laneName, which, provider,
                 priority: translationPriority(laneName, force, opts.interactive),
                 clients: new Set(), started: false, done: false, transport: null, timer: null, options: null, t0: 0,
                 contextMessages, customPrompt, lastFromMe: !!opts.lastFromMe, instruction, strict: !!opts.strict,

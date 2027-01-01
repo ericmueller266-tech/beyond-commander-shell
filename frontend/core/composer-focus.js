@@ -3,6 +3,7 @@ function createComposerFocus(){
     let focusClaimed=false;
     const focusLocks=new Set();
     function releaseFocusLocks(){
+        if(!focusLocks.size)return;
         for(const el of focusLocks){
             if(el.getAttribute('inert')==='bt-focus')el.removeAttribute('inert');
         }

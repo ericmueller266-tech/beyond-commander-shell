@@ -22,11 +22,14 @@ function verifyLoad(lines){
     assert.equal(sample.pages,pages);
     assert.equal(row.pages,pages);
     assert.equal(sample.scrollFrame.length,pages);
+    assert.equal(sample.scrollStart?.length,pages,'missing scroll baseline');
+    for(const [tab,start] of sample.scrollStart.entries()){
+      assert(Number.isFinite(start?.top) && start.top>0 && Number.isInteger(start.frames) &&
+        start.frames>0 && start.frames<=sample.scrollFrame[tab].length,'inactive scroll before input');
+    }
     const frames=sample.scrollFrame.flat();
     for(const [key,xs,n] of [['fill',sample.fill,pages],['send',sample.send,pages],
       ['switch',sample.switch,5*pages],['scrollFrame',frames,frames.length]]){
-      // The smallest fixture may finish before its second animation frame.
-      if(key==='scrollFrame'&&!n&&pages<30)continue;
       assert(n>0&&xs.length===n&&xs.every(v=>Number.isFinite(v)&&v>=0),key+' missing samples');
       const sorted=xs.slice().sort((a,b)=>a-b),summary=row.latency[key];
       assert.equal(summary.n,n);
@@ -83,6 +86,19 @@ function verifyLoad(lines){
       switchP95Ms:row.latency.switch.p95,scrollP95Ms:row.latency.scrollFrame?.p95};
   });
 }
+// Runs in the fixture. Check every earlier event at both checkpoints, but
+// return only a scalar. Copying an ever-growing list through Playwright twice
+// per round made the measuring tool allocate quadratically inside the renderer.
+function checkSoakPage({count,prefix,before},events=globalThis.sent,body=globalThis.draft){
+  if(before && body!=='')throw Error('native draft changed before approval');
+  if(!Array.isArray(events) || events.length!==count)throw Error('unexpected number of submissions');
+  for(let i=0;i<count;i++){
+    const event=events[i];
+    if(!Array.isArray(event) || event.length!==2 || event[0]!=='click' || event[1]!==prefix+' '+i)
+      throw Error('unexpected submission at index '+i);
+  }
+  return events.length;
+}
 function verifySoak(lines, rounds){
   const expected=[];
   for(let i=1;i<=rounds;i++)if(i===1||i===rounds||i%50===0)expected.push(i);
@@ -115,4 +131,4 @@ function verifyBuilds(base,head,git){
   assert.equal(git('comparison'),base,'comparison checkout mismatch');
   assert.equal(git('.'),head,'candidate checkout mismatch');
 }
-module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease};
+module.exports={verifyLoad,verifySoak,verifyBuilds,verifyRelease,checkSoakPage};

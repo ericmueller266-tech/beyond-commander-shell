@@ -25,6 +25,35 @@ async function membership(page){
     const ok=[current()===field,!dialog()];
     const initial=queries;
     ok.push(current()===field,!dialog(),queries===initial);
+    const footer=field.parentElement;
+    let boxes=0;
+    const rects=field.getClientRects.bind(field);
+    field.getClientRects=()=>{boxes++;return rects();};
+    const check=Object.getOwnPropertyDescriptor(Element.prototype,'checkVisibility');
+    try{
+      for(const fast of [true,false]){
+        if(!fast)delete Element.prototype.checkVisibility;
+        boxes=0;
+        for(let i=0;i<20;i++)ok.push(current()===field);
+        ok.push(fast?boxes===0:boxes>=20);
+        // Parent styles and accessibility can change without remounting.
+        for(const [key,value] of [['visibility','hidden'],['display','none']]){
+          footer.style[key]=value;
+          ok.push(!current());
+          footer.style[key]='';
+          ok.push(current()===field);
+        }
+        for(const name of ['inert','aria-hidden']){
+          footer.setAttribute(name,'true');
+          ok.push(!current());
+          footer.removeAttribute(name);
+          ok.push(current()===field);
+        }
+      }
+    }finally{
+      Object.defineProperty(Element.prototype,'checkVisibility',check);
+      delete field.getClientRects;
+    }
     for(let i=0;i<40;i++){
       field.textContent='draft '+i;
       ok.push(current()===field,!dialog(),queries===initial);
@@ -32,6 +61,32 @@ async function membership(page){
     field.textContent='';
     await Promise.resolve();
     ok.push(current()===field,!dialog(),queries===initial);
+    // Scrolling a virtual list changes many rows during a single send.
+    // A real input or popup inside a replacement row must still count immediately.
+    const history=document.createElement('div');
+    document.querySelector('main').prepend(history);
+    history.innerHTML='<div>row</div>'.repeat(700);
+    current();dialog();
+    const before=queries;
+    for(let i=0;i<40;i++){
+      const row=document.createElement('div');
+      row.innerHTML='<span>new row</span>';
+      history.firstChild.replaceWith(row);
+      row.className='highlight';
+      row.setAttribute('role','listitem');
+      if(i%2)await Promise.resolve();
+      ok.push(current()===field,!dialog());
+    }
+    const extra=queries-before;
+    const nested=document.createElement('div');
+    nested.innerHTML='<section><div role="dialog"><textarea placeholder="Message"></textarea></div></section>';
+    history.append(nested);
+    const popup=nested.querySelector('[role=dialog]'),inner=nested.querySelector('textarea');
+    ok.push(dialog()===popup,adapter.editors().includes(inner));
+    nested.remove();
+    nested.replaceChildren();
+    ok.push(!dialog(),current()===field,adapter.editors().length===1);
+    history.remove();
     field.readOnly=true;
     ok.push(!current());
     field.readOnly=false;
@@ -87,9 +142,10 @@ async function membership(page){
     ok.push(adapter.findComposer(other,other)===next);
     next.hidden=true;
     ok.push(!adapter.findComposer(other,next));
-    return ok;
+    return {ok,extra};
   },code.slice(start,end));
-  assert.deepEqual(result,result.map(()=>true),'live editor and blocking dialog identity');
+  assert.deepEqual(result.ok,result.ok.map(()=>true),'live editor and blocking dialog identity');
+  assert.equal(result.extra,0,'unrelated virtual rows must not rescan the document for fields and dialogs');
   const platforms=await page.evaluate(source=>{
     const adapterFor=new Function('location',source+'\nreturn createBTComposerAdapter(messageRules);');
     const ok=[];

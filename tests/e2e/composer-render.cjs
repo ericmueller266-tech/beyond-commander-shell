@@ -185,9 +185,22 @@ async function placementReads(browser){
       field.value='';
       const reset=paint();
       area.style.bottom='52px';
-      return {stable,grown,reset,moved:paint()};
+      const moved=paint();
+      area.style.cssText+=';max-height:80px;overflow:auto';
+      let limits=0;
+      const readHeight=Object.getOwnPropertyDescriptor(Element.prototype,'scrollHeight').get;
+      Object.defineProperty(area,'scrollHeight',{get(){limits++;return readHeight.call(this);}});
+      field.value='Short';
+      const single=paint(),beforeGrowth=limits;
+      field.value='one\ntwo\nthree\nfour\nfive';
+      const capped=paint();
+      return {stable,single,beforeGrowth,grown,duringGrowth:limits,capped,reset,moved};
     },source.slice(start,end));
     assert.deepEqual(metrics.stable,[true,2,true,true,32]);
+    assert.deepEqual(metrics.single,metrics.stable);
+    assert.equal(metrics.beforeGrowth,0,'a single row fits without measuring scroll limits');
+    assert.equal(metrics.duringGrowth,1,'a wrapped draft still respects the native height limit');
+    assert.deepEqual(metrics.capped.slice(2),[true,true,80]);
     assert.deepEqual(metrics.moved,metrics.stable,'a new paint must observe a moved footer');
     assert.deepEqual(metrics.grown.slice(2,4),[true,true]);
     assert(metrics.grown[0] && metrics.grown[4]>32);
@@ -240,6 +253,18 @@ async function placementReads(browser){
         assert.deepEqual(hint,{shown:true,cleared:true,stable:true},'reuse the status node without retaining earlier text');
         console.log('::notice::repeated composer attributes='+writes);
         assert.equal(writes,0,'stable layout must not rewrite composer labels, visibility or input state');
+        // Opacity does not remove layout boxes. A real input must pause
+        // until its overlay is visible, keeping the same unsent draft.
+        await ui.fill('field','Visibility probe');
+        const overlay=page.locator('#bt-safe-composer');
+        await overlay.evaluate(n=>{n.style.opacity='0';});
+        await ui.until(s=>!s.field.visible && !s.send.visible);
+        await overlay.evaluate(n=>{n.style.removeProperty('opacity');});
+        await ui.until(s=>s.field.visible&&s.field.clickable&&s.field.value==='Visibility probe');
+        await ui.click('field');
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Backspace');
+        await ui.until(s=>!s.field.value);
       }
       if(scale===1 && colorScheme==='dark'){
         // Exercise the pre-fromBase64 engine in the actual isolated world.

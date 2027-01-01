@@ -1,17 +1,19 @@
-    function paint(){
-        frame=0;
+    function scrollAligned(){
         // History and contact lists usually scroll independently. A sticky
         // ancestor can still move the field, so compare the actual rectangles.
         // Plain writes check ownership and body again in deliver(), independently
         // of painting. Modal, attachment and dispatch changes need a full paint.
         const plainCheck=flight?.canType && !flight.caption && !flight.dispatching;
-        if(scrollOnly && mount===parent && (!busy || plainCheck) && !picker && !returnFocus && !host.hidden &&
+        if(mount===parent && (!busy || plainCheck) && !picker && !returnFocus && !host.hidden &&
             watching===editor && editor?.isConnected && area?.isConnected && host.isConnected && url===location.href &&
             (!threadNode || threadNode.isConnected) && !document.hidden && connected()){
             const a=editor.getBoundingClientRect(),b=host.getBoundingClientRect();
             if(a.width && a.height && Math.abs(a.left-b.left)<0.5 && Math.abs(a.top-b.top)<0.5 &&
-                Math.abs(a.width-b.width)<0.5 && Math.abs(a.height-b.height)<0.5)return;
+                Math.abs(a.width-b.width)<0.5 && Math.abs(a.height-b.height)<0.5)return true;
         }
+        return false;
+    }
+    function paint(){
         const el=sync(),parts=el && btSite.inlineComposer(el);
         // No replacement may arrive after closing a conversation. Release the
         // previous footer without waiting for a new visible chat or a send.

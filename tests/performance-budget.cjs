@@ -2,12 +2,35 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {compare,measurements} = require('./e2e/performance-pairs.cjs');
+const {checkSoakPage}=require('./e2e/performance-evidence.cjs');
+test('soak probes recheck every submission and the native draft before each approval',()=>{
+  const prefix='Approved 2 😊';
+  const input={count:834,prefix,before:true};
+  const rows=Array.from({length:input.count},(_,i)=>['click',prefix+' '+i]);
+  assert.equal(checkSoakPage({...input,count:0},[],''),0);
+  assert.equal(checkSoakPage(input,rows,''),834);
+  assert.throws(()=>checkSoakPage(input,rows,'未确认'),/draft/);
+  for(const before of [true,false]){
+    const probe=events=>checkSoakPage({...input,before},events,'');
+    assert.throws(()=>probe(rows.slice(1)),/number/);
+    assert.throws(()=>probe([...rows,rows.at(-1)]),/number/);
+    for(const index of [0,416,833]){
+      for(const replacement of [rows[(index+1)%834],['keydown',rows[index][1]],
+        ['click','中文'],['click','Approved 3 😊 '+index],[...rows[index],'extra'],null]){
+        const events=rows.slice();
+        events[index]=replacement;
+        assert.throws(()=>probe(events),new RegExp('index '+index+'$'));
+      }
+    }
+  }
+});
 function sample(change=()=>{}) {
   const lines=[JSON.stringify({inject:'baseline',day:'2026-12-29',level:'load',options:['--load-full']})];
   for(const pages of [1,5,10,20,25,30,50]){
     const fill=Array(pages).fill(90),send=Array(pages).fill(200);
     const routes=fill.map((_,i)=>'route'+(i%12));
     const raw={pages,routes,fill,send,switch:Array(5*pages).fill(3),scrollFrame:fill.map(()=>[16]),
+      scrollStart:fill.map(()=>({top:17,frames:1})),
       fillSteps:fill.map((_,i)=>({route:routes[(i*(pages%3?3:7))%pages],ready:10,click:10,select:20,insert:40,read:10})),
       resources:{processes:pages+4,rssMiB:8100,anonymousMiB:750,privateMiB:700,cpuMs:35000}};
     const row={pages,actionsMs:1200,readyMs:300,fillMs:90,sendMs:200,fillP95Ms:90,sendP95Ms:200,
@@ -77,6 +100,9 @@ test('detects retained contexts, page targets and incomplete renderer measuremen
   assert.throws(()=>sample((_,raw)=>raw.stalls[0][0].duration=-1),/invalid stall time/);
   assert.throws(()=>sample((_,raw)=>raw.stalls[0][0].stage='unknown'),/unknown interaction/);
   assert.throws(()=>sample((_,raw)=>raw.renderers.nodes.pop()),/renderer samples/);
+  assert.throws(()=>sample((_,raw)=>raw.scrollStart.pop()),/missing scroll baseline/);
+  for(const start of [{top:0,frames:1},{top:17,frames:0},{top:17,frames:2}])
+    assert.throws(()=>sample((_,raw)=>raw.scrollStart[0]=start),/inactive scroll before input/);
   assert.throws(()=>sample(row=>row.retainedMiB--),/raw mismatch/);
 });
 

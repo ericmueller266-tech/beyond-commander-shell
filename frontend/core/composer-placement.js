@@ -24,18 +24,12 @@ function createComposerPlacement({host,field,send,tray}){
         // move both the editor and its button even with no resize notification.
         let remeasure=local || host.style.width!==width;
         if(host.style.width!==width)host.style.width=width;
-        // A fixed overlay escapes native scroll containers. Respect their
-        // height limits before growing the editor, then clip to its visible box.
+        // Always clip the fixed overlay, but only measure how far the native
+        // editor can grow when this draft actually needs a height override.
         const clips=[];
-        let limit=157;
-        for(let n=el;n && n!==area.parentElement;n=n.parentElement){
-            const css=n===el?style:getComputedStyle(n);
-            if(n!==el && css.overflowY==='visible')continue;
-            if(n!==el)clips.push(n);
-            if(css.maxHeight.endsWith('px')){
-                const extra=n===el?0:Math.max(0,n.scrollHeight-el.offsetHeight);
-                limit=Math.min(limit,parseFloat(css.maxHeight)-extra);
-            }
+        for(let n=el.parentElement;n && n!==area.parentElement;n=n.parentElement){
+            const css=getComputedStyle(n);
+            if(css.overflowY!=='visible')clips.push({n,css});
         }
         {
             if(field.style.height!=='21px')field.style.height='21px';
@@ -51,6 +45,12 @@ function createComposerPlacement({host,field,send,tray}){
                 r=el.getBoundingClientRect();
             }
             if(lines>21 || ourHeight || r.height<21){
+                let limit=style.maxHeight.endsWith('px')?Math.min(157,parseFloat(style.maxHeight)):157;
+                for(const {n,css} of clips){
+                    if(!css.maxHeight.endsWith('px'))continue;
+                    const extra=Math.max(0,n.scrollHeight-el.offsetHeight);
+                    limit=Math.min(limit,parseFloat(css.maxHeight)-extra);
+                }
                 if(!ourHeight)oldHeight=el.style.minHeight;
                 expanded=lines>21;
                 const padding=style.boxSizing==='border-box'?0:parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
@@ -63,7 +63,7 @@ function createComposerPlacement({host,field,send,tray}){
         }
         if(remeasure)r=el.getBoundingClientRect();
         let top=Math.max(0,r.top),bottom=Math.min(innerHeight,r.bottom);
-        for(const clip of clips){
+        for(const {n:clip} of clips){
             const box=clip.getBoundingClientRect();
             if(!box.height)continue;
             top=Math.max(top,box.top);

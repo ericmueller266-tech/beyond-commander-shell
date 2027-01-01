@@ -3,7 +3,7 @@ const source=fs.readFileSync(process.argv[2]||path.join(__dirname,'../payload/re
 const production=fs.readFileSync(path.join(__dirname,'../frontend/core/translation-pipeline.js'),'utf8')+'\n'+source.slice(source.indexOf('    const historyCache='),source.indexOf('    let scanRound'));
 function fixture(replies=[]){
  let calls=0,chat='a',history=['hello'],hot=null;
- const db=new Map(),records=new Map(),context={records,messageRules:{},translationCache:require('./fixtures/frontend.cjs').translationCache,cache:require('./fixtures/frontend.cjs').translationCache(),pendingBubbles:new Map(),orphanJobs:[],configRev:0,cacheEpoch:0,cfg:{bubble:'hymt',persistCache:true},HAN:/中文/,TC:require(path.join(__dirname,'../payload/resources/app/patch/contentscript/bt-translate-core.js')),usesContext:p=>p==='hymt'||p==='deepl',original:n=>n.source,isAIProvider:()=>false,getRecentContext:()=>history,contextSignature:JSON.stringify,isIncoming:()=>true,webVariant:(lane,src,to,ctx)=>JSON.stringify([lane,to,ctx]),webChatKey:()=>chat,location:{pathname:'/t/thread'},getCachedBubble:()=>hot,setCachedBubble(){},correctionFor:()=>null,styleText(){},metric(){},notify(){},button(){},bubbleItself:()=>false,make:()=>Object.assign(new EventTarget(),{dataset:{},isConnected:true,matches:()=>false,append(){},remove(){}}),
+ const db=new Map(),records=new Map(),context={records,messageRules:{},translationCache:require('./fixtures/frontend.cjs').translationCache,cache:require('./fixtures/frontend.cjs').translationCache(),pendingBubbles:new Map(),orphanJobs:new Set(),cacheGeneration:0,configRev:0,cacheEpoch:0,cfg:{bubble:'hymt',persistCache:true},HAN:/中文/,TC:require(path.join(__dirname,'../payload/resources/app/patch/contentscript/bt-translate-core.js')),usesContext:p=>p==='hymt'||p==='deepl',original:n=>n.source,isAIProvider:()=>false,getRecentContext:()=>history,contextSignature:JSON.stringify,isIncoming:()=>true,webVariant:(lane,src,to,ctx)=>JSON.stringify([lane,to,ctx]),webChatKey:()=>chat,location:{pathname:'/t/thread'},getCachedBubble:()=>hot,setCachedBubble(){},correctionFor:()=>null,styleText(){},metric(){},notify(){},button(){},bubbleItself:()=>false,make:()=>Object.assign(new EventTarget(),{dataset:{},isConnected:true,matches:()=>false,append(){},remove(){}}),
  __btWrite:async m=>{if(m.op==='bubble-read')return {text:db.get(m.key)};if(m.op!=='bubble-seed'||!db.has(m.key))db.set(m.key,m.text);return {};},
  request:()=>({started:true,cancel(){},promise:Promise.resolve(replies[calls++]??'译文'+calls)})};
  const policy=fs.readFileSync(path.join(__dirname,'../frontend/core/send-policy.js'),'utf8').match(/const hanOk = .*;/)[0];
@@ -47,6 +47,74 @@ test('another tab clearing the cache prevents late writes into the new epoch',as
  assert.deepEqual(saved,['新译文']);
 });
 
+test('virtualized rows release subscribers and share one queued translation across 100 remounts',async()=>{
+ const {context:c,records}=fixture();
+ c.cfg.persistCache=false;
+ let requests=0,cancelled=0,finish;
+ c.request=()=>{requests++;return {started:false,cancel(){cancelled++},promise:new Promise(r=>finish=r)}};
+ const mount=()=>{
+   const el={source:'Long message',isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this}};
+   c.translateBubble(el);
+   return el;
+ };
+ for(let i=0;i<100;i++){
+   const node=mount();
+   assert.equal(c.orphanJobs.size,0);
+   c.discardRecord(node,records.get(node));
+   assert.equal(c.orphanJobs.size,1);
+   assert.equal([...c.pendingBubbles.values()][0].watchers.size,0);
+ }
+ const first=mount(),second=mount();
+ c.discardRecord(first,records.get(first));
+ assert.equal(c.orphanJobs.size,0);
+ assert.equal(requests,1);assert.equal(cancelled,0);
+ finish('完成');
+ await new Promise(setImmediate);
+ assert.equal(records.get(second).output,'完成');
+ assert.equal(c.pendingBubbles.size,0);
+ assert.equal(c.orphanJobs.size,0);
+});
+test('eviction cancels only queued jobs without subscribers and remount cannot rejoin a cancelled job',async()=>{
+ const {context:c,records}=fixture();
+ c.cfg.persistCache=false;
+ const cancelled=[],resolve=[];
+ c.request=src=>({started:src==='active',cancel(){cancelled.push(src)},promise:new Promise(r=>resolve.push(r))});
+ const mount=source=>{
+   const el={source,isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this}};
+   c.translateBubble(el);
+   return el;
+ };
+ for(const source of ['active',...Array.from({length:41},(_,i)=>'message '+i)]){
+   const node=mount(source);
+   c.discardRecord(node,records.get(node));
+ }
+ assert.deepEqual(cancelled,['message 0']);
+ assert.equal(c.orphanJobs.size,40);
+ const current=mount('message 0');
+ assert.equal(resolve.length,43);
+ resolve[1]('旧结果');
+ await new Promise(setImmediate);
+ assert.equal(records.get(current).ready,false);
+ resolve.at(-1)('新结果');
+ await new Promise(setImmediate);
+ assert.equal(records.get(current).output,'新结果');
+});
+test('an epoch recycled after a storage reset does not accept a late history or cache write',async()=>{
+ const {context:c,draw,db}=fixture(),saved=[],pending=[];
+ c.setCachedBubble=(src,to,out)=>saved.push(out);
+ c.request=()=>({started:true,cancel(){},promise:new Promise(resolve=>pending.push(resolve))});
+ await draw('single','First message');
+ c.cacheGeneration+=2;
+ await draw('single','First message');
+ assert.equal(pending.length,2);
+ pending[1]('新译文');
+ await new Promise(setImmediate);
+ pending[0]('旧译文');
+ await new Promise(setImmediate);
+ assert.deepEqual([...db.values()],['新译文']);
+ assert.deepEqual(saved,['新译文']);
+ assert.equal(await draw('single','First message'),'新译文');
+});
 test('hover promotes a pending history row once',async()=>{
  const {context:c}=fixture();
  let row,promotions=0;

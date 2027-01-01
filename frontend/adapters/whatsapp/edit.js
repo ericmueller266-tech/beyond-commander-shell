@@ -64,7 +64,9 @@
     const save=/^(?:save(?: edit| changes| message)?|done|保存(?:编辑|修改|更改)?|完成|儲存(?:變更)?)$/i;
     const confirm=/^(?:confirm(?: edit| changes)?|确认(?:修改|编辑|更改)?(?:消息)?|完成编辑|确定|確定)?$/i;
     const editAction=/^(?:edit-message-(?:save|confirm)|(?:save|confirm)-edit(?:-message)?)$/i;
-    const sendLabel=/^(?:send(?: message)?|发送(?:消息)?|傳送(?:訊息)?)$/i;
+    // WhatsApp calls the edit checkmark “发送编辑过的消息”. Treat it as
+    // Save only with an edit glyph or the complete two-action editor row.
+    const sendLabel=/^(?:send(?: (?:edited )?message)?|发送(?:消息|编辑过的消息)?|傳送(?:訊息|編輯過的訊息)?)$/i;
     const saves=[];
     for(const b of dialog.querySelectorAll('button,[role=button],[tabindex="0"]')){
       if(b.closest(editModal)!==dialog || b.parentElement?.closest('button,[role=button]') ||

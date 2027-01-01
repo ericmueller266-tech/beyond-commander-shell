@@ -3,20 +3,20 @@
         // events or for host verification, model checks or submission.
         if (mode==='draftPair' && (typeof tag==='string' || control!==undefined)) invalid('unavailable');
         const commitProof=mode==='committed';
-        if (typeof tag === 'string' && (mode==='media' || (commitProof && control) || location.protocol === 'file:' ||
+        if (typeof tag === 'string' && control && (mode==='media' || commitProof || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
-          // Signal has no MAIN guard. Re-read after final acknowledgement as well
-          // as before dispatch, with a separate one-use check for the form submit.
-          const suffixes=mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''];
-          for (const suffix of suffixes) {
-            const event = 'bt-recheck-' + tag + suffix;
-            const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
-            el.addEventListener(event,check,{once:true});
-            setTimeout(()=>el.removeEventListener(event,check),2200);
-          }
+          // The one-shot checks share a lifetime, never a decision. Re-read
+          // the live model for each event, including a subsequent form submit.
+          const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
+          const events = (mode==='media' || commitProof ? ['', '-click', '-submit', '-enter'] : [''])
+            .map(suffix=>'bt-recheck-' + tag + suffix);
+          for (const event of events) el.addEventListener(event,check,{once:true});
+          setTimeout(()=>{
+            for (const event of events) el.removeEventListener(event,check);
+          },2200);
           return expected;
         }
         // A preview without a caption control is distinct from an unreadable editor.

@@ -121,6 +121,8 @@ internal static partial class Core
     {
         h("versionInfo", a => versionInfo());
         h("releaseCheck", _ => CheckPublicRelease());
+        h("releaseLink", _ => LatestInstallerUrl);
+        h("releaseBrowser", _ => Task.Run(() => openPath(LatestInstallerUrl) == ""));
         h("releaseDownload", a => BeginRelease(a.Str(0)));
         h("releaseProgress", _ => ReleaseState());
         h("releaseInstall", a => ConfirmRelease(a.Str(0)));

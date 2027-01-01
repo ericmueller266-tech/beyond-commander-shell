@@ -18,12 +18,12 @@ function scheduler(root, startRequest) {
     source.match(/const sched = \{ limit: .*?waitingTranslations\(\) \};/)[0],
     between('function request(text, to, laneName', 'const btFailKey ='),
     between('function finish(task, error, out)', 'function googleOptions(t)'),
-    '({request, finish, sched, clear(){cacheEpoch++;cache.clear()}, tasks})',
+    '({request, finish, sched, clear(epoch=cacheEpoch+1){cacheGeneration++;cacheEpoch=epoch;cache.clear()}, tasks})',
   ].join('\n');
   const stub = () => '';
   return vm.runInNewContext(code, {
     performance, clearTimeout, startRequest,
-    cfg: {bubble: 'google', draft: 'google'}, configRev: 1, cacheEpoch: 0,
+    cfg: {bubble: 'google', draft: 'google'}, configRev: 1, cacheEpoch: 0, cacheGeneration: 0,
     tasks: new Map(), cache: new Map(), metrics: new Map(), metric: stub,
     webChatKey: stub, webVariant: stub, webInstruction: stub, correctionFor: stub,
     isAIProvider: stub, recordDelivery: stub, getProfile: stub,
@@ -52,13 +52,14 @@ if (process.argv[2] === '--benchmark') {
     }
   })().catch(e => { console.error(e); process.exitCode = 1; });
 } else {
-  test('clearing translations separates active requests, waiters and completed cache hits', async () => {
+  for (const reset of [false,true]) test('clearing translations separates active requests, waiters and completed cache hits'+(reset?' after epoch reset':''), async () => {
     const running = [];
     const api = scheduler(path.join(__dirname, '../payload/resources/app/patch'), task => running.push(task));
     const submit = () => api.request('Example', 'fr', 'draft');
     const old = submit(), same = submit();
     assert.equal(running.length, 1);
     api.clear();
+    if(reset)api.clear(0);
     const fresh = submit();
     assert.equal(running.length, 2);
     const queued = api.request('Other', 'fr', 'draft');

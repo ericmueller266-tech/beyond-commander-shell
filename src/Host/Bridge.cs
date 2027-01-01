@@ -131,6 +131,7 @@ internal static class Bridge
     repairChatInput: id => call('repairChatInput', id),
     nav: (kind, arg) => call('nav', kind, arg),
     releaseCheck: () => call('releaseCheck'), releaseDownload: build => call('releaseDownload', String(build)),
+    releaseLink: () => call('releaseLink'), releaseBrowser: () => call('releaseBrowser'),
     releaseInstall: build => call('releaseInstall',String(build)), releaseProgress: () => call('releaseProgress'), releaseCancel: () => call('releaseCancel'),
     releaseNotes: seen => call('releaseNotes', String(seen || '')),
     diagExport: () => call('diagExport'), versionInfo: () => call('versionInfo'), copyText: text => call('copyText', String(text || '')),

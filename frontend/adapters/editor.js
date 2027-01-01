@@ -1,6 +1,8 @@
 // #include adapters/controls.js
 // #include adapters/editor/mentions.js
-const readSendEditor=function readSendEditor(tag, mode, control) {
+const readSendEditor=(()=>{
+    let spareVisits;
+    return function readSendEditor(tag, mode, control) {
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
@@ -13,14 +15,23 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
         catch (e) { if (e===rejected) throw e; }
       }
       try {
-        const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
-        const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden) invalid('unavailable');
+        // Keep the selector stable across host reads. The editor and submitter
+        // can be the same node, but neither role may have two owners.
+        let el=tag;
         if (typeof tag==='string') {
-          const controls=document.querySelectorAll('[data-bt-submit-read="'+tag+'"]');
-          if (controls.length>1) invalid('ambiguous');
-          control=controls[0];
+          el=control=undefined;
+          for (const n of document.querySelectorAll('[data-bt-read],[data-bt-submit-read]')) {
+            if (Element.prototype.getAttribute.call(n,'data-bt-read')===tag) {
+              if (el) invalid('unavailable');
+              el=n;
+            }
+            if (Element.prototype.getAttribute.call(n,'data-bt-submit-read')===tag) {
+              if (control) invalid('ambiguous');
+              control=n;
+            }
+          }
         }
+        if (!el?.isConnected || document.hidden) invalid('unavailable');
 // #include adapters/editor/form.js
         if (mode==='form') return checked('');
         if (!el.getClientRects().length) invalid('unavailable');
@@ -50,3 +61,4 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
         return checked(visible);
       } catch { return mode==='host' || mode==='media' || mode==='committed' ? {reason} : null; }
     };
+    })();

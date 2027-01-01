@@ -5,6 +5,7 @@ const {attach,store,hooks}=require('./inject-host.cjs');
 const {chatRoutes,editorKind,fixture,mountEditor}=require('./sites-send-safety.cjs');
 const panel=require('../fixtures/safe-panel.cjs');
 const stress=require('../fixtures/random-input.cjs');
+const {checkSoakPage}=require('./performance-evidence.cjs');
 
 // Do not force collection during timed operations or between soak rounds.
 async function retainedHeap(tabs){
@@ -155,9 +156,26 @@ async function run(browser,seed,count,rounds){
    }
    requestAnimationFrame(move);
  });
+ // Scheduling a frame does not mean the list has moved. Require actual motion
+ // in every renderer on both builds before typing. Startup, all frame gaps and
+ // the barrier itself remain inside the measured operation and CPU budgets.
+ const scrollStart=count ? await Promise.all(tabs.map(async ({page})=>{
+   const started=await page.waitForFunction(()=>{
+     const top=document.querySelector('#conversation-message-list').scrollTop;
+     return top>0 && scrollFrames.length && {top,frames:scrollFrames.length};
+   });
+   try{return await started.jsonValue();}finally{await started.dispose();}
+ })) : null;
  if(seed!==null)return stress(tabs,errors,seed);
  if(rounds){
    // 同一批页面持续使用，不清空站点事件记录。延迟重复提交也会在后续轮次中被发现。
+   async function verify(t,count,before){
+     try{
+       assert.equal(await t.page.evaluate(checkSoakPage,{count,prefix:t.out,before}),count);
+     }catch(e){
+       throw new Error(t.site+(before?' before':' after')+' approval '+count,{cause:e});
+     }
+   }
    for(const t of tabs)t.expected=[];
    for(let round=0;round<rounds;round++){
      for(const [index,t] of tabs.entries()){
@@ -168,7 +186,7 @@ async function run(browser,seed,count,rounds){
      }
      for(const [index,t] of tabs.entries()){
        await t.ui.until(s=>s.field.value==='Hello'&&!s.field.busy);
-       assert.deepEqual(await t.page.evaluate(()=>[sent,draft]),[t.expected,''],t.site+' before approval '+round);
+       await verify(t,round,true);
        const out=t.out+' '+round;
        await t.ui.fill('field',out);
        if((round+index)%2)await t.ui.click('send');
@@ -177,7 +195,7 @@ async function run(browser,seed,count,rounds){
      }
      for(const t of tabs){
        await t.ui.until(s=>s.field.value===''&&!s.field.busy);
-       assert.deepEqual(await t.page.evaluate(()=>sent),t.expected,t.site+' after approval '+round);
+       await verify(t,round+1,false);
      }
      assert.deepEqual(errors,[]);
      if(round===0 || round===rounds-1 || (round+1)%50===0){
@@ -193,6 +211,11 @@ async function run(browser,seed,count,rounds){
      }
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
+   // Independently compare the entire event log with the driver's record once
+   // more before releasing any page, including late and duplicate submissions.
+   for(const t of tabs)
+     assert.deepEqual(await t.page.evaluate(()=>sent),t.expected,t.site+' final submission audit');
+   assert.deepEqual(errors,[]);
    const retained=await retainedHeap(tabs);
    console.log('SOAK_RETAINED',JSON.stringify(retained));
    await releasePages(browser,tabs);
@@ -277,7 +300,7 @@ async function run(browser,seed,count,rounds){
      heapBytes:renderer('JSHeapUsedSize'),retainedBytes,listeners:renderer('JSEventListeners'),
      layouts:renderer('LayoutCount'),taskSeconds:renderer('TaskDuration')};
    console.log('SAMPLES',JSON.stringify({pages:count,routes,resources,renderers,fill:timings,fillSteps,send:sends,switch:switches,
-     stalls:renderer('stalls'),scrollFrame:samples.map(s=>s.scrollFrames)}));
+     stalls:renderer('stalls'),scrollStart,scrollFrame:samples.map(s=>s.scrollFrames)}));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
    console.log('LOAD',JSON.stringify({pages:count,...resources,retainedMiB:Math.round(retained/1048576),
      latency,parts,fillP95Ms:latency.fill.p95,sendP95Ms:latency.send.p95,

@@ -6,9 +6,18 @@
   const composerScope = 'footer,.CompositionArea,[class*="composer" i],[data-testid*="compose"],[data-testid*="media-preview"]';
   const cards = '[data-testid*="gif-picker" i],[data-testid*="sticker-picker" i],[class*="GifPicker" i],[class*="StickerPicker" i],.FunPanel,.FunPopover,[data-fun-overlay]';
   const media = '[data-testid*="attachment-preview"],[data-testid*="media-preview"],[data-testid*="ptt-"],[data-icon="ptt-stop"],[data-icon="ptt-pause"],[class*="Attachment" i],video,audio,canvas,[role=img]:not([data-emoji]):not([class*="emoji" i]),img:not([data-emoji]):not([class*="emoji" i])';
-  const controlName = b => [b.ariaLabel,controlDescription(b),b.title,b.value,b.dataset.icon,b.dataset.testid,b.textContent,
-    ...[...b.querySelectorAll('svg[aria-label],[data-icon],[data-testid],svg title')].flatMap(n=>[n.ariaLabel,n.dataset.icon,n.dataset.testid,n.textContent])]
-    .filter(Boolean).map(s=>s.trim());
+  function controlName(b) {
+    const names=[];
+    const add=value=>{if(value)names.push(value.trim());};
+    add(b.ariaLabel);add(controlDescription(b));add(b.title);add(b.value);
+    add(b.dataset.icon);add(b.dataset.testid);add(b.textContent);
+    if(b.childElementCount){
+      for(const n of b.querySelectorAll('svg[aria-label],[data-icon],[data-testid],svg title')){
+        add(n.ariaLabel);add(n.dataset.icon);add(n.dataset.testid);add(n.textContent);
+      }
+    }
+    return names;
+  }
   function specialButton(target) {
     const n = node(target);
     if (n?.closest(editSelector)) return;
@@ -19,7 +28,8 @@
       n?.closest(buttonSelector+', [role=option],[tabindex],[onclick],[data-testid*="send" i],[aria-label^="send " i],[aria-label^="发送"]');
     if (!b || owned(b) || nonChat(b) || contactControl(b) || b.disabled || b.getAttribute('aria-disabled')==='true') return;
     const names = controlName(b);
-    if ([...names,b.className].some(s=>/cancel|close|取消|关闭|關閉/i.test(s))) return;
+    const cancel=/cancel|close|取消|关闭|關閉/i;
+    if (names.some(s=>cancel.test(s)) || cancel.test(b.className)) return;
     const panel = b.closest(cards);
     const dialog = b.closest(dialogScope);
     const area = dialog || b.closest(composerScope) || b.closest('form');

@@ -11,7 +11,6 @@ internal static partial class Core
         return PatchStore.For(key);
     }
 
-    // 同一个环境里所有打开的补丁网页都收到存储变化（chrome.storage.onChanged）
     // 全局翻译通道的来源（微软 / 谷歌 / 本机混元，或者首页 AI 密钥里的一把）→ 翻译设置里的通道名；密钥删了返回 null
     static string globalChannelProvider(string source) => source switch
     {
@@ -114,14 +113,33 @@ internal static partial class Core
         return "__btEvent('storage'," + changes.ToJsonString() + ")";
     }
 
+    // 只有气泡缓存和清空代次按站点订阅。混合写入、共享设置和工作台仍按环境投递。
+    static string BubbleEventOrigin(JsonObject changes)
+    {
+        const string cache = "gm:translate:chat-tr-bubble-cache:", epoch = "bt:cache:epoch:";
+        string origin = null;
+        foreach (var (key, _) in changes)
+        {
+            string site = key.StartsWith(cache, StringComparison.Ordinal) ? key[cache.Length..] :
+                key.StartsWith(epoch, StringComparison.Ordinal) ? key[epoch.Length..] : null;
+            if (site == null || !site.StartsWith("https://", StringComparison.Ordinal) ||
+                (origin != null && origin != site)) return null;
+            origin = site;
+        }
+        return origin;
+    }
+
     static void broadcastStorage(string key, JsonObject changes)
     {
         if (changes == null || changes.Count == 0) return;
         bool settings=changes.Any(x=>x.Key.StartsWith(AiKeys.TranslateConfigPrefix,StringComparison.Ordinal));
-        string expr=StorageEvent(changes);
+        string origin=BubbleEventOrigin(changes), expr=null;
         foreach (var p in patchPages.Concat(sdLinks.Values).ToList())
             if (p.ctx > 0 && envKeyFor(p.cdp) == key)
             {
+                if (origin != null && p.chat && !string.IsNullOrEmpty(p.origin) &&
+                    p.origin != PAGE_HOST && p.origin != origin) continue;
+                expr ??= StorageEvent(changes);
                 if(settings)p.settingsRevision++;
                 Js.Fire(Js.Catch(p.cdp.Send("Runtime.evaluate", new { contextId = p.ctx, expression = expr }, 15000, p.sid)));
             }
