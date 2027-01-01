@@ -1514,7 +1514,7 @@ const nestedEdit=require('../fixtures/wa-edit-nested-portal.json');
     await fill('Revised amount');await enter();await checkEdit('Revised amount');
     assert.equal(await page.evaluate(()=>window.reverted),0,'the edit must never become an empty message');
     console.log('PASS native editor restores empty edits, direct replacement keeps the full revision');
-    for(const [glyph,label] of [['wds-ic-checkmark-medium','发送'],['wds-ic-checkmark-bold',''],['checkmark','Save changes']]){
+    for(const [glyph,label] of [['wds-ic-checkmark-medium','发送'],['wds-ic-checkmark-bold',''],['wds-ic-checkmark','确认编辑'],['checkmark','Save changes']]){
       await openEdit('编辑消息',glyph);
       await page.locator('#save-edit').evaluate((n,label)=>{if(label)n.ariaLabel=label;},label);
       await fill('修订文字');

@@ -22,6 +22,21 @@ async function briefRefresh(browser) {
   if(begin<0 || end<=begin)throw Error('Missing packaged contact rows');
   const page=await browser.newPage({offline:true});
   try {
+    const scheduled=await page.evaluate(source=>{
+      const callbacks=[];
+      let draws=0;
+      const schedule=new Function('setTimeout','drawBriefs','applyMessageTimes','getCurrentName','updateToggleVisibility','currentChat',
+        source+'\nreturn onDomChange;')(fn=>callbacks.push(fn),()=>draws++,()=>{},()=>'',()=>{},'');
+      schedule();schedule();
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      callbacks.shift()();
+      schedule();
+      const hidden=[draws,callbacks.length];
+      delete document.hidden;
+      schedule();callbacks.shift()();
+      return [...hidden,draws];
+    },require('node:fs').readFileSync(require('node:path').join(__dirname,'../../frontend/crm/watch.js'),'utf8'));
+    check(scheduled.join(',')==='0,0,1','CRM cancels deferred scans on hide and resumes after foreground');
     const result=await page.evaluate(source=>{
       let now=Date.parse('2026-03-08T06:59:59Z'),formats=0,reads=0;
       const rows={},anchors=[];

@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   platform-soak:
-    if: inputs.level == 'weekly' || github.event.schedule == '17 3 * * 0'
+    if: inputs.gate || inputs.level == 'weekly' || github.event.schedule == '17 3 * * 0'
     strategy:
       fail-fast: false
       matrix:

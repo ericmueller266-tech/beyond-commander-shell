@@ -397,3 +397,12 @@ UX23	回归	Google Voice 图片引起布局变化时回车焦点	tests/e2e/gv-la
 874-G5	P3	翻译评测各组和报告使用同一来源	tests/release-version.cjs	translation report and both workers share the resolved source revisions
 874-G6	P3	缺少任一媒体格式不能报告转码验证通过	tests/media-format.cjs	media smoke requires every input format before reporting a pass
 874-G7	P3	重开 Signal 入口必须对新查询实际比较工作区	tests/e2e/signal-entry.cjs	reopened.length > 0 && reopened.every
+874-H10	P1	缺失 Signal 目录时升级中断仍恢复旧程序	installer/Test-RunningUpgrade.ps1	Host-only installation must save and restore
+874-H11	P2	未显示的窗口直接释放时归还自定义图标	tests/launch/Program.cs	owned icon kept alive after direct dispose
+874-U4	P2	网络读取超时不误报为磁盘或权限错误	tests/launch/TransportChecks.cs	Download timeout, transport and file errors must be distinct
+874-C5	P2	客户整表超限导入不能解码或覆盖旧表	tests/e2e/crm-no-loss.cjs	CRM oversized backup refused before decode or replacement
+874-C6	P2	切至后台后停止排队的客户摘要扫描	tests/e2e/crm-no-loss.cjs	CRM cancels deferred scans on hide
+874-S15	P2	多行编辑不重复压缩高度且按实际可用宽度重新排版	tests/e2e/composer-render.cjs	width, font and text independently invalidate wrapped lines
+874-B8	P3	端口切换时提示实际探测端口	tests/signal-panel-store/CdpTests.cs	port switch invalidates response and names the attempted port
+874-B9	P2	网页桥会话列表变动按帧合并	tests/e2e/signal-translation-panels.cjs	Signal list mutation bursts use one visible frame
+874-T4	P2	隐藏页暂停非必要样式轮询	tests/patch-inject.cjs	background sweep does not walk styles

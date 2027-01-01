@@ -62,7 +62,7 @@
     if(fields.length!==1)return null;
     const tick=/^(?:(?:wds-)?ic-)?(?:checkmark|check)(?:-small|-medium|-large|-filled|-bold|-regular)?$/i;
     const save=/^(?:save(?: edit| changes| message)?|done|保存(?:编辑|修改|更改)?|完成|儲存(?:變更)?)$/i;
-    const confirm=/^(?:confirm(?: edit| changes)?|确认(?:修改|编辑|更改)?(?:消息)?|完成编辑|确定|確定)?$/i;
+    const confirm=/^(?:confirm(?: edit| changes)?|确认(?:修改|编辑|更改)?(?:消息)?|完成编辑|确定|確定)$/i;
     const editAction=/^(?:edit-message-(?:save|confirm)|(?:save|confirm)-edit(?:-message)?)$/i;
     // WhatsApp calls the edit checkmark “发送编辑过的消息”. Treat it as
     // Save only with an edit glyph or the complete two-action editor row.
@@ -91,7 +91,7 @@
         continue;
       }
       if(save.test(label) || (check || row) &&
-          (editTitle.test(label) || sendLabel.test(label) || confirm.test(label)))saves.push(b);
+          (!label || editTitle.test(label) || sendLabel.test(label) || confirm.test(label)))saves.push(b);
     }
     if(candidate)return saves.includes(candidate) ? candidate : null;
     return saves.length===1 ? saves[0] : null;

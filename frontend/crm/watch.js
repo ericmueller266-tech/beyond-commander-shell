@@ -5,6 +5,8 @@
         rafPending = true;
         setTimeout(() => {
             rafPending = false;
+            // The tab may have closed or gone into the background after scheduling.
+            if(!globalThis.document || document.hidden)return;
             drawBriefs();
             applyMessageTimes();
             const name = getCurrentName();

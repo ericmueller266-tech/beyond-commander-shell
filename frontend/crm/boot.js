@@ -16,6 +16,9 @@
 
         new MutationObserver(changes=>{
             if(waKeyMemo && changes.some(m=>m.attributeName==='data-id' && waRoot?.contains(m.target)))waKeyMemo=null;
+            // A hidden page still invalidates the contact key. Visibility restoration
+            // will refresh the panel, including any sidebar changes.
+            if(document.hidden || changes.every(m=>m.target.closest?.('[data-tr-owned],#wa-crm-panel,[data-crm-overlay]')))return;
             onDomChange();
         }).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-id','href','title','datetime','data-timestamp','data-time']});
         // Typing in the composer and chat-list reshuffles cannot switch the open chat: skip them.

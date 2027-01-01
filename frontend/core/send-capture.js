@@ -88,7 +88,6 @@
         }
         if (btSite.approved?.(e) || e.key !== 'Enter' || own(e.target) || contactControl(e.target)) return;
 
-        if (gate.accepted.delete(e)) return;
         if (composerAdapter.editorAt(e.target) && !editingGesture(e)) stop(e);
     },true);
     window.addEventListener('click',e=>{
