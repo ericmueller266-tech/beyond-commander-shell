@@ -425,19 +425,28 @@ internal static partial class Core
         var saved=config;
         config=new Config{downloadFolder=Path.GetTempPath()};
         Cdp client=null;
-        client=new Cdp(raw=>client.Receive(J.Stringify(new{id=(int)J.Parse(raw)["id"],result=new{}})));
+        client=new Cdp(raw=>{
+            var request=J.Parse(raw);
+            string sessionId="nav-"+J.S(request["params"],"targetId");
+            client.Receive(J.Stringify(new{id=(int)request["id"],result=new{sessionId}}));
+        });
         const string live="repair-live";
         try {
             await followTheme(client,"fixture",true);
             var at=Now;
             injectRepairs[live]=at;
             guardMisses[live]=1;
+            var current=navSession(client,live);
+            client.checkedGeminiPins.Add(live);
             client.pages.Add("old-session");
             client.pageTarget["old-session"]=live;
             client.Receive(J.Stringify(new{method="Target.detachedFromTarget",@params=new{sessionId="old-session",targetId=live}}));
             int repairs=injectRepairs.Count, misses=guardMisses.Count;
             for(int i=0;i<256;i++){
                 string targetId="repair-closed-"+i;
+                if(await navSession(client,targetId)!="nav-"+targetId)
+                    throw new Exception("Missing navigation session");
+                client.checkedGeminiPins.Add(targetId);
                 injectRepairs[targetId]=at;
                 guardMisses[targetId]=2;
                 client.Receive(J.Stringify(new{method="Target.targetDestroyed",@params=new{targetId}}));
@@ -446,6 +455,9 @@ internal static partial class Core
                 throw new Exception("destroyed targets retained repair state");
             if(injectRepairs[live]!=at||guardMisses[live]!=1)
                 throw new Exception("session detach reset the live target cooldown");
+            Console.WriteLine($"Target churn: {client.navSess.Count} sessions and {client.checkedGeminiPins.Count} pin checks after 256 closures, one target still live");
+            if(client.navSess.Count!=1 || navSession(client,live)!=current || !client.checkedGeminiPins.SetEquals([live]))
+                throw new Exception("Destroyed targets retained navigation state or evicted the live session");
         } finally {
             client.Close();config=saved;injectRepairs.Remove(live);guardMisses.Remove(live);
         }

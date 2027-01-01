@@ -412,6 +412,10 @@ internal static partial class Core
             """);
         if (await targetUnread(inventory) != 19 || SdTitleCount("(１４) Signal") != 14)
             throw new Exception("Localized title disrupted unread counts");
+        if (SdTitleCount("Signal (１４)") != 14 || SdTitleCount("Signal (٣١+)") != 31 ||
+            SdTitleCount("Signal (１２３４５６７)") != 1234567 || SdTitleCount("Signal (１２３４５６７８)") != 0 ||
+            SdTitleCount("Signal (１２) draft") != 0)
+            throw new Exception("Localized Signal suffix did not respect the unread badge format");
 
         static Task<JsonNode> Page(int page, int rows, int? total = null)
         {
